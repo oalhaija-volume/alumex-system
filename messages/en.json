@@ -3344,7 +3344,16 @@
     "Open Edge Downloads with Ctrl+J, then open the menu (⋯) beside Setup.exe.": "Open Edge Downloads with Ctrl+J, then open the menu (⋯) beside Setup.exe.",
     "Choose these options for this file:": "Choose these options for this file:",
     "Open Setup.exe. If Windows then displays “Windows protected your PC”, use:": "Open Setup.exe. If Windows then displays “Windows protected your PC”, use:",
-    "If those options are missing or your organization blocks the app, ask your IT administrator to approve this installer. Keep Windows security protections enabled.": "If those options are missing or your organization blocks the app, ask your IT administrator to approve this installer. Keep Windows security protections enabled."
+    "If those options are missing or your organization blocks the app, ask your IT administrator to approve this installer. Keep Windows security protections enabled.": "If those options are missing or your organization blocks the app, ask your IT administrator to approve this installer. Keep Windows security protections enabled.",
+    "Total area (m²)": "Total area (m²)",
+    "Enter the total Frontek area for the project.": "Enter the total Frontek area for the project.",
+    "Frontek total: {area} m² × {price} = {total}": "Frontek total: {area} m² × {price} = {total}",
+    "Enter total m² for Frontek, measured dimensions for other facade services, and the appropriate quantity for project products and add-ons.": "Enter total m² for Frontek, measured dimensions for other facade services, and the appropriate quantity for project products and add-ons.",
+    "Uses the total Frontek area": "Uses the total Frontek area",
+    "Choose a supported facade area input.": "Choose a supported facade area input.",
+    "Total area entry is available only for Frontek priced per m².": "Total area entry is available only for Frontek priced per m².",
+    "Enter Frontek as either total area or measured areas, not both.": "Enter Frontek as either total area or measured areas, not both.",
+    "Enter a total Frontek area greater than zero and no more than 1,000,000 m².": "Enter a total Frontek area greater than zero and no more than 1,000,000 m²."
   },
   "registration": {
     "title": "New client & project",

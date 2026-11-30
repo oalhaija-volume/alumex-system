@@ -3344,7 +3344,16 @@
     "Open Edge Downloads with Ctrl+J, then open the menu (⋯) beside Setup.exe.": "افتح التنزيلات في Edge باستخدام Ctrl+J، ثم افتح القائمة (⋯) بجانب Setup.exe.",
     "Choose these options for this file:": "اختر هذه الخيارات لهذا الملف:",
     "Open Setup.exe. If Windows then displays “Windows protected your PC”, use:": "افتح Setup.exe. إذا عرض Windows بعد ذلك رسالة «قام Windows بحماية الكمبيوتر»، فاختر:",
-    "If those options are missing or your organization blocks the app, ask your IT administrator to approve this installer. Keep Windows security protections enabled.": "إذا لم تظهر هذه الخيارات أو كانت مؤسستك تحظر التطبيق، اطلب من مسؤول تقنية المعلومات اعتماد ملف التثبيت هذا. أبقِ وسائل حماية Windows مفعّلة."
+    "If those options are missing or your organization blocks the app, ask your IT administrator to approve this installer. Keep Windows security protections enabled.": "إذا لم تظهر هذه الخيارات أو كانت مؤسستك تحظر التطبيق، اطلب من مسؤول تقنية المعلومات اعتماد ملف التثبيت هذا. أبقِ وسائل حماية Windows مفعّلة.",
+    "Total area (m²)": "المساحة الإجمالية (م²)",
+    "Enter the total Frontek area for the project.": "أدخل إجمالي مساحة فرونتك للمشروع.",
+    "Frontek total: {area} m² × {price} = {total}": "إجمالي فرونتك: {area} م² × {price} = {total}",
+    "Enter total m² for Frontek, measured dimensions for other facade services, and the appropriate quantity for project products and add-ons.": "أدخل إجمالي مساحة فرونتك بالمتر المربع، والأبعاد المقاسة لخدمات الواجهات الأخرى، والكمية المناسبة لمنتجات المشروع وإضافاته.",
+    "Uses the total Frontek area": "تُحسب حسب إجمالي مساحة فرونتك",
+    "Choose a supported facade area input.": "اختر طريقة مدعومة لإدخال مساحة الواجهة.",
+    "Total area entry is available only for Frontek priced per m².": "إدخال المساحة الإجمالية متاح فقط لفرونتك المسعّر بالمتر المربع.",
+    "Enter Frontek as either total area or measured areas, not both.": "أدخل فرونتك بالمساحة الإجمالية أو بالأبعاد المقاسة، واختر طريقة واحدة فقط.",
+    "Enter a total Frontek area greater than zero and no more than 1,000,000 m².": "أدخل إجمالي مساحة فرونتك أكبر من صفر وبحد أقصى 1,000,000 متر مربع."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

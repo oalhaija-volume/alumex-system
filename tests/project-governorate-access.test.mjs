@@ -21,6 +21,9 @@ function load(path, dependencies = {}) {
 
 const access = load('lib/auth/projectBranchAccess.ts');
 const history = load('lib/measurements/visitHistory.ts');
+const catalogRules = load('lib/workflow/catalogRules.ts');
+const alumexModels = load('lib/workflow/alumexModels.ts', { './catalogRules': catalogRules });
+const itemAreaSummary = load('lib/quotations/itemAreaSummary.ts', { '../workflow/alumexModels': alumexModels });
 const projects = [
   { id: 'karkh', branch: 'Karkh', governorate: null },
   { id: 'rasafa', branch: 'Rasafa', governorate: null },
@@ -143,6 +146,7 @@ for (const branch of ['Governorates', 'Karkh']) {
       '@/components/i18n/I18nProvider': { useI18n: () => ({ term: value => value }) },
       '@/lib/quotations/clientPricing': {},
       '@/lib/quotations/itemGroups': {},
+      '@/lib/quotations/itemAreaSummary': itemAreaSummary,
       '@/lib/workflow/pricing': {}, './OpeningAreaIndicator': {},
     });
     const markup = renderToStaticMarkup(React.createElement(DocumentParties, {

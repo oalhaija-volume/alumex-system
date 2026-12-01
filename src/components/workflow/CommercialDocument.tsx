@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { QuoteLine,QuoteSnapshot,Charge } from '@/lib/workflow/pricing';
 import { discountedSystemRate,measuredOpeningArea,billableOpeningArea,openingSellingBand,isAlumexSqmSystem,alumexSystemLabel,isLouver } from '@/lib/workflow/pricing';
 import { quotationItemGroups } from '@/lib/quotations/itemGroups';
+import { quotationItemAreaSummary } from '@/lib/quotations/itemAreaSummary';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { OpeningAreaBadge,OpeningSellingLegend } from './OpeningAreaIndicator';
 
@@ -30,6 +31,24 @@ function ScheduleMeasures({area,openingCount,areaBasis='billable'}:{area:number;
   <div><dt>{term(areaBasis==='billable'?'Billable area':'Total area')}</dt><dd><bdi>{formatNumber(area,areaBasis==='billable'?4:2)} {term('m²')}</bdi></dd></div>
   <div><dt>{term('Total openings')}</dt><dd><bdi>{formatNumber(openingCount)}</bdi></dd></div>
  </dl>;
+}
+function ItemAreaSummary({quote}:{quote:Pick<QuoteSnapshot,'lines'|'additionalItems'>}) {
+ const {term,formatNumber}=useI18n();
+ const rows=quotationItemAreaSummary(quote);
+ if(!rows.length)return null;
+ return <section className="document-item-area-summary" data-item-area-summary aria-label={term('Total area by item')}>
+  <div className="document-section-heading"><h3>{term('Total area by item')}</h3></div>
+  <table className="document-item-area-table">
+   <caption className="sr-only">{term('Total area by item')}</caption>
+   <colgroup><col style={{width:'70%'}}/><col style={{width:'30%'}}/></colgroup>
+   <thead><tr><th scope="col">{term('Item')}</th><th scope="col">{term('Total area / quantity')}</th></tr></thead>
+   <tbody>{rows.map(row=><tr key={row.key} data-item-area-row data-product-name={row.name} data-unit={row.unit} data-quantity={row.quantity}>
+    <th scope="row" dir="auto">{term(row.name)}</th>
+    <td><bdi>{formatNumber(row.quantity,4)} {term(row.unit==='sqm'?'m²':row.unit==='meter'?'m':row.unit)}</bdi></td>
+   </tr>)}</tbody>
+  </table>
+  <p className="document-note">{term('Area totals include pricing minimums and repeated openings.')}</p>
+ </section>;
 }
 export function OpeningSchedule({quote,showAreaColors=false,showOpeningAreaTotal=false,colorDiscountPercent=quote.discount?.percent??0,areaBasis='billable'}:{quote:QuoteSnapshot;showAreaColors?:boolean;showOpeningAreaTotal?:boolean;colorDiscountPercent?:0|5;areaBasis?:AreaBasis}) {
  const {term,locale,formatMoney,formatNumber}=useI18n();
@@ -93,6 +112,7 @@ export function OpeningSchedule({quote,showAreaColors=false,showOpeningAreaTotal
   <table><caption className="sr-only">{term('Recorded facade dimensions')}</caption><thead><tr>{['Facade','Width (cm)','Length (cm)'].map(label=><th key={label}>{term(label)}</th>)}</tr></thead><tbody>{quote.facadeMeasurements.map(o=><tr key={o.id}><th scope="row">{term('Facade {number}',{number:String(o.facade_number)})}</th><td>{formatNumber(o.width)}</td><td>{formatNumber(o.height)}</td></tr>)}</tbody></table>
  </section>}
  {quote.skylightsPricedSeparately&&<p className="document-note">{term('Skylights are priced separately in the calculator and are not included in this quotation.')}</p>}
+ <ItemAreaSummary quote={quote}/>
  <div className="break-inside-avoid">
   {quote.discount&&!!groups.length&&<p className="mb-3 text-sm text-slate-600">{term('Group subtotals are before the quotation discount.')}</p>}
   {(showOpeningAreaTotal||quote.discount)&&<dl className="mb-4 ms-auto max-w-sm space-y-2 text-sm text-slate-700">

@@ -19,6 +19,7 @@ function load(path,dependencies={}) {
 const catalogRules=load('../src/lib/workflow/catalogRules.ts');
 const alumexModels=load('../src/lib/workflow/alumexModels.ts',{'./catalogRules':catalogRules});
 const pricing=load('../src/lib/workflow/pricing.ts',{'./catalogRules':catalogRules, './alumexModels': alumexModels});
+const itemAreaSummary=load('../src/lib/quotations/itemAreaSummary.ts',{'../workflow/alumexModels':alumexModels});
 const {quotationItemGroups,quotationOpeningDisplayArea}=load('../src/lib/quotations/itemGroups.ts',{
  '../workflow/catalogRules':catalogRules,
  '@/lib/workflow/catalogRules':catalogRules,
@@ -312,6 +313,7 @@ for(const locale of ['en','ar'])test(`${locale} quotation and contract louver to
   '@/components/i18n/I18nProvider':{useI18n:()=>({locale,term,formatNumber,formatMoney})},
   '@/lib/workflow/pricing':pricing,
   '@/lib/quotations/itemGroups':{quotationItemGroups,quotationOpeningDisplayArea},
+  '@/lib/quotations/itemAreaSummary':itemAreaSummary,
   './OpeningAreaIndicator':{},
  });
  const catalog=[
@@ -353,6 +355,7 @@ for(const locale of ['en','ar'])test(`${locale} quotation and contract summaries
   '@/components/i18n/I18nProvider':{useI18n:()=>({locale,term,formatNumber,formatMoney})},
   '@/lib/workflow/pricing':pricing,
   '@/lib/quotations/itemGroups':{quotationItemGroups,quotationOpeningDisplayArea},
+  '@/lib/quotations/itemAreaSummary':itemAreaSummary,
   './OpeningAreaIndicator':{},
  });
  const catalog=[{id:'system',name:'Alumex System',category:'aluminum_system',unit:'sqm',unit_price:270000,is_active:true}];
@@ -397,6 +400,7 @@ for(const locale of ['en','ar'])test(`${locale} quotation shows only saved bille
   '@/components/i18n/I18nProvider':i18n,
   '@/lib/workflow/pricing':pricing,
   '@/lib/quotations/itemGroups':{quotationItemGroups,quotationOpeningDisplayArea},
+  '@/lib/quotations/itemAreaSummary':itemAreaSummary,
   './OpeningAreaIndicator':indicators,
  });
  const catalog=[{id:'hinged-system',name:'Alumex Hinged Window',category:'aluminum_system',unit:'sqm',unit_price:300000,is_active:true}];
@@ -469,6 +473,7 @@ for(const locale of ['en','ar'])test(`${locale} Curtain Wall billable summary pr
   '@/components/i18n/I18nProvider':{useI18n:()=>({locale,term,formatNumber,formatMoney})},
   '@/lib/workflow/pricing':pricing,
   '@/lib/quotations/itemGroups':{quotationItemGroups,quotationOpeningDisplayArea},
+  '@/lib/quotations/itemAreaSummary':itemAreaSummary,
   './OpeningAreaIndicator':{},
  });
  const catalog=[

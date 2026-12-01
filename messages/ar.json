@@ -3353,7 +3353,11 @@
     "Choose a supported facade area input.": "اختر طريقة مدعومة لإدخال مساحة الواجهة.",
     "Total area entry is available only for Frontek priced per m².": "إدخال المساحة الإجمالية متاح فقط لفرونتك المسعّر بالمتر المربع.",
     "Enter Frontek as either total area or measured areas, not both.": "أدخل فرونتك بالمساحة الإجمالية أو بالأبعاد المقاسة، واختر طريقة واحدة فقط.",
-    "Enter a total Frontek area greater than zero and no more than 1,000,000 m².": "أدخل إجمالي مساحة فرونتك أكبر من صفر وبحد أقصى 1,000,000 متر مربع."
+    "Enter a total Frontek area greater than zero and no more than 1,000,000 m².": "أدخل إجمالي مساحة فرونتك أكبر من صفر وبحد أقصى 1,000,000 متر مربع.",
+    "Total area by item": "إجمالي المساحة لكل صنف",
+    "Item": "الصنف",
+    "Total area / quantity": "إجمالي المساحة / الكمية",
+    "Area totals include pricing minimums and repeated openings.": "تشمل إجماليات المساحة الحدود الدنيا للتسعير والفتحات المتكررة."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

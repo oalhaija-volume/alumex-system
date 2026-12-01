@@ -21,6 +21,9 @@ function load(path, dependencies = {}) {
 }
 const roles = load('../src/lib/auth/roles.ts');
 const username = load('../src/lib/auth/username.ts');
+const catalogRules = load('../src/lib/workflow/catalogRules.ts');
+const alumexModels = load('../src/lib/workflow/alumexModels.ts', { './catalogRules': catalogRules });
+const itemAreaSummary = load('../src/lib/quotations/itemAreaSummary.ts', { '../workflow/alumexModels': alumexModels });
 const id = '11111111-1111-4111-8111-111111111111';
 const input = { id, action: 'update-profile', fullName: 'Updated Employee', username: 'updated.user', role: 'CEO', isActive: true, updatedAt: '2026-10-14T10:00:00.123456Z' };
 function route({ role = 'Admin', branch = 'Karkh', authenticated = true, databaseError = null, resetError = null, employee = {id} } = {}) {
@@ -177,6 +180,7 @@ for (const branch of ['Karkh','Rasafa',null]) test(`printed document renders the
   '@/lib/workflow/pricing':{},
   '@/lib/quotations/clientPricing':{},
   '@/lib/quotations/itemGroups':{},
+  '@/lib/quotations/itemAreaSummary':itemAreaSummary,
   './OpeningAreaIndicator':{},
  });
  const markup=renderToStaticMarkup(React.createElement(DocumentParties,{client:{name:'Client',mobile:'07700000000'},project:{number:'PRJ-TEST',address:'Baghdad',branch}}));

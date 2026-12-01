@@ -22,6 +22,7 @@ const pricing=load('../src/lib/workflow/pricing.ts',{'./catalogRules':catalogRul
 const openingSizeChanges=load('../src/lib/workflow/openingSizeChanges.ts',{'./pricing':pricing});
 const groupRates=load('../src/lib/quotations/groupRates.ts',{'@/lib/workflow/pricing':pricing,'@/lib/workflow/catalogRules':catalogRules});
 const itemGroups=load('../src/lib/quotations/itemGroups.ts',{'../workflow/catalogRules':catalogRules,'@/lib/workflow/catalogRules':catalogRules});
+const itemAreaSummary=load('../src/lib/quotations/itemAreaSummary.ts',{'../workflow/alumexModels':alumexModels});
 const messages=Object.fromEntries(['en','ar'].map(locale=>[locale,JSON.parse(readFileSync(new URL(`../messages/${locale}.json`,import.meta.url),'utf8'))]));
 const catalog=[
  {id:'system',name:'Alumex System',category:'aluminum_system',unit:'sqm',unit_price:240000,is_active:true},
@@ -63,7 +64,7 @@ function components(locale) {
  const translations=i18n(locale);
  const shared={'react':React,'react/jsx-runtime':jsxRuntime,'@/components/i18n/I18nProvider':{useI18n:()=>translations},'@/lib/workflow/pricing':pricing,'@/lib/workflow/openingSizeChanges':openingSizeChanges};
  const indicators=load('../src/components/workflow/OpeningAreaIndicator.tsx',shared);
- const document=load('../src/components/workflow/CommercialDocument.tsx',{...shared,'@/lib/quotations/itemGroups':itemGroups,'./OpeningAreaIndicator':indicators});
+ const document=load('../src/components/workflow/CommercialDocument.tsx',{...shared,'@/lib/quotations/itemGroups':itemGroups,'@/lib/quotations/itemAreaSummary':itemAreaSummary,'./OpeningAreaIndicator':indicators});
  return {translations,shared,indicators,document};
 }
 const text=html=>html.replace(/<[^>]*>/g,'').replaceAll('&amp;','&');

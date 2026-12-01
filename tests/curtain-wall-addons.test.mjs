@@ -20,6 +20,7 @@ const rules=load('../src/lib/workflow/catalogRules.ts');
 const alumexModels=load('../src/lib/workflow/alumexModels.ts',{'./catalogRules':rules});
 const pricing=load('../src/lib/workflow/pricing.ts',{'./catalogRules':rules, './alumexModels': alumexModels});
 const groups=load('../src/lib/quotations/itemGroups.ts');
+const itemAreaSummary=load('../src/lib/quotations/itemAreaSummary.ts',{'../workflow/alumexModels':alumexModels});
 const operations=load('../src/lib/workflow/operations.ts',{'./alumexModels':alumexModels});
 const product=(id,name,category,unit,unit_price)=>({id,name,category,unit,unit_price,is_active:true});
 const catalog=[
@@ -245,13 +246,17 @@ for(const locale of ['en','ar'])test(`${locale} quotation and contract schedule 
  const translations={locale,term,formatNumber,formatMoney:value=>`${formatNumber(value,0)} ${locale==='ar'?'د.ع':'IQD'}`};
  const shared={'react/jsx-runtime':jsxRuntime,'@/components/i18n/I18nProvider':{useI18n:()=>translations},'@/lib/workflow/pricing':pricing};
  const indicators=load('../src/components/workflow/OpeningAreaIndicator.tsx',shared);
- const document=load('../src/components/workflow/CommercialDocument.tsx',{...shared,'@/lib/quotations/itemGroups':groups,'./OpeningAreaIndicator':indicators});
+ const document=load('../src/components/workflow/CommercialDocument.tsx',{...shared,'@/lib/quotations/itemGroups':groups,'@/lib/quotations/itemAreaSummary':itemAreaSummary,'./OpeningAreaIndicator':indicators});
  const saved=JSON.parse(JSON.stringify(quote(5))),before=structuredClone(saved);
  const markup=renderToStaticMarkup(React.createElement(document.OpeningSchedule,{quote:saved}));
  assert.equal(messages['Curtain Wall Arch'],locale==='ar'?'قوس الكيرتن':'Curtain Wall Arch');
+ const details=markup.slice(0,markup.indexOf('<section class="document-item-area-summary"'));
+ assert.ok(details.length>0&&details.length<markup.length,'The item summary follows the detailed schedule');
  for(const name of ['Curtain Wall Arch','Curtain Wall Pushout']){
-  assert.equal(markup.split(term(name)).length-1,2,'Each project add-on appears in its heading and one charge row');
+  assert.equal(details.split(term(name)).length-1,2,'Each project add-on appears in its heading and one charge row');
  }
+ const itemSummary=[...markup.matchAll(/<tr[^>]*data-product-name="([^"]+)" data-unit="([^"]+)" data-quantity="([^"]+)"/g)].map(match=>[match[1],match[2],Number(match[3])]);
+ assert.deepEqual(itemSummary,[['Curtain Wall','sqm',60],['Curtain Wall Arch','item',3],['Curtain Wall Pushout','item',9]],'The area summary lists saved facade area and independent project counts once');
  assert.ok(markup.includes(translations.formatMoney(6675000)),'Curtain Wall subtotal includes all project add-ons');
  assert.ok(markup.includes(translations.formatMoney(6341250)),'Grand total applies the saved discount once');
  assert.ok(markup.includes(`3 ${term('item')}`));

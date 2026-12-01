@@ -52,7 +52,7 @@ async function contractRevisionAccess(projectId: string, roles: readonly AppRole
  if (!auth.ok) return { response: NextResponse.json({ error: auth.error }, { status: auth.status, headers: overviewHeaders }) };
  if (!overviewUuid.test(projectId)) return { response: NextResponse.json({ error: 'Project not found.' }, { status: 404, headers: overviewHeaders }) };
  if (!hasSupabaseServiceRoleKey()) return { response: NextResponse.json({ error: 'Contract document revisions are unavailable.' }, { status: 503, headers: overviewHeaders }) };
- const admin = createAdminClient();
+ const admin = createAdminClient(auth.user.id);
  const result = await admin.from('projects').select('id,branch,governorate,governorate_office,archived_at').eq('id', projectId).maybeSingle();
  if (result.error) return { response: NextResponse.json({ error: 'Unable to load project.' }, { status: 500, headers: overviewHeaders }) };
  if (!result.data || result.data.archived_at || !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch }, result.data)) {

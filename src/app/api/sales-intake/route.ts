@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   const assignee=body?.project?.assignedOutdoorSalesId;
   if(assignee&&(typeof assignee!=='string'||!/^[0-9a-f-]{36}$/i.test(assignee)))return NextResponse.json({error:'Choose an Outdoor Sales employee.'},{status:400});
   if((auth.role === 'Indoor Sales' || auth.role === 'Sales Manager')&&!assignee)return NextResponse.json({error:'Choose yourself or an Outdoor Sales employee to collect the initial measurements.'},{status:400});
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user.id);
   if(assignee && !((auth.role === 'Indoor Sales' || auth.role === 'Sales Manager') && assignee===auth.user.id)){const employee=await admin.from('profiles').select('id,branch').eq('id',assignee).eq('role','Outdoor Sales').eq('is_active',true).eq('status','Active').maybeSingle();if(employee.error||!employee.data)return NextResponse.json({error:'Choose an active Outdoor Sales employee.'},{status:400});if(!canAccessProjectBranch({role:'Outdoor Sales',branch:employee.data.branch},branch))return NextResponse.json({error:'Choose an employee from the project branch.'},{status:400});}
   if (legacyOutdoorSalesId) {
     const owner = await admin.from('profiles').select('id,branch').eq('id', legacyOutdoorSalesId).eq('role', 'Outdoor Sales').eq('is_active', true).eq('status', 'Active').maybeSingle();

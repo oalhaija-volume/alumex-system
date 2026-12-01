@@ -58,6 +58,7 @@ function fixture({ role = 'Indoor Sales', branch = 'Karkh', workflowRows = rows,
       let start = 0, end = Infinity, fields;
       const query = {
         select(value) { fields = value; return this; },
+        is(key,value) { predicates.push(row => { const actual=key.split('.').reduce((item,part)=>item?.[part],row); return value===null?actual==null:actual===value; });return this; },
         not(key, operator, value) {
           assert.equal(operator, 'is'); assert.equal(value, null);
           predicates.push(item => item[key] !== null && item[key] !== undefined);
@@ -191,4 +192,11 @@ test('summary normalization fails closed for absent clients and rejects malforme
     assert.equal(record.method, null);
   }
   assert.equal(signedContractRecord({ ...row('Karkh'), contract_total: '0' }, actor, client).total, 0);
+});
+
+
+test('archived projects stay out of signed contract lists until restored', async () => {
+ const deleted=structuredClone(rows[0]);deleted.project.archived_at='2026-12-01T10:00:00Z';
+ const hidden=await fixture({role:'Admin',workflowRows:[deleted]}).get();assert.equal(hidden.status,200);assert.deepEqual(hidden.body.records,[]);
+ deleted.project.archived_at=null;const visible=await fixture({role:'Admin',workflowRows:[deleted]}).get();assert.equal(visible.body.records.length,1);
 });

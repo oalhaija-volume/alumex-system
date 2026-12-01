@@ -114,7 +114,7 @@ function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProj
         <span className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[13px] font-semibold ${tone.surface}`}><span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot}`}/>{term(details.label)}</span>
         <div className="ms-auto flex max-w-full items-center gap-2 xl:ms-0">
           <Link href={action.href} title={`${term('Next step')}: ${term(details.action)}`} className={`${compactControl} bg-blue-600 px-3 font-semibold text-white hover:bg-blue-700`}>{term(action.label)}</Link>
-          {data.actor.role === 'Admin' && onDelete && <button type="button" aria-label={term(busy === project.id ? 'Please wait…' : 'Delete project')} title={term(busy === project.id ? 'Please wait…' : 'Delete project')} disabled={!!busy || project.pending} onClick={() => void onDelete(project)} className={`${compactControl} min-w-11 shrink-0 text-red-700 hover:bg-red-50 disabled:opacity-50`}>
+          {['Admin','Indoor Sales'].includes(data.actor.role) && onDelete && <button type="button" aria-label={term(busy === project.id ? 'Please wait…' : 'Delete project')} title={term(busy === project.id ? 'Please wait…' : 'Delete project')} disabled={!!busy || project.pending} onClick={() => void onDelete(project)} className={`${compactControl} min-w-11 shrink-0 text-red-700 hover:bg-red-50 disabled:opacity-50`}>
             <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg>
           </button>}
         </div>

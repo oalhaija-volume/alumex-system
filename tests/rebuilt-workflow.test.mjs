@@ -68,19 +68,19 @@ for(const role of ['Operations Manager','Project Manager'])test(`${role} is reje
  const context={params:Promise.resolve({projectId:'project'})};assert.equal((await route.GET(new Request('https://example.test'),context)).status,403);assert.equal((await route.POST(new Request('https://example.test',{method:'POST'}),context)).status,403);
 });
 test('operations acceptance never returns the commercial RPC record',async()=>{
- const route=load('../src/app/api/operations/route.ts',{'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,role:'Operations Manager',profile:{branch:'Karkh'},user:{id:'actor'}})},'@/lib/workflow/operations':load('../src/lib/workflow/operations.ts',{'./alumexModels':alumexModels}),'@/lib/supabase/admin':{createAdminClient:()=>({from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:{branch:'Karkh'}})}),rpc:async()=>({data:{quotation:{total:9000},contract:{},evidence:{signature:'secret'}},error:null})})}});
+ const route=load('../src/app/api/operations/route.ts',{'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,role:'Operations Manager',profile:{branch:'Karkh'},user:{id:'actor'}})},'@/lib/workflow/operations':load('../src/lib/workflow/operations.ts',{'./alumexModels':alumexModels}),'@/lib/supabase/admin':{createAdminClient:()=>({from:()=>({select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:{branch:'Karkh'}})}),rpc:async()=>({data:{quotation:{total:9000},contract:{},evidence:{signature:'secret'}},error:null})})}});
  const result=await route.POST({json:async()=>({projectId:'project',revision:3})});assert.deepEqual(result.body,{ok:true});
 });
 test('stale quotation revision never reaches the transition RPC',async()=>{
  let calls=0;
- const admin={from(){return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:{revision:4,stage:'quotation'},error:null})};},rpc:()=>{calls++;}};
+ const admin={from(){return {select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:{revision:4,stage:'quotation'},error:null})};},rpc:()=>{calls++;}};
  const route=load('../src/app/api/sales-flow/[projectId]/route.ts',{'next/server':json,'@/lib/workflow/access':{salesProject:async()=>({admin,auth:{user:{id:'actor'}},project:{id:'project'}})},'@/lib/workflow/pricing':pricing,'@/lib/workflow/quotationOpenings':quotationOpenings,'@/lib/contracts/uploadedTerms':uploadedTerms});
  const result=await route.POST(new Request('https://example.test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'approve',revision:3,confirmed:true})}),{params:Promise.resolve({projectId:'project'})});
  assert.equal(result.status,409);assert.equal(calls,0);
 });
 for(const body of [{method:'digital',signature:''},{method:'upload'},{method:'digital',signature:'data:image/png;base64,forged'}])test(`unsigned/invalid ${body.method} evidence cannot trigger handoff`,async()=>{
  let calls=0;
- const admin={from(){return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:{revision:4,stage:'contract'},error:null})};},rpc:()=>{calls++;}};
+ const admin={from(){return {select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:{revision:4,stage:'contract'},error:null})};},rpc:()=>{calls++;}};
  const route=load('../src/app/api/sales-flow/[projectId]/route.ts',{'next/server':json,'@/lib/workflow/access':{salesProject:async()=>({admin,auth:{user:{id:'actor'}},project:{id:'project'}})},'@/lib/workflow/pricing':pricing,'@/lib/workflow/quotationOpenings':quotationOpenings,'@/lib/contracts/uploadedTerms':uploadedTerms});
  const result=await route.POST(new Request('https://example.test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sign',revision:4,signer:'Client',consent:true,...body})}),{params:Promise.resolve({projectId:'project'})});
  assert.equal(result.status,400);assert.equal(calls,0);
@@ -88,7 +88,7 @@ for(const body of [{method:'digital',signature:''},{method:'upload'},{method:'di
 const username=load('../src/lib/auth/username.ts');
 const roles=load('../src/lib/auth/roles.ts');
 function employeeRoute(admin,actorRole='Admin'){
- return load('../src/app/api/admin/users/route.ts',{'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,role:actorRole,profile:{branch:actorRole==='HR'?'Rasafa':'Karkh'}})},'@/lib/auth/roles':roles,'@/lib/auth/username':username,'@/lib/supabase/admin':{createAdminClient:()=>admin},'@/lib/supabase/config':{hasSupabaseServiceRoleKey:()=>true}});
+ return load('../src/app/api/admin/users/route.ts',{'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,user:{id:'verified-actor'},role:actorRole,profile:{branch:actorRole==='HR'?'Rasafa':'Karkh'}})},'@/lib/auth/roles':roles,'@/lib/auth/username':username,'@/lib/supabase/admin':{createAdminClient:()=>admin},'@/lib/supabase/config':{hasSupabaseServiceRoleKey:()=>true}});
 }
 test('HR requires manually entered credentials and cannot grant Admin',async()=>{
  const route=employeeRoute({},'HR');
@@ -101,7 +101,7 @@ test('manager provisioning fails closed when database privacy rules are absent',
  assert.equal(created,false);
 });
 test('employee creation passes password only to Auth, never profile or response',async()=>{
- let authInput,profileInput;const route=employeeRoute({from(){return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null,error:null}),upsert:async(value)=>{profileInput=value;return {error:null};}};},auth:{admin:{createUser:async(value)=>{authInput=value;return {data:{user:{id:'new-user'}},error:null};}}}});
+ let authInput,profileInput;const route=employeeRoute({from(){return {select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:null,error:null}),upsert:async(value)=>{profileInput=value;return {error:null};}};},auth:{admin:{createUser:async(value)=>{authInput=value;return {data:{user:{id:'new-user'}},error:null};}}}});
  const result=await route.POST({json:async()=>({fullName:'New Employee',role:'Indoor Sales',branch:'Karkh',username:'New.User',password:' pass with spaces '})});
  assert.equal(result.status,201);assert.equal(authInput.password,' pass with spaces ');assert.equal(profileInput.username,'new.user');assert.equal(profileInput.full_name,'New Employee');assert.equal(profileInput.branch,'Karkh');assert.equal('password' in profileInput,false);assert.equal(JSON.stringify(result).includes('pass with spaces'),false);
 });
@@ -116,7 +116,7 @@ test('operations specification projection excludes all monetary and contractual 
 
 for(const template of ['residential','commercial'])test(`contract generation saves the selected ${template} terms and the approved amount`,async()=>{
  let input;
- const admin={from(){return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:{revision:2,stage:'approved',quotation:pricing.priceQuotation([opening],[choice],catalog,'approved-author')},error:null}),single:async()=>({data:{name:'Client',mobile:'07000',client_type:'individual'},error:null})};},rpc:async(name,args)=>{input=args;return {data:{},error:null};}};
+ const admin={from(){return {select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:{revision:2,stage:'approved',quotation:pricing.priceQuotation([opening],[choice],catalog,'approved-author')},error:null}),single:async()=>({data:{name:'Client',mobile:'07000',client_type:'individual'},error:null})};},rpc:async(name,args)=>{input=args;return {data:{},error:null};}};
  const route=load('../src/app/api/sales-flow/[projectId]/route.ts',{'next/server':json,'@/lib/workflow/access':{salesProject:async()=>({admin,auth:{user:{id:'actor'}},project:{id:'project',client_id:'client',project_name:'Site',project_number:'PRJ-1',address:'Baghdad',branch:'Rasafa',sales_status:'quotation_approved'}})},'@/lib/workflow/pricing':pricing,'@/lib/workflow/quotationOpenings':quotationOpenings,'@/lib/contracts/uploadedTerms':uploadedTerms});
  const result=await route.POST(new Request('https://example.test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'contract',revision:2,template})}),{params:Promise.resolve({projectId:'project'})});
  assert.equal(result.status,200);assert.equal(input.p_payload.template,template);assert.equal(input.p_payload.project.branch,'Rasafa');assert.equal(input.p_payload.branch,'Rasafa');assert.equal(input.p_payload.createdBy,'actor');assert.deepEqual(input.p_payload.terms,agreementContent.agreement2027Terms(template));assert.equal(input.p_payload.agreement2027.total,551000);assert.equal(input.p_payload.agreement2027.version,'agreement-2027');
@@ -129,7 +129,7 @@ for(const template of ['residential','commercial'])test(`contract generation sav
 test('project deletion rejects unauthorized roles and missing confirmation before mutation',async()=>{
  const access={'@/lib/workflow/followUps':load('../src/lib/workflow/followUps.ts'),'@/lib/workflow/access':{salesRoles:['Admin','Indoor Sales','Outdoor Sales']}};
  let calls=0;const admin={rpc:()=>{calls++;}};
- function route(ok){return load('../src/app/api/workspace/route.ts',{'next/server':json,...access,'@/lib/auth/adminServer':{requireRole:async roles=>{assert.deepEqual(roles,['Admin']);return ok?{ok:true,user:{id:'actor'}}:{ok:false,status:403,error:'Denied'};}},'@/lib/supabase/admin':{createAdminClient:()=>admin}});}
+ function route(ok){return load('../src/app/api/workspace/route.ts',{'next/server':json,...access,'@/lib/auth/adminServer':{requireRole:async roles=>{assert.deepEqual(roles,['Admin','Indoor Sales']);return ok?{ok:true,user:{id:'actor'}}:{ok:false,status:403,error:'Denied'};}},'@/lib/supabase/admin':{createAdminClient:()=>admin}});}
  assert.equal((await route(false).DELETE({json:async()=>({})})).status,403);
  assert.equal((await route(true).DELETE({json:async()=>({projectId:'11111111-1111-4111-8111-111111111111'})})).status,400);
  assert.equal(calls,0);
@@ -147,7 +147,7 @@ test('follow-up history uses each saved note rather than the current overwritten
 });
 for(const [role,id,allowed] of [['Outdoor Sales','assigned',true],['Outdoor Sales','other',false],['Indoor Sales','assigned',true],['Indoor Sales','creator',true],['Indoor Sales','followup-owner',true],['Indoor Sales','stranger',true],['Outdoor Sales','followup-owner',false]])test(`${role} ${id} project assignment access`,async()=>{
  const project={id:'project',branch:'Karkh',created_by:'creator',assigned_outdoor_sales_id:'assigned',follow_up_owner_id:'followup-owner'};
- const access=load('../src/lib/workflow/access.ts',{'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,role,profile:{branch:'Karkh'},user:{id}})},'@/lib/supabase/config':{hasSupabaseServiceRoleKey:()=>true},'@/lib/supabase/admin':{createAdminClient:()=>({from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:project,error:null})})})}});
+ const access=load('../src/lib/workflow/access.ts',{'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,role,profile:{branch:'Karkh'},user:{id}})},'@/lib/supabase/config':{hasSupabaseServiceRoleKey:()=>true},'@/lib/supabase/admin':{createAdminClient:()=>({from:()=>({select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:project,error:null})})})}});
  const result=await access.salesProject('project');assert.equal(!result.response,allowed);
 });
 const stages=load('../src/lib/workflow/stages.ts');
@@ -185,7 +185,7 @@ test('new quotation openings require complete individual measurements and preser
 function revisionRoute(flow,measured=[opening],priceCatalog=catalog,project={id:'project'}){
  const inputs=[];
  const savedFlow={quotation:pricing.priceQuotation([opening],[choice],catalog,'original-author'),...flow};
- const admin={from(table){return {select(){return this;},eq(){return this;},order(){return this;},maybeSingle:async()=>({data:savedFlow,error:null}),then(resolve){return Promise.resolve({data:table==='openings'?measured:priceCatalog,error:null}).then(resolve);}};},rpc:async(name,args)=>{inputs.push(args);return {data:{},error:null};}};
+ const admin={from(table){return {select(){return this;},is(){return this;},eq(){return this;},order(){return this;},maybeSingle:async()=>({data:savedFlow,error:null}),then(resolve){return Promise.resolve({data:table==='openings'?measured:priceCatalog,error:null}).then(resolve);}};},rpc:async(name,args)=>{inputs.push(args);return {data:{},error:null};}};
  const route=load('../src/app/api/sales-flow/[projectId]/route.ts',{'next/server':json,'@/lib/workflow/access':{salesProject:async()=>({admin,auth:{user:{id:'actor'}},project})},'@/lib/workflow/pricing':pricing,'@/lib/workflow/quotationOpenings':quotationOpenings,'@/lib/contracts/uploadedTerms':uploadedTerms});
  return {inputs,post:body=>route.POST(new Request('https://example.test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),{params:Promise.resolve({projectId:'project'})})};
 }
@@ -328,7 +328,7 @@ for(const branch of ['Karkh','Rasafa','Najaf',null,'invalid','lookup-error'])tes
 
 for(const branch of ['Karkh','Rasafa','Najaf',undefined]) test(`Outdoor employee creation requires and retains an office branch: ${branch}`,async()=>{
  let profileInput;
- const route=employeeRoute({from(){return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null,error:null}),upsert:async(value)=>{profileInput=value;return {error:null};}};},auth:{admin:{createUser:async()=>({data:{user:{id:'new-user'}},error:null})}}});
+ const route=employeeRoute({from(){return {select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:null,error:null}),upsert:async(value)=>{profileInput=value;return {error:null};}};},auth:{admin:{createUser:async()=>({data:{user:{id:'new-user'}},error:null})}}});
  const result=await route.POST({json:async()=>({fullName:'Outdoor employee',role:'Outdoor Sales',branch,username:'outdoor.employee',password:'test-only-password'})});
  assert.equal(result.status,branch?201:400);
  if(branch){assert.equal(profileInput.branch,branch);assert.equal(result.body.user.branch,branch);}else assert.equal(profileInput,undefined);

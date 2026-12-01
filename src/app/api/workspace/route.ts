@@ -22,7 +22,7 @@ export async function GET(request?:Request){
  const dashboard=params.get('view')==='dashboard';
  let listQuery;
  try{if(params.get('view')==='projects')listQuery=parseProjectListQuery(params);}catch(error){return NextResponse.json({error:(error as Error).message},{status:400});}
- const admin=createAdminClient();
+ const admin=createAdminClient(auth.user.id);
  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
  let directoryQuery=admin.from('profiles').select('id,full_name,username,role,branch,outdoor_rotation_start_branch').in('role',['Indoor Sales', 'Sales Manager','Outdoor Sales']).eq('is_active',true).eq('status','Active').order('full_name');
  if(!hasGlobalProjectAccess(auth.role))directoryQuery=auth.profile?.branch==='Karkh'||auth.profile?.branch==='Rasafa'
@@ -89,23 +89,14 @@ export async function PATCH(request:Request){
 }
 
 export async function DELETE(request:Request){
- const auth=await requireRole(['Admin']);
+ const auth=await requireRole(['Admin','Indoor Sales']);
  if(!auth.ok)return NextResponse.json({error:auth.error},{status:auth.status});
  const body=await request.json().catch(()=>null);
  if(typeof body?.projectId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.projectId)||body.confirmed!==true)
   return NextResponse.json({error:'Confirm the project you want to delete.'},{status:400});
- const admin=createAdminClient();
- const result=await admin.rpc('delete_projects_as_admin',{target_project_ids:[body.projectId],actor_user_id:auth.user.id});
+ const admin=createAdminClient(auth.user.id);
+ const result=await admin.rpc('archive_projects',{p_project_ids:[body.projectId],p_actor:auth.user.id});
+ if(result.error?.code==='PGRST202')return NextResponse.json({error:'Project deletion is not available yet. Please contact Admin.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
  if(result.error)return NextResponse.json({error:'Unable to delete this project. Refresh and try again.'},{status:409});
- // Storage is outside the database transaction. Retain failed cleanup entries
- // for retry, rather than losing the path after the project has been deleted.
- const pending=await admin.from('project_file_cleanup').select('project_id,path').eq('project_id',body.projectId);
- let cleanupPending=!!pending.error;
- for(const item of pending.data??[]){
-  const removed=await admin.storage.from('signed-contracts-private').remove([item.path]);
-  if(removed.error){cleanupPending=true;continue;}
-  const cleared=await admin.from('project_file_cleanup').delete().eq('project_id',item.project_id).eq('path',item.path);
-  if(cleared.error)cleanupPending=true;
- }
- return NextResponse.json({ok:true,cleanupPending});
+ return NextResponse.json({ok:true,archived:true},{headers:{'Cache-Control':'private, no-store'}});
 }

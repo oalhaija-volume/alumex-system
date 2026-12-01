@@ -80,7 +80,7 @@ for (const role of ['Sales Director', 'CEO', 'Company Owner']) {
       'next/server': json,
       '@/lib/auth/adminServer': authorization(role),
       '@/lib/supabase/config': {hasSupabaseServiceRoleKey:()=>true},
-      '@/lib/supabase/admin': {createAdminClient:()=>({from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:project})})})},
+      '@/lib/supabase/admin': {createAdminClient:()=>({from:()=>({select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:project})})})},
     });
     const result = await access.salesProject(projectId);
     assert.equal(result.response, undefined);
@@ -97,7 +97,7 @@ for (const role of ['Sales Director', 'CEO', 'Company Owner']) {
       let filters = 0;
       const branchFilters = [];
       const admin = {from: table => ({
-        select(){return this;},eq(){return this;},in(column,values){if(table==='projects'&&column==='branch')branchFilters.push(values);return this;},order(){return this;},range(){return this;},or(){if(table==='projects')filters++;return this;},
+        select(){return this;},is(){return this;},eq(){return this;},in(column,values){if(table==='projects'&&column==='branch')branchFilters.push(values);return this;},order(){return this;},range(){return this;},or(){if(table==='projects')filters++;return this;},
         single:async()=>({data:{full_name:'Leader',branch:'Karkh'}}),
         then(resolve){return Promise.resolve({data:table==='projects'?[{id:projectId,branch:'Karkh',client_id:'client',created_by:'other'},{id:'second-project',branch:'Rasafa',client_id:'client',created_by:'other'}]:[],error:null}).then(resolve);},
       })};
@@ -137,7 +137,7 @@ for (const role of ['Sales Director', 'CEO', 'Company Owner']) {
       '@/lib/supabase/config':{hasSupabaseServiceRoleKey:()=>true},
       '@/lib/supabase/admin':{createAdminClient:()=>({
         rpc:async()=>({data:true}),
-        from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null}),upsert:async value=>{saved=value;return {};}}),
+        from:()=>({select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:null}),upsert:async value=>{saved=value;return {};}}),
         auth:{admin:{createUser:async()=>({data:{user:{id:'new-leader'}}})}},
       })},
     });
@@ -152,7 +152,7 @@ for (const role of ['Sales Director', 'CEO', 'Company Owner']) {
     let called = false;
     const route = load('../src/app/api/operations/route.ts', {
       'next/server':json, '@/lib/auth/adminServer':authorization(role), '@/lib/workflow/operations':{},
-      '@/lib/supabase/admin':{createAdminClient:()=>({from:()=>({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:{branch:'Karkh'}})}),rpc:async(name,args)=>{
+      '@/lib/supabase/admin':{createAdminClient:()=>({from:()=>({select(){return this;},is(){return this;},eq(){return this;},maybeSingle:async()=>({data:{branch:'Karkh'}})}),rpc:async(name,args)=>{
         called=true;assert.equal(name,'advance_sales_flow');assert.equal(args.p_action,'accept');assert.equal(args.p_actor,'leader');return {data:{quotation:{total:100}}};
       }})},
     });

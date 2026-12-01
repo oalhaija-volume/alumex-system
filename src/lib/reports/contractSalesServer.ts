@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { buildContractSalesData, canViewContractSales, contractSalesDateBounds, contractSalesRoles, type ContractSalesData, type ContractSalesQuery, type ContractSalesRow } from './contractSales';
 
 const pageSize = 200;
-const summaryFields = 'project_id,signed_at,contract_number:contract->>number,contract_branch:contract->>branch,project_branch:contract->project->>branch,project_number:contract->project->>number,project_name:contract->project->>name,client_name:contract->client->>name,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency';
+const summaryFields = 'project_id,signed_at,contract_number:contract->>number,contract_branch:contract->>branch,project_branch:contract->project->>branch,project_number:contract->project->>number,project_name:contract->project->>name,client_name:contract->client->>name,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,project:projects!inner(id)';
 
 export async function requireContractSalesAccess() {
   const auth = await requireRole(contractSalesRoles);
@@ -24,6 +24,7 @@ export async function loadContractSalesData(query: ContractSalesQuery): Promise<
   const rows: ContractSalesRow[] = [];
   for (let offset = 0; ;) {
     let request = admin.from('sales_workflows').select(summaryFields)
+      .is('project.archived_at', null)
       .not('signed_at', 'is', null).not('contract', 'is', null).neq('contract', 'null')
       .lte('signed_at', asOf)
       .order('signed_at', { ascending: false }).order('project_id', { ascending: true })

@@ -28,17 +28,17 @@ export function SalesDashboard(){
  const overview=outdoor?[['Total projects',projects.length],['Measurement tasks',projects.filter(p=>projectStage(p)==='measurements').length],['Awaiting site readiness',projects.filter(p=>projectStage(p)==='site').length],['Measurements completed',projects.filter(p=>!['site','measurements','measurement-delayed','closed','client-cancelled'].includes(projectStage(p))).length]]:[['Total projects',projects.length],['Awaiting sales action',waiting.length],['Overdue follow-ups',overdue.length],['Signed / Operations',projects.filter(p=>['handoff','operations'].includes(projectStage(p))).length]];
  const selected=projects.filter(p=>(stage==='all'||projectStage(p)===stage)&&matchesProjectSearch(p,search)&&(due==='all'||(needsSalesFollowUp(p)&&(due==='unscheduled'?!p.next_follow_up_at:!!p.next_follow_up_at&&Date.parse(p.next_follow_up_at)<now))));
  async function remove(project:FieldProject){
-  if(busy || data?.actor.role!=='Admin')return;
-  if(!window.confirm(term('Delete {number} — {name}?\n\nThis permanently removes its measurements, follow-ups, quotation and contract. The client record is kept. This cannot be undone.',{number:project.project_number,name:project.project_name})))return;
+  if(busy || !['Admin','Indoor Sales'].includes(data?.actor.role??''))return;
+  if(!window.confirm(term('Delete {number} — {name}?\n\nThe project will be removed from active projects. Its data and files will be archived, and only an Admin can restore it.',{number:project.project_number,name:project.project_name})))return;
   setBusy(project.id);setError('');setNotice('');
   try{
-   const result=await deleteOnlineProject(project.id);
+   await deleteOnlineProject(project.id);
    setData(current=>current?{...current,projects:current.projects.filter(item=>item.id!==project.id)}:current);
-   setNotice(result.cleanupPending?'Project deleted. Signed-file cleanup is pending.':'Project deleted.');
+   setNotice('Project deleted. An Admin can restore it from the activity log.');
    await reload();
   }catch(cause){setError(cause instanceof Error?cause.message:'Unable to delete project.');}finally{setBusy('');}
  }
- if(data && canAccessCRM(data.actor.role)) return <LeadershipDashboard data={data} error={error} now={now} notice={notice} busy={busy} sharedQuotations={data.actor.role==='Indoor Sales'?<SharedQuotationProjects key={data.actor.id}/>:undefined} onDelete={data.actor.role==='Admin'?remove:undefined} onProjectSaved={reload} onClientNameSaved={async(project,update)=>{
+ if(data && canAccessCRM(data.actor.role)) return <LeadershipDashboard data={data} error={error} now={now} notice={notice} busy={busy} sharedQuotations={data.actor.role==='Indoor Sales'?<SharedQuotationProjects key={data.actor.id}/>:undefined} onDelete={['Admin','Indoor Sales'].includes(data.actor.role)?remove:undefined} onProjectSaved={reload} onClientNameSaved={async(project,update)=>{
   setData(current=>current&&current.actor.id===data.actor.id?{...current,projects:current.projects.map(row=>applyClientNameUpdate(row,update))}:current);
   await updateSavedClientName(data.actor.id,project.id,project.client_id,update.client.client_name,update.projects).catch(()=>{/* A later device refresh can recover a successful server save. */});
  }} onIndoorSalesSaved={async assignment=>{

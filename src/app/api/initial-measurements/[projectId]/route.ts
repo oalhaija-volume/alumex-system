@@ -17,7 +17,7 @@ async function access(context: Context) {
   if (!hasSupabaseServiceRoleKey()) return {response:NextResponse.json({error:"Measurements are unavailable."},{status:503})};
   const {projectId} = await context.params;
   if (!/^[0-9a-f-]{36}$/i.test(projectId)) return {response:NextResponse.json({error:"Project not found."},{status:404})};
-  const admin = createAdminClient();
+  const admin = createAdminClient(auth.user.id);
   const {data:project,error} = await admin.from("projects").select("id, additional_openings_state,additional_openings_original_ids,building_type,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office, project_name, project_number, created_at, created_by, original_creator_role, legacy_outdoor_sales_id, address, location_latitude, location_longitude, measurement_assignment_id,assigned_outdoor_sales_id, follow_up_owner_id, structure_readiness, sales_status, updated_at, measurement_delayed, measurement_delay_reason, measurement_delay_note, measurement_delayed_at, measurement_delayed_by, client_cancellation_note, client_cancelled_at, client_cancelled_by").eq("id",projectId).maybeSingle();
   if (error) return {response:NextResponse.json({error:"Unable to load project."},{status:500})};
   if (project && !canAccessProjectRow({id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds},project)) return {response:NextResponse.json({error:"Project not found."},{status:404})};

@@ -9,7 +9,7 @@ function route({authorized=true,rpcError=null}={}){
  const dependencies={
   '@/lib/workflow/catalogRules':{},'@/lib/auth/permissions':{leadershipRoles:[]},
   'next/server':{NextResponse:{json:(body,options)=>({body,status:options?.status??200})}},
-  '@/lib/auth/adminServer':{requireRole:async roles=>{assert.deepEqual(roles,['Admin']);return authorized?{ok:true}:{ok:false,error:'Forbidden',status:403};}},
+  '@/lib/auth/adminServer':{requireRole:async roles=>{assert.deepEqual(roles,['Admin']);return authorized?{ok:true,user:{id:a}}:{ok:false,error:'Forbidden',status:403};}},
   '@/lib/supabase/admin':{createAdminClient:()=>({rpc:async(name,args)=>{calls.push({name,args});return {data:args.p_changes,error:rpcError};}})},
  };
  new Function('require','exports',source)(name=>dependencies[name],exports);
@@ -48,7 +48,7 @@ function getRoute({authorized=true,items=[],readError=null}={}){
   '@/lib/workflow/catalogRules':rules,
   '@/lib/auth/permissions':{leadershipRoles},
   'next/server':{NextResponse:{json:(body,options)=>({body,status:options?.status??200,headers:options?.headers})}},
-  '@/lib/auth/adminServer':{requireRole:async roles=>{assert.deepEqual(roles,leadershipRoles);return authorized?{ok:true}:{ok:false,error:'Forbidden',status:403};}},
+  '@/lib/auth/adminServer':{requireRole:async roles=>{assert.deepEqual(roles,leadershipRoles);return authorized?{ok:true,user:{id:a}}:{ok:false,error:'Forbidden',status:403};}},
   '@/lib/supabase/admin':{createAdminClient:()=>({from(table){
    reads.push(table);assert.equal(table,'product_price_settings');
    return {select(columns){assert.equal(columns,'id,name:product_name,category,unit,unit_price,is_active');return this;},async order(column){assert.equal(column,'product_name');return {data:items,error:readError};}};

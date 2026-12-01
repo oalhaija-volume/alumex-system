@@ -587,5 +587,5 @@ export async function deleteOnlineProject(projectId:string){
  const result=await response.json();if(!response.ok)throw new Error(result.error??'Unable to delete project.');
  const id=activeFieldUser();
  if(state&&id===state.actor.id)await updateFieldState(id,s=>({...s!,measurementReports:(s!.measurementReports??[]).filter(r=>r.project_id!==projectId),followUpHistories:Object.fromEntries(Object.entries(s!.followUpHistories??{}).filter(([key])=>key!==projectId)),projects:s!.projects.filter(p=>p.id!==projectId),openings:s!.openings.filter(o=>o.projectId!==projectId)}));
- return result as {ok:boolean;cleanupPending:boolean};
+ return result as {ok:boolean;archived:boolean};
 }

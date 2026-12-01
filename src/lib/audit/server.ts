@@ -17,7 +17,7 @@ type AuditEventInput = {
 };
 
 export async function appendAuditEvent(input: AuditEventInput) {
-  const { error } = await createAdminClient().from("audit_events").insert({
+  const { error } = await createAdminClient(input.actorId ?? undefined).from("audit_events").insert({
     actor_id: input.actorId,
     actor_role: input.actorRole,
     action: input.action,

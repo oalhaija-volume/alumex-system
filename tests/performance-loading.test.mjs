@@ -46,7 +46,7 @@ for (const endpoint of ['workspace', 'offline']) {
       let fields;
       const branches = []; let directoryScope = false;
       return {
-        select(value) { fields = value; return this; },
+        select(value) { fields = value; return this; },is(){return this;},
         eq(column,value) { if(column==='branch'){branches.push(value);if(table==='profiles')directoryBranches.push(value);}return this; },
         in(column,values) { if(column==='branch')branches.push(...values);return this; }, order() { return this; }, range() { return this; }, single() { return this; },
         or(value) { filters.push(value); if(table==='profiles')directoryScope=true; return this; },

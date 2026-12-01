@@ -66,7 +66,7 @@ begin
  first_custom:=public.approve_contract_document_revision(first_custom.id,1,indoor);
  first_signed:=public.approve_contract_document_revision(first_signed.id,1,indoor);
  first_signed:=public.sign_contract_document_revision(first_signed.id,2,'{"method":"hard_copy","signer":"Original revision signer","confirmed":true}',indoor);
- update public.projects set archived_at=now(),archived_by=administrator,archive_reason='Isolated archive fixture' where id=archived_site;
+ perform public.archive_projects(array[archived_site],administrator,'Isolated archive fixture');
  insert into public.quotation_revisions(project_id,version,workflow_revision,quotation,contract,previous_stage)
  values(target,1,1,quote,base_contract,'contract');
  select * into target_before from public.sales_workflows where project_id=target;

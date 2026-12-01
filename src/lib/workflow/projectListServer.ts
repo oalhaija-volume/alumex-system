@@ -14,7 +14,7 @@ export async function loadWorkspaceDashboardProjects(admin: Admin, actor: Actor)
  if (actor.role === 'Outdoor Sales') return loadWorkspaceProjects(admin, actor);
  const branches = projectBranchesForActor(actor);
  const page = (offset: number) => {
-  let request = admin.from('projects').select(workspaceDashboardColumns).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
+  let request = admin.from('projects').select(workspaceDashboardColumns).is('archived_at', null).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
   if (branches !== null) request = request.in('branch', branches.includes('Najaf') ? [...branches, 'Governorates'] : branches);
   return request;
  };
@@ -34,7 +34,7 @@ export async function loadWorkspaceProjectList(admin: Admin, actor: Actor, query
  directoryRequest: PromiseLike<{ data: { id: string; role: string | null }[] | null; error: unknown }>) {
  const branches = projectBranchesForActor(actor);
  const indexPage = (offset: number) => {
-  let request = admin.from('projects').select(workspaceProjectIndexColumns).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
+  let request = admin.from('projects').select(workspaceProjectIndexColumns).is('archived_at', null).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
   if (branches !== null) request = request.in('branch', branches.includes('Najaf') ? [...branches, 'Governorates'] : branches);
   return request;
  };
@@ -57,7 +57,7 @@ export async function loadWorkspaceProjectList(admin: Admin, actor: Actor, query
  const directory = await directoryRequest;
  if (directory.error) return { error: 'Unable to load employee assignments.' } as const;
  const selected = selectProjectListPage(visible.map(row => ({ ...row, client_name: contacts.get(row.client_id)?.client_name, phone: contacts.get(row.client_id)?.mobile })), query, (directory.data ?? []).filter(row => row.role === 'Outdoor Sales').map(row => ({ id: row.id, name: 'Employee' })));
- const projects = await loadWorkspaceRows(selected.ids, batch => admin.from('projects').select(workspaceProjectColumns).in('id', batch));
+ const projects = await loadWorkspaceRows(selected.ids, batch => admin.from('projects').select(workspaceProjectColumns).is('archived_at', null).in('id', batch));
  if (projects.error) return { error: 'Unable to load projects.' } as const;
  const byId = new Map(projects.data.filter(row => canAccessProjectRow(actor, row)).map(row => [row.id, row]));
  return { error: null, data: selected.ids.flatMap(id => byId.has(id) ? [byId.get(id)!] : []), clients: clients.data, index: visible, pagination: selected.pagination };

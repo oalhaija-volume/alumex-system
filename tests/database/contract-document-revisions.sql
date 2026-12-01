@@ -126,10 +126,15 @@ begin
   assert not has_function_privilege('authenticated',procedure_name,'EXECUTE');
   assert has_function_privilege('service_role',procedure_name,'EXECUTE');
  end loop;
- -- Preserve the existing explicitly authorized Admin project-deletion lifecycle.
- -- This deletes only the ephemeral unsigned fixture, inside this rollback block.
+ -- Admin deletion retains all revision history for a later restoration.
  perform public.delete_projects_as_admin(array[unsigned_target],administrator);
- assert not exists(select 1 from public.contract_document_revisions where project_id=unsigned_target),'Revision FK blocked existing Admin project deletion';
+ assert exists(select 1 from public.projects where id=unsigned_target and archived_at is not null);
+ assert exists(select 1 from public.contract_document_revisions where project_id=unsigned_target),
+  'Admin archival destroyed retained document revisions';
+ perform public.restore_project(unsigned_target,administrator);
+ assert exists(select 1 from public.projects where id=unsigned_target and archived_at is null);
+ assert exists(select 1 from public.contract_document_revisions where project_id=unsigned_target),
+  'Admin restoration lost document revisions';
 end;
 $$;
 rollback;

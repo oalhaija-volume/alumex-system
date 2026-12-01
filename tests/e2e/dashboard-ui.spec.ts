@@ -302,7 +302,7 @@ async function documentFontsReady(page: Page) {
 
 for (const role of ['CEO', 'Indoor Sales']) test(`${role}: leadership coverage and project actions retain permission rules`, async ({ page }) => {
   const { state, projects, coverageReads, errors, mutations } = await dashboard(page, 'en', role);
-  await expect(projects.getByRole('button', { name: 'Delete project', exact: true })).toHaveCount(0);
+  await expect(projects.getByRole('button', { name: 'Delete project', exact: true })).toHaveCount(role === 'Indoor Sales' ? state.projects.length : 0);
   const coverage = page.locator('details').filter({ has: page.locator('#outdoor-sales-coverage-title') });
   if (role === 'CEO') {
     await expect(coverage).toHaveCount(1);

@@ -44,7 +44,7 @@ export async function GET() {
     );
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(roleCheck.user.id);
   const directoryBranch = roleCheck.profile?.branch;
   if (!hasGlobalProjectAccess(roleCheck.role) && !employeeBranches.some(branch => branch === directoryBranch)) {
     return NextResponse.json({ users: [] }, { headers: { "Cache-Control": "private, no-store" } });
@@ -152,7 +152,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const admin = createAdminClient();
+  const admin = createAdminClient(roleCheck.user.id);
   if (role === "Company Owner") {
     const readiness = await admin.rpc("company_owner_ready", {});
     if (readiness.error || readiness.data !== true) return NextResponse.json({error:"Apply the Company Owner database migrations before adding owner accounts."}, {status:503});
@@ -261,7 +261,7 @@ export async function PATCH(request: Request) {
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.id)) {
     return NextResponse.json({ error: "Employee is required." }, { status: 400 });
   }
-  const admin = createAdminClient();
+  const admin = createAdminClient(actor.user.id);
 
   // Password resets are a separate action: a profile save never changes Auth
   // credentials, and a failed reset never silently saves part of a profile edit.

@@ -14,7 +14,7 @@ import { canAccessCRM } from '@/lib/auth/permissions';
 import { canAccessProjectRow, effectiveProjectBranch, hasGlobalProjectAccess, projectBranchesForActor } from '@/lib/auth/projectBranchAccess';
 import { salesRoles } from '@/lib/workflow/access';
 import { normalizeProjectName } from '@/lib/workflow/projectName';
-import { isOutdoorAssignmentMember, outdoorAssignmentIds } from '@/lib/auth/outdoorTeams';
+import { canAccessOutdoorProject, isOutdoorAssignmentMember, outdoorAssignmentIds } from '@/lib/auth/outdoorTeams';
 import { normalizeOpeningEdit,normalizeRegistrationOpening,registrationRoomTypes } from '@/lib/measurements/registrationOpening';
 import { parseProjectLocation } from '@/lib/location/coordinates';
 import type { Json } from '@/lib/supabase/database.types';
@@ -26,7 +26,7 @@ export async function GET(request:Request){
  // Keep authenticated legacy recovery available without preparing a new
  // Indoor Sales workspace or querying business data for a denied download.
  if(!canUseOfflineWorkspace(auth.role)&&!parameters.has('session')&&parameters.get('recovery')!=='1')return NextResponse.json({error:indoorOnlineRequiredMessage,code:'INDOOR_ONLINE_REQUIRED'},{status:403,headers:{'Cache-Control':'private, no-store'}});
- const admin=createAdminClient();
+ const admin=createAdminClient(auth.user.id);
  const profileQuery=admin.from('profiles').select('full_name,username,branch,outdoor_rotation_start_branch').eq('id',auth.user.id).single();
  const actorFromProfile=(profile:{full_name:string|null;username:string|null;branch:string|null;outdoor_rotation_start_branch:'Karkh'|'Rasafa'|null}|null)=>({id:auth.user.id,name:profile?.full_name??profile?.username??'Employee',role:auth.role,branch:profile?.branch??null,outdoorRotationStartBranch:auth.role==='Outdoor Sales'?profile?.outdoor_rotation_start_branch??null:null,outdoorTeamMemberIds:auth.outdoorTeamMemberIds});
  if(parameters.has('session')){
@@ -104,7 +104,7 @@ export async function POST(request:Request){
   if(creationError||retiredNajaf){
    // Only a completed operation can be acknowledged outside today's creation
    // area. SQL also verifies its original payload and current row access.
-   const receipt=await createAdminClient().from('field_sync_receipts').select('operation_id')
+   const receipt=await createAdminClient(auth.user.id).from('field_sync_receipts').select('operation_id')
     .eq('operation_id',body.id).eq('actor_id',auth.user.id).eq('project_id',body.projectId).eq('action','register').maybeSingle();
    if(receipt.error)return NextResponse.json({error:'Unable to verify the saved registration. Try again when connected.'},{status:503});
    if(!receipt.data)return NextResponse.json({error:retiredNajaf?'Choose the project governorate.':creationError},{status:400});
@@ -144,21 +144,27 @@ export async function POST(request:Request){
   // This read-only receipt check never replays a write or returns a hidden
   // project snapshot. SQL verifies the exact actor, action and normalized hash.
   try{
-   const acknowledged=await createAdminClient().rpc('acknowledge_hidden_field_receipt',{p_operation:body.id,p_actor:auth.user.id,p_project:body.projectId,p_action:body.action,p_payload:payload});
+   const acknowledged=await createAdminClient(auth.user.id).rpc('acknowledge_hidden_field_receipt',{p_operation:body.id,p_actor:auth.user.id,p_project:body.projectId,p_action:body.action,p_payload:payload});
    if(acknowledged.error)return NextResponse.json({error:'Unable to verify the saved change. Try again when connected.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
    return acknowledged.data===true
     ?NextResponse.json({acknowledged:true,operationId:body.id,projectId:body.projectId},{headers:{'Cache-Control':'private, no-store'}})
     :NextResponse.json({error:'Project not found.'},{status:404,headers:{'Cache-Control':'private, no-store'}});
   }catch{return NextResponse.json({error:'Unable to verify the saved change. Try again when connected.'},{status:503,headers:{'Cache-Control':'private, no-store'}});}
  }
- const admin=createAdminClient();
+ const admin=createAdminClient(auth.user.id);
  // SQL validates the active actor and creator/branch access before any replay.
  if(!hasGlobalProjectAccess(auth.role)||Object.hasOwn(body.payload,'measurementBranch')||Object.hasOwn(body.payload,'measurementExceptionReason')){
   const project=await admin.from('projects').select('structure_readiness,sales_status,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,created_by,measurement_assignment_id,assigned_outdoor_sales_id').eq('id',body.projectId).maybeSingle();
   if(project.error)return NextResponse.json({error:'Unable to verify project access.'},{status:503});
   if(Object.hasOwn(body.payload,'measurementBranch')&&project.data&&!['Karkh','Rasafa'].includes(project.data.branch??''))return NextResponse.json({error:'Measurement area can be changed only when assigning a Baghdad project.'},{status:400});
   if(Object.hasOwn(body.payload,'measurementExceptionReason')&&project.data&&!['Karkh','Rasafa'].includes(project.data.branch??''))return NextResponse.json({error:'A measurement rotation exception can be approved only when assigning a Baghdad project.'},{status:400});
-  if(project.data&&!canAccessProjectRow({id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds},project.data))return NextResponse.json({error:'Project not found.'},{status:404});
+  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
+  // Explain a deletion only to an employee who could access this project
+  // before it was archived. Keep queued work on the device for review.
+  if(project.data?.archived_at&&canAccessProjectRow(actor,{...project.data,archived_at:null})
+   &&(auth.role!=='Outdoor Sales'||canAccessOutdoorProject(project.data,actor)))
+   return NextResponse.json({code:'project_deleted',error:'This project was deleted. Saved work cannot be synced and will be kept on this device.'},{status:410,headers:{'Cache-Control':'private, no-store'}});
+  if(project.data&&!canAccessProjectRow(actor,project.data))return NextResponse.json({error:'Project not found.'},{status:404});
  }
  const result=await admin.rpc('sync_field_change',{p_operation:body.id,p_actor:auth.user.id,p_project:body.projectId,p_action:body.action,p_payload:payload,p_recorded_at:body.recordedAt,p_expected_updated_at:typeof body.expectedUpdatedAt==='string'?body.expectedUpdatedAt:null});
  if(result.error&&['Project is not available to this employee','This project was deleted. Its saved offline work cannot be synced.'].includes(result.error.message)){
@@ -182,7 +188,7 @@ export async function POST(request:Request){
     measurement_branch:previous.measurement_branch==='Karkh'||previous.measurement_branch==='Rasafa'?previous.measurement_branch:null,
     governorate_office:previous.governorate_office==='Karkh'?'Karkh':null,
     created_by:typeof previous.created_by==='string'?previous.created_by:null,assigned_outdoor_sales_id:typeof previous.assigned_outdoor_sales_id==='string'?previous.assigned_outdoor_sales_id:null}));
-  if(!archived.error&&archived.data&&visibleArchive)return NextResponse.json({code:'project_deleted',error:'This project was deleted by an Admin. Saved work cannot be synced and will be kept on this device.'},{status:410,headers:{'Cache-Control':'no-store'}});
+  if(!archived.error&&archived.data&&visibleArchive)return NextResponse.json({code:'project_deleted',error:'This project was deleted. Saved work cannot be synced and will be kept on this device.'},{status:410,headers:{'Cache-Control':'no-store'}});
  }
  return result.error?NextResponse.json({error:result.error.message},{status:409}):NextResponse.json({project:result.data},{headers:{'Cache-Control':'no-store'}});
 }

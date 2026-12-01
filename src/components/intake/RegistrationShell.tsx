@@ -29,6 +29,7 @@ const links = [
   ["/catalog", "Price catalog", "دليل الأسعار"],
   ["/hr", "Employees", "الموظفون"],
   ["/operations", "Operations", "العمليات"],
+  ["/admin/activity-log", "Activity log", "سجل النشاط"],
 ];
 
 function Brand({ small = false }: { small?: boolean }) {

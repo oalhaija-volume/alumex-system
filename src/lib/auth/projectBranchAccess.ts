@@ -84,7 +84,7 @@ export function canAccessProjectRow(
   project: ProjectBranchRow | null | undefined,
   date: Date = new Date(),
 ): boolean {
-  if (!project) return false;
+  if (!project || project.archived_at) return false;
   const branch = actor.role === 'Outdoor Sales' ? effectiveMeasurementBranch(project) : effectiveProjectBranch(project);
   if (!canAccessProjectBranch(actor, branch)) return false;
   if (actor.role === 'Outdoor Sales') {

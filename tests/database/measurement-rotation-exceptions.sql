@@ -162,9 +162,12 @@ begin
   raise exception using errcode='ZX002',message='Rollback version fixture';
  exception when sqlstate 'ZX002' then null;end;
  begin
-  update public.projects set archived_at=now(),archive_reason='Fixture archive' where id=site;
+  perform public.archive_projects(array[site],md5('exception-admin')::uuid,'Fixture archive');
   assert not public.employee_has_measurement_rotation_exception(md5('exception-ehab')::uuid,site);
-  assert (select measurement_exception_employee_id is null from public.projects where id=site);
+  assert (select measurement_exception_employee_id=md5('exception-ehab')::uuid
+    and measurement_exception_assignment_id=measurement_assignment_id
+    and measurement_exception_reason='User requested one named task' from public.projects where id=site),
+    'Archive destroyed the original Admin approval';
   raise exception using errcode='ZX002',message='Rollback archive fixture';
  exception when sqlstate 'ZX002' then null;end;
  assert public.employee_has_measurement_rotation_exception(md5('exception-ehab')::uuid,site);

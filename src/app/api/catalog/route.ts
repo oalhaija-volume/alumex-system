@@ -5,7 +5,7 @@ import { requireRole } from '@/lib/auth/adminServer';
 import { createAdminClient } from '@/lib/supabase/admin';
 export async function GET(){
  const auth=await requireRole(leadershipRoles);if(!auth.ok)return NextResponse.json({error:auth.error},{status:auth.status});
- const {data,error}=await createAdminClient().from('product_price_settings').select('id,name:product_name,category,unit,unit_price,is_active').order('product_name');
+ const {data,error}=await createAdminClient(auth.user.id).from('product_price_settings').select('id,name:product_name,category,unit,unit_price,is_active').order('product_name');
  return error?NextResponse.json({error:'Unable to load catalog.'},{status:500}):NextResponse.json({items:(data??[]).map(normalizeCatalogItem).filter(item=>!isCurtainWallArch(item)&&!['removed','calculator'].includes(catalogKind(item)))},{headers:{'Cache-Control':'no-store'}});
 }
 export async function POST(request:Request){
@@ -19,7 +19,7 @@ export async function POST(request:Request){
  // Known product names have special behavior regardless of category. A new
  // section must remain an area-priced window/door system after normalization.
  if(catalogKind({name,category:'aluminum_section'})!=='system')return NextResponse.json({error:'Choose an aluminum section name that is not reserved for another catalog product.',field:'name'},{status:400});
- const admin=createAdminClient();
+ const admin=createAdminClient(auth.user.id);
  const duplicate=()=>NextResponse.json({error:'An item with this name already exists in the catalog.',field:'name'},{status:409});
  // Include inactive products and page through the full catalog so names cannot
  // be reused merely because their row is hidden or beyond the API page limit.
@@ -42,7 +42,7 @@ export async function PATCH(request:Request){
  const input=body?.changes??(body?.id?[{id:body.id,price:body.price}]:null);
  if(!Array.isArray(input)||!input.length||input.length>1000||input.some(change=>!change||typeof change.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(change.id)||typeof change.price!=='number'||!Number.isFinite(change.price)||change.price<0.01||change.price>1e10)||new Set(input.map(change=>change.id.toLowerCase())).size!==input.length)return NextResponse.json({error:'Enter a positive price for every changed item.'},{status:400});
  const changes=input.map(change=>({id:change.id,price:change.price}));
- const {data,error}=await createAdminClient().rpc('save_catalog_prices',{p_changes:changes});
+ const {data,error}=await createAdminClient(auth.user.id).rpc('save_catalog_prices',{p_changes:changes});
  if(error)return NextResponse.json({error:error.code==='22023'?'One or more catalog items are unavailable. Reload the catalog and try again.':'Unable to save catalog prices. Your changes have not been saved.'},{status:error.code==='22023'?400:500});
  return NextResponse.json({ok:true,prices:data},{headers:{'Cache-Control':'no-store'}});
 }

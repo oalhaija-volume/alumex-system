@@ -21,10 +21,10 @@ export function projectListFixture({count=103,role='Admin',branch='Karkh',source
   const terms=split(expression).map(predicate);return row=>terms.some(term=>term(row));
  }
  const admin={from(table){let columns='*',first=0,last=Infinity;const filters=[],orders=[];
-  return {select(value){columns=value;return this;},eq(key,value){filters.push(row=>row[key]===value);return this;},in(key,values){filters.push(row=>values.includes(row[key]));return this;},or(expression){
+  return {select(value){columns=value;return this;},eq(key,value){filters.push(row=>row[key]===value);return this;},is(key,value){filters.push(row=>value===null?row[key]==null:row[key]===value);return this;},in(key,values){filters.push(row=>values.includes(row[key]));return this;},or(expression){
    // Top-level OR can include a nested AND and IN expression.
    let depth=0,start=0;const pieces=[];for(let i=0;i<expression.length;i++){if(expression[i]==='(')depth++;if(expression[i]===')')depth--;if(expression[i]===','&&depth===0){pieces.push(expression.slice(start,i));start=i+1;}}pieces.push(expression.slice(start));const alternatives=pieces.map(predicate);filters.push(row=>alternatives.some(test=>test(row)));return this;
-  },order(key,{ascending=true}={}){orders.push({key,ascending});return this;},range(start,end){first=start;last=end+1;return this;},then(resolve,reject){
+  },order(key,{ascending=true}={}){orders.push({key,ascending});return this;},range(start,end){first=start;last=end+1;return this;},maybeSingle(){return this.then(result=>({...result,data:result.data[0]??null}));},then(resolve,reject){
    let rows=tables[table].filter(row=>filters.every(filter=>filter(row)));rows.sort((a,b)=>{for(const {key,ascending}of orders){const compared=String(a[key]??'').localeCompare(String(b[key]??''));if(compared)return ascending?compared:-compared;}return 0;});
    rows=rows.slice(first,last).map(row=>columns==='*'?{...row}:Object.fromEntries(columns.split(',').map(key=>[key.trim(),row[key.trim()]]).filter(([,value])=>value!==undefined)));
    reads.push({table,columns,rows:rows.length,bytes:Buffer.byteLength(JSON.stringify(rows))});return Promise.resolve({data:rows,error:null}).then(resolve,reject);

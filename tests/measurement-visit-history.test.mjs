@@ -26,6 +26,7 @@ function fixture(tables) {
   const query={
    select(){return this;},order(){return this;},
    eq(key,value){filters.push(row=>row[key]===value);return this;},
+      is(key,value){filters.push(row=>value===null?row[key]==null:row[key]===value);return this;},
    in(key,values){filters.push(row=>values.includes(row[key]));return this;},
    range(first,last){offset=first;end=last+1;return this;},
    or(value){const clauses=value.split(',').map(clause=>clause.split('.eq.'));filters.push(row=>clauses.some(([key,value])=>row[key]===value));return this;},

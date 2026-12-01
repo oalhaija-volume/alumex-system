@@ -76,6 +76,7 @@ export const navItems: NavItem[] = [
   { labelKey: "nav.crm", href: "/crm", icon: "F" },
   { labelKey: "nav.quotations", href: "/quotations", icon: "Q" },
   { labelKey: "nav.contractSales", href: "/contract-sales", icon: "S" },
+  { labelKey: "nav.activityLog", href: "/admin/activity-log", icon: "A" },
   { labelKey: "nav.commercial", href: "/commercial", icon: "Q" },
   { labelKey: "nav.operationsManager", href: "/operations-manager", icon: "O" },
   { labelKey: "nav.costing", href: "/costing", icon: "C" },

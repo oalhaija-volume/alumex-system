@@ -51,7 +51,7 @@ export async function loadWorkspaceProjects(admin: Admin, actor: Actor, projectI
   const branches = projectBranchesForActor(actor);
   const projectPage = (offset: number) => {
     let query = admin.from('projects').select(workspaceProjectColumns)
-      .order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
+      .is('archived_at', null).order('created_at', { ascending: false }).order('id').range(offset, offset + 999);
     if (projectId) query = query.eq('id', projectId);
     if (actor.role === 'Outdoor Sales') query = query.or(outdoorProjectFilter(actor, true));
     // Legacy Governorates rows can still represent Najaf geographically.
@@ -86,7 +86,7 @@ export async function loadWorkspaceProjects(admin: Admin, actor: Actor, projectI
   for (const project of result.data) previousIds.delete(project.id);
   const ids = [...previousIds];
   for (let offset = 0; offset < ids.length; offset += 100) {
-    let previousQuery = admin.from('projects').select(workspaceProjectColumns).in('id', ids.slice(offset, offset + 100));
+    let previousQuery = admin.from('projects').select(workspaceProjectColumns).is('archived_at', null).in('id', ids.slice(offset, offset + 100));
     if (branches !== null && actor.role !== 'Outdoor Sales') previousQuery = previousQuery.in('branch', branches);
     const previous = await previousQuery;
     if (previous.error) return { ...result, data: null, error: previous.error };

@@ -30,6 +30,7 @@ export function defaultRouteForRole(role: AppRole | null) {
 }
 export function canAccessRoute(pathname: string, role: AppRole | null) {
  if(!role)return false;
+ if(pathname === '/admin/activity-log')return role === 'Admin';
  if(pathname === "/" || pathname === "/dashboard")return true;
  if(pathname === '/downloads/windows')return canDownloadDesktopApp(role);
  if(pathname === "/project-log")return role === 'Outdoor Sales';

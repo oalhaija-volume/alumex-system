@@ -181,6 +181,7 @@ function fixture({
       let start = 0, end = Infinity, fields;
       return {
         select(value) { fields = value; return this; },
+        is(key,value) { predicates.push(row => { const actual=key.split('.').reduce((item,part)=>item?.[part],row); return value===null?actual==null:actual===value; });return this; },
         not(key, operator, value) { assert.equal(operator, 'is'); assert.equal(value, null); predicates.push(row => row[key] !== null && row[key] !== undefined); return this; },
         neq(key, value) { predicates.push(row => row[key] !== value); return this; },
         gte(key, value) { predicates.push(row => Date.parse(row[key]) >= Date.parse(value)); return this; },
@@ -263,7 +264,8 @@ test('API counts signed and Operations-accepted workflows, excluding unsigned ap
   assert.match(fields, /contract_total:contract->quotation->>total/);
   assert.match(fields, /contract_branch:contract->>branch/);
   assert.match(fields, /project_branch:contract->project->>branch/);
-  assert.doesNotMatch(fields, /projects|clients!|\*|revision|evidence|signature|path/);
+  assert.doesNotMatch(fields.replace(',project:projects!inner(id)', ''), /projects|clients!|\*|revision|evidence|signature|path/);
+  assert.ok(fields.endsWith(',project:projects!inner(id)'), 'Live project data is joined only to exclude archived records');
   assert.doesNotMatch(JSON.stringify(response.body), /PRIVATE_|CURRENT_PROJECT|99000000/);
 });
 
@@ -355,4 +357,12 @@ test('API rejects invalid filters and service configuration before reading, and 
   const overflow = await fixture({ rows: [row('max', 'Rasafa', { contract_total: Number.MAX_SAFE_INTEGER }), row('extra', 'Karkh', { contract_total: 1 })] }).get();
   assert.equal(overflow.status, 500);
   assert.deepEqual(overflow.body, { error: 'Unable to load contract sales.' });
+});
+
+
+test('archived projects do not contribute signed contract sales or branch totals', async () => {
+  const active=row('active'), deleted={...row('archived','Karkh'),project:{archived_at:'2026-12-01T10:00:00Z'}};
+  const f=fixture({rows:[active,deleted]}); const response=await f.get();
+  assert.equal(response.status,200);assert.equal(response.body.combined.count,1);
+  assert.ok(f.reads.every(read=>read.fields.includes('project:projects!inner(id)')));
 });

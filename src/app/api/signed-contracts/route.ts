@@ -33,6 +33,7 @@ export async function GET() {
   // signed_at remains populated when Operations accepts a signed contract.
   for (let offset = 0; ; offset += pageSize) {
     let query = admin.from('sales_workflows').select(summaryFields)
+      .is('project.archived_at', null)
       .not('signed_at', 'is', null).not('contract', 'is', null).neq('contract', 'null')
       .order('signed_at', { ascending: false }).order('project_id')
       .range(offset, offset + pageSize - 1);

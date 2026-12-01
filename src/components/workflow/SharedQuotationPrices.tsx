@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { SalesFlow } from '@/lib/workflow/types';
-import { isQuotationCurtainRateEditable, isQuotationSystemRateEditable, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
+import { isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
 import { DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
 import { api, button, card, field, Notice, Workspace } from './ui';
 
@@ -24,7 +24,7 @@ type SharedQuotationData = {
   flow: SalesFlow | null;
 };
 
-type RateRow = { id: string; rate: number; minimum: number; quantity: number; editable: boolean };
+type RateRow = { id: string; rate: number; minimum: number; quantity: number; editable: boolean; skylight?: boolean };
 
 export function SharedQuotationPrices({ projectId, data, reload, error: resourceError = '' }: {
   projectId: string;
@@ -38,10 +38,12 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
   const systemRows: RateRow[] = (quotation?.lines ?? []).map(line => {
     const product = data.catalog.find(item => item.id === line.system.id);
     const curtain = line.opening.opening_type === 'Curtain Wall' && isQuotationCurtainRateEditable(product);
+    const skylight = isSkylightCharge(line.system, line.opening);
     return {
       id: line.opening.id, rate: line.system.rate, quantity: line.system.quantity,
-      minimum: curtain ? quotationCurtainMinimumRate(quotation?.pricingPolicy) : QUOTATION_SYSTEM_RATE_MIN,
-      editable: isQuotationSystemRateEditable(product) || curtain,
+      minimum: skylight ? 1 : curtain ? quotationCurtainMinimumRate(quotation?.pricingPolicy) : QUOTATION_SYSTEM_RATE_MIN,
+      editable: skylight || isQuotationSystemRateEditable(product) || curtain,
+      skylight,
     };
   });
   const additionalRows: RateRow[] = (quotation?.additionalItems ?? []).map(item => ({
@@ -99,7 +101,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
         disabled={locked || busy} value={value} aria-invalid={inputInvalid || undefined}
         onChange={event => change(event.target.value)} className={field} />
       <span className={`mt-2 block text-xs ${inputInvalid ? 'text-red-700' : 'text-slate-500'}`}>
-        {term('Minimum price: {rate}', { rate: formatMoney(row.minimum) })}
+        {row.skylight ? term('Enter the price for one skylight in whole IQD. The total includes the quantity.') : term('Minimum price: {rate}', { rate: formatMoney(row.minimum) })}
       </span>
     </label>;
   }
@@ -126,7 +128,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
             <p className="mt-1 break-words text-sm text-slate-600">{term(line.opening.floor)} · {term(line.opening.room)}</p>
             <p className="mt-2 text-xs text-slate-500"><bdi>{formatNumber(line.opening.width)} × {formatNumber(line.opening.height)}</bdi> {term('cm')} · {term('Quantity')}: {formatNumber(line.opening.quantity ?? 1)}</p>
             <p className="mt-3 break-words text-sm text-slate-700">{term(line.system.name)}</p>
-            {rateInput(systemRows[index], systemRates[line.opening.id] ?? '', term('System price for opening {number}', { number: formatNumber(index + 1) }), value => setSystemRates(rates => ({ ...rates, [line.opening.id]: value })))}
+            {rateInput(systemRows[index], systemRates[line.opening.id] ?? '', term(line.opening.opening_type === 'Skylight' ? 'Skylight unit price (IQD)' : 'System price for opening {number}', { number: formatNumber(index + 1) }), value => setSystemRates(rates => ({ ...rates, [line.opening.id]: value })))}
           </section>)}
           {(quotation.additionalItems ?? []).map((item, index) => <section key={item.id} data-shared-item-id={item.id} className="min-w-0 rounded-md border border-slate-200 p-4">
             <h3 className="break-words font-semibold text-slate-900">{term(item.name)}</h3>

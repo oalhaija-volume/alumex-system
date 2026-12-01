@@ -1,4 +1,4 @@
-import { applyQuotationDiscount, isCurtainWallArchCharge, isRollerShutterMotor, priceQuotation, type AdditionalChoice, type CatalogItem, type Charge, type MeasuredOpening, type OpeningChoice, type QuoteSnapshot, type QuotationPricingPolicy } from './pricing';
+import { applyQuotationDiscount, isCurtainWallArchCharge, isOpeningSubframeCharge, isRollerShutterMotor, priceQuotation, type AdditionalChoice, type CatalogItem, type Charge, type MeasuredOpening, type OpeningChoice, type QuoteSnapshot, type QuotationPricingPolicy } from './pricing';
 
 export type OpeningSizeChange = {
  openingId:string;
@@ -79,7 +79,7 @@ export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices
   const choice=choices.find(choice=>choice.openingId===line.opening.id);
   if(!saved||!choice)continue;
   const keepRate=(charge:Charge,previous:Charge|undefined,explicit=false):Charge=>{
-   if(!previous||explicit||previous.id!==charge.id||previous.unit!==charge.unit||isCurtainWallArchCharge(charge)||isRollerShutterMotor(charge))return charge;
+   if(!previous||explicit||previous.id!==charge.id||previous.unit!==charge.unit||isCurtainWallArchCharge(charge)||isOpeningSubframeCharge(charge)||isRollerShutterMotor(charge))return charge;
    if(!Number.isFinite(previous.rate)||previous.rate<=0)throw new Error('Review the saved opening prices before changing its size.');
    const total=Math.round(previous.rate*charge.quantity);
    if(!Number.isSafeInteger(total)||total<=0)throw new Error('Invalid quotation amount.');
@@ -87,7 +87,7 @@ export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices
    if(previous.rateSource)retained.rateSource=previous.rateSource;
    return retained;
   };
-  line.system=keepRate(line.system,saved.system,choice.systemRate!==undefined);
+  line.system=keepRate(line.system,saved.system,choice.systemRate!==undefined||choice.skylightUnitPrice!==undefined);
   if(line.glass)line.glass=keepRate(line.glass,saved.glass??undefined);
   line.extras=line.extras.map(extra=>keepRate(extra,saved.extras.find(previous=>previous.id===extra.id)));
   line.total=line.system.total+(line.glass?.total??0)+line.extras.reduce((total,charge)=>total+charge.total,0);

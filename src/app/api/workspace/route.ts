@@ -12,7 +12,7 @@ import { hasGlobalProjectAccess } from '@/lib/auth/projectBranchAccess';
 import { parseProjectListQuery, projectIdPattern } from '@/lib/workflow/projectList';
 import { loadWorkspaceDashboardProjects, loadWorkspaceProjectList } from '@/lib/workflow/projectListServer';
 import { outdoorProjectOptions } from '@/lib/dashboard/outdoorProjectFilters';
-export async function GET(request?:Request){
+export async function GET(request:Request){
  const auth=await requireRole(salesRoles);if(!auth.ok)return NextResponse.json({error:auth.error},{status:auth.status});
  const params=new URL(request?.url??'http://localhost/api/workspace').searchParams;
  const projectId=params.get('projectId')??undefined;

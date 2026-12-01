@@ -2,11 +2,14 @@ import {
   applyQuotationDiscount,
   isQuotationCurtainRateEditable,
   isQuotationSystemRateEditable,
+  isSkylightCharge,
   QUOTATION_DISCOUNTS_ENABLED,
   QUOTATION_SYSTEM_RATE_MIN,
   quotationCurtainMinimumRate,
+  skylightCharge,
   type CatalogItem,
   type Charge,
+  type MeasuredOpening,
   type QuoteSnapshot,
 } from '@/lib/workflow/pricing';
 import { normalizeCatalogItem } from '@/lib/workflow/catalogRules';
@@ -44,10 +47,16 @@ export function reviseSharedQuotationPrices(
   const catalog = rawCatalog.map(normalizeCatalogItem);
   const quotation = structuredClone(snapshot);
   let changed = false;
-  function revise<T extends Charge>(charge: T, rate: number, standalone: boolean, openingType?: string | null): T {
+  function revise<T extends Charge>(charge: T, rate: number, standalone: boolean, opening?: MeasuredOpening): T {
     if (rate === charge.rate) return charge;
+    if (!standalone && opening?.opening_type === 'Skylight') {
+      if (!isSkylightCharge(charge, opening)) throw new Error('This product does not allow a quotation-specific price.');
+      const revised = skylightCharge(opening, rate);
+      changed = true;
+      return { ...charge, ...revised };
+    }
     const product = catalog.find(item => item.id === charge.id);
-    const curtain = isQuotationCurtainRateEditable(product) && (standalone || openingType === 'Curtain Wall');
+    const curtain = isQuotationCurtainRateEditable(product) && (standalone || opening?.opening_type === 'Curtain Wall');
     if (!product || product.unit !== charge.unit || (!curtain && (standalone || !isQuotationSystemRateEditable(product)))) {
       throw new Error('This product does not allow a quotation-specific price.');
     }
@@ -61,7 +70,7 @@ export function reviseSharedQuotationPrices(
     return { ...charge, rate, total, rateSource: 'quotation' };
   }
   quotation.lines = quotation.lines.map(line => {
-    const system = revise(line.system, systemRates.get(line.opening.id)!, false, line.opening.opening_type);
+    const system = revise(line.system, systemRates.get(line.opening.id)!, false, line.opening);
     return { ...line, system, total: system.total + (line.glass?.total ?? 0) + line.extras.reduce((sum, extra) => sum + extra.total, 0) };
   });
   if (quotation.additionalItems) quotation.additionalItems = quotation.additionalItems.map(item => revise(item, additionalRates.get(item.id)!, true));

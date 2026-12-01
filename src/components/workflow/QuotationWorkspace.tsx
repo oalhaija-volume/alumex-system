@@ -4,7 +4,7 @@ import type { BuildingType } from '@/lib/intake/buildingType';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import Link from 'next/link';
 import { useState } from 'react';
-import { applyQuotationDiscount,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,quotationCurtainMinimumRate,QUOTATION_SYSTEM_RATE_MIN,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
+import { applyQuotationDiscount,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,quotationCurtainMinimumRate,QUOTATION_SYSTEM_RATE_MIN,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { StandaloneItems } from './StandaloneItems';
 import { CurtainWallGlassTypeField } from './CurtainWallGlassTypeField';
 import { AlumexSystemModelField } from './AlumexSystemModelField';
@@ -50,7 +50,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const facades=measured.filter(opening=>opening.opening_type==='Facade').sort((a,b)=>(a.facade_number??0)-(b.facade_number??0));
  const [choices,setChoices]=useState<OpeningChoice[]>(()=>quotableOpenings(data.openings).map(o=>{
   const saved=flow?.quotation.lines.find(l=>l.opening.id===o.id);
-  return {openingId:o.id,systemId:saved?.system.id??defaultSystem(o,catalog)?.id??'',...(saved?.system.rateSource==='quotation'?{systemRate:saved.system.rate}:{}),...(saved?.curtainWallGlassType?{curtainWallGlassType:saved.curtainWallGlassType}:{}),...(saved?.systemModel?{systemModel:saved.systemModel}:{}),glassId:saved?.glass?.id??'',extras:saved?.extras.filter(e=>!isRollerShutterMotor(e)&&!isCurtainWallArch(e)&&!isPushout(e)).map(e=>{
+  if(o.opening_type==='Skylight')return {openingId:o.id,systemId:'',...(saved?{skylightUnitPrice:saved.system.rate}:{}),glassId:'',extras:[]};
+  const subframeEligible=supportsOpeningSubframe(o);
+  return {openingId:o.id,systemId:saved?.system.id??defaultSystem(o,catalog)?.id??'',...(subframeEligible&&saved?.extras.some(isSubframe)?{hasSubframe:true}:{}),...(saved?.system.rateSource==='quotation'?{systemRate:saved.system.rate}:{}),...(saved?.curtainWallGlassType?{curtainWallGlassType:saved.curtainWallGlassType}:{}),...(saved?.systemModel?{systemModel:saved.systemModel}:{}),glassId:saved?.glass?.id??'',extras:saved?.extras.filter(e=>!isRollerShutterMotor(e)&&!isCurtainWallArch(e)&&!isPushout(e)&&(!subframeEligible||!isSubframe(e))).map(e=>{
    const motor=saved.extras.find(charge=>isRollerShutterMotor(charge)&&charge.motorFor===e.id);
    return {id:e.id,quantity:isRollerShutter(e)?1:e.unit==='sqm'?e.quantity:e.quantity/(saved.opening.quantity??1),...(motor?{motorPrice:motor.rate}:{})};
   })??[]};
@@ -273,6 +275,22 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
    {openings.map(opening=>{
     const index=allOpenings.findIndex(row=>row.id===opening.id);
     const choice=choices.find(row=>row.openingId===opening.id)!;
+    if(opening.opening_type==='Skylight'){
+     const quantity=opening.quantity??1;
+     const maximumPrice=Math.floor(Number.MAX_SAFE_INTEGER/quantity);
+     const price=choice.skylightUnitPrice;
+     const valid=Number.isSafeInteger(price)&&(price??0)>=1&&(price??0)<=maximumPrice;
+     const invalid=price!==undefined&&!valid;
+     return <section key={opening.id} data-opening-id={opening.id} className={`${card} quotation-opening`} aria-label={term('Opening {number}',{number:formatNumber(index+1)})}>
+      <h2 className="font-semibold">{term('Opening {number}',{number:formatNumber(index+1)})} · {term('Skylight')}</h2>
+      <p className="mt-2 text-sm text-slate-600">{term('Floor')} {term(opening.floor)} · {term(opening.room)} · {formatNumber(opening.width)} × {formatNumber(opening.height)} {term('cm')} · {term('Quantity')}: {formatNumber(quantity)}</p>
+      <label htmlFor={`skylight-price-${opening.id}`} className="mt-5 block text-sm font-medium">{term('Skylight unit price (IQD)')}</label>
+      <input id={`skylight-price-${opening.id}`} aria-describedby={`skylight-price-help-${opening.id}${invalid?` skylight-price-error-${opening.id}`:''}`} aria-invalid={invalid} required type="number" inputMode="numeric" min={1} max={maximumPrice} step={1} value={price??''} onChange={event=>edit(opening.id,{skylightUnitPrice:event.target.value===''?undefined:Number(event.target.value)})} className={`${field} block sm:max-w-xs`}/>
+      <p id={`skylight-price-help-${opening.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Enter the price for one skylight in whole IQD. The total includes the quantity.')}</p>
+      {invalid&&<p id={`skylight-price-error-${opening.id}`} className="mt-2 text-sm text-red-700">{term('Enter a valid skylight unit price greater than zero in whole IQD.')}</p>}
+      {valid&&<p className="mt-3 text-sm font-semibold tabular-nums text-slate-900">{term('Skylight total: {count} × {price} = {total}',{count:formatNumber(quantity),price:formatMoney(price!),total:formatMoney(price!*quantity)})}</p>}
+     </section>;
+    }
     const system=catalog.find(p=>p.id===choice.systemId);
     const modelOptions=alumexSystemModelOptions(opening,system);
     const editableAlumexRate=!!system&&isQuotationSystemRateEditable(system);
@@ -292,6 +310,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
     const billableArea=system?.unit==='sqm'?billableOpeningArea(opening,system)*(opening.quantity??1):undefined;
     const band=editableAlumexRate?openingSellingBand(area,discountedSystemRate(systemRate,discountPercent),opening):undefined;
     const louver=opening.opening_type==='Louver'||!!system&&isLouver(system);
+    const subframeEligible=supportsOpeningSubframe(opening);
+    let subframe:ReturnType<typeof openingSubframeCharge>|undefined;
+    if(subframeEligible&&choice.hasSubframe){try{subframe=openingSubframeCharge(opening);}catch{/* Measurement validation is shown beside the quotation total. */}}
     const minimumApplied=billableOpeningArea(opening,system)>area&&[choice.systemId,choice.glassId,...choice.extras.map(extra=>extra.id)].some(id=>catalog.some(item=>item.id===id&&item.unit==='sqm'&&!isRollerShutter(item)));
     return <section key={opening.id} data-area-band={band} data-opening-id={opening.id} className={`${card} quotation-opening${band?` opening-area-${band}`:''}`} aria-label={term('Opening {number}',{number:formatNumber(index+1)})}>
      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{term('Opening {number}',{number:formatNumber(index+1)})} · {term(opening.opening_type)} {opening.opening_direction?term(opening.opening_direction):''}{opening.has_arch?` · ${term('Arch')}`:''}</h2>{editableAlumexRate?<OpeningAreaBadge area={area} rate={systemRate} opening={opening} discountPercent={discountPercent} showArea={false}/>:billableArea!==undefined?<span className="text-xs text-slate-600">{term('Billable area: {area} m²',{area:formatNumber(billableArea,4)})}</span>:null}<div className="flex flex-wrap gap-2">{originalOpening&&<button id={`quotation-edit-size-${opening.id}`} type="button" disabled={needsRevision||!!editingSizeId&&editingSizeId!==opening.id||addingOpening||addingFacade||openingSizeChanges.length>=100&&!sizeChange} aria-label={term('Edit size of opening {number}',{number:formatNumber(index+1)})} aria-expanded={editingSizeId===opening.id} aria-controls={`quotation-size-editor-${opening.id}`} className={`${secondary} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700`} onClick={()=>{setEditingSizeId(opening.id);setError('');clearActionError();}}>{term('Edit size')}</button>}<button type="button" disabled={!!editingSizeId||!!relatedSizeChange} aria-label={term('Remove opening {number} from quotation',{number:formatNumber(index+1)})} className="min-h-11 rounded-md px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onClick={()=>removeOpening(opening)}>{term('Remove from quotation')}</button></div></div>
@@ -315,6 +336,11 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
        {editableAlumexRate&&<p className="mt-1 text-xs font-medium text-slate-700">{term('Minimum rate for green: {rate} / m²',{rate:formatMoney(openingMinimumSellingRate(area,opening))})}</p>}
       </div>}
      </div>
+     {subframeEligible&&<div className="mt-5 rounded-md border border-slate-200 bg-slate-50 p-4">
+      <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-slate-900"><input type="checkbox" checked={choice.hasSubframe??false} onChange={event=>edit(opening.id,{hasSubframe:event.target.checked,extras:choice.extras.filter(extra=>{const product=catalog.find(product=>product.id===extra.id);return !product||!isSubframe(product);})})} aria-describedby={`subframe-help-${opening.id}`} className="size-5 shrink-0 accent-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"/>{term('With subframe')}</label>
+      <p id={`subframe-help-${opening.id}`} className="mt-1 text-xs leading-5 text-slate-600">{term('Calculated from the actual opening perimeter at {rate} per metre.',{rate:formatMoney(OPENING_SUBFRAME_RATE)})}</p>
+      {subframe&&<div className="mt-3 space-y-1 text-sm tabular-nums"><p className="text-slate-600">{term('Subframe length per opening: {length} m',{length:formatNumber(subframe.quantity/(opening.quantity??1),4)})}</p><p className="font-semibold text-slate-900">{term('Subframe total: {length} m × {rate} / m = {total}',{length:formatNumber(subframe.quantity,4),rate:formatMoney(subframe.rate),total:formatMoney(subframe.total)})}</p></div>}
+     </div>}
      {(opening.quantity??1)>1&&<p className="mt-3 text-xs text-slate-600">{term('Specifications and add-on quantities apply to each identical opening. Area and totals include all openings.')}</p>}
      {opening.has_roller_shutter&&<div className="mt-5 rounded-md border border-blue-200 bg-blue-50 p-4">
       <p className="mb-3 text-sm font-semibold text-blue-900">{term('Roller shutter requested for this window')}</p>
@@ -322,7 +348,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
        <option value="">{term('Choose roller shutter type')}</option>{addonOptions(opening,catalog,choice.systemId).filter(isRollerShutter).map(p=><option key={p.id} value={p.id}>{term(p.name)} · {rateLabel(p,effectiveLine?.extras.find(extra=>extra.id===p.id)?.rate??p.unit_price)}</option>)}
       </select></label>
      </div>}
-     <div className="mt-5"><label className="text-sm">{term("Add an extra")}<select aria-label={term("Add an extra")} value="" onChange={e=>{if(e.target.value)edit(opening.id,{extras:[...choice.extras,{id:e.target.value,quantity:1}]});}} className={field}><option value="">{term("Choose add-on")}</option>{addonOptions(opening,catalog,choice.systemId).filter(p=>p.id!==choice.systemId&&p.id!==choice.glassId&&!choice.extras.some(e=>e.id===p.id)&&(!isShutterBox(p)||choice.extras.some(e=>catalog.some(c=>c.id===e.id&&isRollerShutter(c))))&&(!isRollerShutter(p)||!choice.extras.some(e=>catalog.some(c=>c.id===e.id&&isRollerShutter(c))))).map(p=><option key={p.id} value={p.id}>{term(p.name)} · {rateLabel(p)}</option>)}</select></label>
+     <div className="mt-5"><label className="text-sm">{term("Add an extra")}<select aria-label={term("Add an extra")} value="" onChange={e=>{if(e.target.value)edit(opening.id,{extras:[...choice.extras,{id:e.target.value,quantity:1}]});}} className={field}><option value="">{term("Choose add-on")}</option>{addonOptions(opening,catalog,choice.systemId).filter(p=>(!subframeEligible||!isSubframe(p))&&p.id!==choice.systemId&&p.id!==choice.glassId&&!choice.extras.some(e=>e.id===p.id)&&(!isShutterBox(p)||choice.extras.some(e=>catalog.some(c=>c.id===e.id&&isRollerShutter(c))))&&(!isRollerShutter(p)||!choice.extras.some(e=>catalog.some(c=>c.id===e.id&&isRollerShutter(c))))).map(p=><option key={p.id} value={p.id}>{term(p.name)} · {rateLabel(p)}</option>)}</select></label>
       {choice.extras.map(extra=>{const p=catalog.find(p=>p.id===extra.id);const extraRate=effectiveLine?.extras.find(charge=>charge.id===extra.id)?.rate??p?.unit_price;const maximumMotorPrice=Math.floor(Number.MAX_SAFE_INTEGER/(opening.quantity??1));const invalidMotorPrice=p&&isRollerShutter(p)&&(!Number.isSafeInteger(extra.motorPrice)||(extra.motorPrice??0)<1||(extra.motorPrice??0)>maximumMotorPrice);return <div key={extra.id} className="mt-3 flex flex-wrap items-center gap-3 rounded-md bg-slate-50 p-3">
        <span className="w-full min-w-0 text-sm sm:w-auto sm:flex-1">{term(p?.name??'Unavailable item')}{p&&isRollerShutter(p)?<span className="block text-xs text-slate-500">{term('Shutter area: {area} m² · {price} per m²',{area:formatNumber(area*(opening.quantity??1)),price:formatMoney(extraRate??p.unit_price)})}</span>:p?.unit==='sqm'&&<span className="block text-xs text-slate-500">{term(minimumApplied?'Uses this opening’s billable area':'Uses this opening’s area')}</span>}</span>
        {p&&isShutterBox(p)&&<p className="w-full text-xs text-slate-500">{term('Optional with roller shutters when the structure has no concealed shutter recess.')}</p>}
@@ -345,7 +371,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
      return <li key={opening.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0 text-sm"><p className="font-semibold">{term('Opening {number}',{number})} · {term(opening.opening_type)}</p><p className="mt-1 break-words text-slate-600">{term(opening.floor)} · {term(opening.room)} · {formatNumber(opening.width)} × {formatNumber(opening.height)} {term('cm')}</p></div><button type="button" className={secondary} onClick={()=>restoreOpening(opening.id)}>{term('Restore opening {number}',{number})}</button></li>;
     })}</ul>
    </section>}
-   {data.openings.some(o=>o.opening_type==='Skylight')&&<p className="rounded-lg bg-blue-50 p-4 text-sm">{term('Skylights are priced separately in the calculator and are not included in this quotation.')} <Link href="/skylight" className="font-semibold underline">{term('Open skylight calculator')}</Link> · <Link href={`/initial-measurements/${projectId}`} className="font-semibold underline">{term('View skylight photos and drawings')}</Link></p>}
+   {data.openings.some(o=>o.opening_type==='Skylight')&&<p className="rounded-lg bg-blue-50 p-4 text-sm leading-6">{term('Enter each skylight unit price above to include it in this quotation.')} <Link href="/skylight" className="font-semibold underline">{term('Open skylight calculator')}</Link> · <Link href={`/initial-measurements/${projectId}`} className="font-semibold underline">{term('View skylight photos and drawings')}</Link></p>}
    {addingOpening?<QuotationOpeningForm onAdd={addOpening} onCancel={()=>setAddingOpening(false)}/>:<button type="button" disabled={newOpenings.length>=100||addingFacade||!!editingSizeId} onClick={()=>setAddingOpening(true)} className={secondary}>{term("+ Add opening")}</button>}
    {(data.project.building_type==='commercial_building'||facades.length>0)&&<section className={card} aria-label={term('Recorded facade dimensions')}>
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{term('Recorded facade dimensions')}</h2>{!addingFacade&&<button type="button" disabled={newOpenings.length>=100||facades.length>=1000||addingOpening||!!editingSizeId} onClick={()=>setAddingFacade(true)} className={secondary}>{term('+ Add facade')}</button>}</div>

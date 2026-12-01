@@ -1361,6 +1361,11 @@
     "generating": "Generating..."
   },
   "terms": {
+    "Review scheduled follow-ups and record the next action for each project.": "Review scheduled follow-ups and record the next action for each project.",
+    "Showing {count} projects": "Showing {count} projects",
+    "Close follow-up panel": "Close follow-up panel",
+    "Follow-up panel sections": "Follow-up panel sections",
+    "History": "History",
     "Subframes are available only for sliding windows and louvers.": "Subframes are available only for sliding windows and louvers.",
     "Invalid subframe length or total.": "Invalid subframe length or total.",
     "Choose a valid subframe option.": "Choose a valid subframe option.",

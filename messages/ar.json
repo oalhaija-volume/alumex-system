@@ -1361,6 +1361,11 @@
     "generating": "جاري الإنشاء..."
   },
   "terms": {
+    "Review scheduled follow-ups and record the next action for each project.": "راجع المتابعات المجدولة وسجّل الإجراء التالي لكل مشروع.",
+    "Showing {count} projects": "عرض {count} من المشاريع",
+    "Close follow-up panel": "إغلاق لوحة المتابعة",
+    "Follow-up panel sections": "أقسام لوحة المتابعة",
+    "History": "السجل",
     "Subframes are available only for sliding windows and louvers.": "السب فريم متاح للشبابيك السحّابة واللوفر فقط.",
     "Invalid subframe length or total.": "طول السب فريم أو إجماليه غير صالح.",
     "Choose a valid subframe option.": "اختر خياراً صالحاً للسب فريم.",

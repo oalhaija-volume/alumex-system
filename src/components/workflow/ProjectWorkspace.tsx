@@ -30,12 +30,15 @@ export function ProjectWorkspace({followUps=false,canDelete=false}:{followUps?:b
  const paginated=!followUps&&!(typeof window!=='undefined'&&window.location.pathname==='/offline');
  useEffect(()=>{if(search===query)return;const timer=setTimeout(()=>{setQuery(search);setPage(1);},300);return()=>clearTimeout(timer);},[search,query]);
  useEffect(()=>{
+  // Mini CRM owns its notification links. Its open follow-up panel must keep
+  // focus and position when the shared workspace polls or reloads.
+  if(followUps)return;
   const reveal=()=>{const match=/^#project-([0-9a-f-]{36})$/i.exec(window.location.hash);if(match){setFocus(match[1]);setSearch('');setQuery('');setSalesperson('');setPage(1);}};
   reveal();window.addEventListener('hashchange',reveal);return()=>window.removeEventListener('hashchange',reveal);
- },[]);
+ },[followUps]);
  const url=paginated?projectListURL({page,pageSize:projectListPageSize,q:query,salesperson,order,focus}):'/api/workspace';
  const {data,setData,error,setError,loading,reload}=useResource<ProjectListData>(url);const [busy,setBusy]=useState('');const [notice,setNotice]=useState('');const now=useNow();
- useEffect(()=>{if(!focus||!data?.projects.some(project=>project.id===focus))return;const target=document.getElementById(`project-${focus}`);target?.scrollIntoView({block:'start'});if(target){target.tabIndex=-1;target.focus({preventScroll:true});}},[data,focus]);
+ useEffect(()=>{if(followUps||!focus||!data?.projects.some(project=>project.id===focus))return;const target=document.getElementById(`project-${focus}`);target?.scrollIntoView({block:'start'});if(target){target.tabIndex=-1;target.focus({preventScroll:true});}},[data,focus,followUps]);
  const outdoorFilter=useOutdoorSalesProjectFilters(data?.projects??[],data?.outdoorSales);
  async function update(p:Project,action:string,form?:HTMLFormElement){setBusy(p.id);setError('');setNotice('');const fields=form?new FormData(form):null;const values=fields?(['cancel-project','reactivate-project'].includes(action)?{note:fields.get('note'),confirmed:true,expectedUpdatedAt:p.updated_at}:action==='follow-up'?followUpFormValues(form!):{assignedOutdoorSalesId:fields.get('assignedOutdoorSalesId'),...(action==='assign-measurements'&&fields.has('measurementBranch')?{measurementBranch:fields.get('measurementBranch')}:{})}):{};try{const result=await api<{pending?:boolean}>('/api/workspace',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:p.id,action,...values})});await reload();setNotice(action==='reactivate-project'?'Project reactivated.':action==='cancel-project'?'Project marked cancelled by client.':action==='ready'||action==='assign-measurements'||action==='request-openings'?result.pending?'Measurement assignment saved on this device. The employee will be notified after sync.':'Measurements assigned. The employee will see the task in their mobile workspace.':'Follow-up saved.');}catch(e){setError((e as Error).message);}finally{setBusy('');}}
  async function remove(p:Project){

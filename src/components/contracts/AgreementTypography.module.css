@@ -1,0 +1,66 @@
+/* Physical type sizes keep contract text consistent across A4 pages and the
+   attached opening schedule. Quotation documents retain their own styles. */
+.body,
+.schedule {
+  --agreement-body-size: 10.5pt;
+  --agreement-heading-size: 12.5pt;
+  --agreement-table-size: 9.5pt;
+  --agreement-label-size: 8pt;
+  font-family: Arial, Tahoma, sans-serif;
+  font-size: var(--agreement-body-size);
+  line-height: 1.5;
+}
+
+.body :is(p, dd, li),
+.schedule :is(p, dd) {
+  font-size: var(--agreement-body-size);
+}
+
+.body :is(h3, h4, h5),
+.schedule :global(.document-section-heading) h3,
+.schedule :global(.document-item-group-title) {
+  font-size: var(--agreement-heading-size);
+  line-height: 1.4;
+}
+
+.body :is(dt, .label),
+.schedule :global(.document-parties) h3,
+.schedule :global(.document-note),
+.schedule :global(.document-footer) {
+  font-size: var(--agreement-label-size);
+  line-height: 1.5;
+}
+
+.body table,
+.body table :is(th, td, caption, p),
+.schedule :global(.document-opening-table),
+.schedule :global(.document-opening-table) :is(th, td),
+.schedule :global(.document-item-area-table),
+.schedule :global(.document-opening) table,
+.schedule :global(.document-opening) :is(th, td) {
+  font-size: var(--agreement-table-size);
+  line-height: 1.5;
+}
+
+.schedule :global(.document-charge-kind),
+.schedule :global(.document-summary-measures) dt {
+  font-size: var(--agreement-label-size);
+}
+
+.schedule :global(.document-section-heading) h3 span,
+.schedule :global(.document-client),
+.schedule :global(.document-summary-measures) dd,
+.schedule :global(.document-total) :global(.document-summary-measures) dd {
+  font-size: var(--agreement-body-size);
+}
+
+@media print {
+  .body :is(h3, h4, h5) {
+    break-after: avoid;
+  }
+
+  .body :is(p, li) {
+    orphans: 3;
+    widows: 3;
+  }
+}

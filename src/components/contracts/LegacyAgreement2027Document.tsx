@@ -6,6 +6,7 @@ import { alumexSystemLabel } from '@/lib/workflow/alumexModels';
 import { agreementApprovalRoles, type Agreement2027Snapshot, type AgreementApprovalRole } from '@/lib/contracts/agreement2027Types';
 import { contractDeliverySummary } from '@/lib/contracts/deliveryDuration';
 import { OpeningSchedule } from '@/components/workflow/CommercialDocument';
+import typography from './AgreementTypography.module.css';
 
 const approvalLabels: Record<AgreementApprovalRole, string> = { salesEngineer: 'مهندس المبيعات', salesManager: 'مدير المبيعات', operationsManager: 'مدير العمليات', projectsManager: 'مدير المشاريع', projectEngineer: 'مهندس المشروع' };
 const sampleLabels = { aluminum: 'عينة ألمنيوم', glass: 'عينة زجاج', rollerShutter: 'عينة أباجور', curtainWall: 'عينة سكشن كيرتن' };
@@ -21,7 +22,7 @@ function InfoGrid({ items }: { items: [string, ReactNode][] }) {
  return <dl className="grid min-w-0 gap-px overflow-hidden rounded border border-slate-200 bg-slate-200 sm:grid-cols-2">{items.map(([label, content]) => <div key={label} className="min-w-0 bg-white p-3 print:break-inside-avoid"><dt className="text-xs font-semibold text-slate-600">{label}</dt><dd className="mt-1 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">{typeof content === 'string' ? value(content) : content}</dd></div>)}</dl>;
 }
 function Heading({ children }: { children: ReactNode }) { return <h3 className="mb-4 border-b-2 border-slate-300 pb-2 text-base font-semibold text-slate-900 print:break-after-avoid">{children}</h3>; }
-function Notes({ label, text }: { label: string; text: string }) { return <div className="rounded border border-slate-200 p-3 print:break-inside-avoid"><h4 className="text-xs font-semibold text-slate-600">{label}</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-7">{value(text)}</p></div>; }
+function Notes({ label, text }: { label: string; text: string }) { return <div className="rounded border border-slate-200 p-3 print:break-inside-avoid"><h4 className={`${typography.label} font-semibold text-slate-600`}>{label}</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-7">{value(text)}</p></div>; }
 
 function Handover({ contract, agreement, signedAt }: { contract: ContractSnapshot; agreement: Agreement2027Snapshot; signedAt?: string | null }) {
  const fields = agreement.fields;
@@ -86,7 +87,7 @@ function Specifications({ contract, agreement }: { contract: ContractSnapshot; a
  const specs = new Map(agreement.openingSpecifications.map(spec => [spec.openingId, spec]));
  return <section data-agreement-section="specifications" className="my-5 space-y-4">
   <p className="leading-8">تُعتمد المقاطع والمنتجات والمواصفات المختارة والأسعار الفعلية في عرض السعر المعتمد المرفق بهذا العقد، بما في ذلك جميع الإضافات المشمولة فيه.</p>
-  <OpeningSchedule quote={contract.quotation} areaBasis="billable" />
+  <div className={typography.schedule}><OpeningSchedule quote={contract.quotation} areaBasis="billable" /></div>
   {!!agreement.openingSpecifications.length && <section><h4 className="mb-3 font-semibold">تفاصيل المواصفات والمخططات لكل فقرة</h4><div className="grid gap-3 sm:grid-cols-2">{contract.quotation.lines.map((line, index) => {
    const spec = specs.get(line.opening.id);
    return <section key={line.opening.id} className="min-w-0 space-y-2 rounded border border-slate-200 p-3 text-xs leading-7 print:break-inside-avoid"><h5 className="font-semibold">الفقرة {index + 1}: <bdi dir="ltr">{alumexSystemLabel(line.system.name,line.systemModel)}</bdi></h5>{spec?.technicalDescription && <p className="whitespace-pre-wrap">{spec.technicalDescription}</p>}<p>لون الألمنيوم: {value(spec?.aluminumColor)}</p><p>لون الزجاج: {value(spec?.glassColor)}</p><p>الإطار الأرضي / عتب الباب: {value(spec?.bottomFrame)}</p><p className="whitespace-pre-wrap">ملاحظات: {value(spec?.notes)}</p></section>;
@@ -111,7 +112,7 @@ function Annex({ agreement }: { agreement: Agreement2027Snapshot }) {
 export function LegacyAgreement2027Document({ contract, signedAt }: { contract: ContractSnapshot; signedAt?: string | null }) {
  const agreement = contract.agreement2027;
  if (!agreement) return null;
- return <div lang="ar" dir="rtl" data-agreement-version={agreement.version} className="space-y-8 pt-6 [overflow-wrap:anywhere]">
+ return <div lang="ar" dir="rtl" data-agreement-version={agreement.version} data-agreement-typography="consistent" className={`${typography.body} space-y-8 pt-6 [overflow-wrap:anywhere]`}>
   <Handover contract={contract} agreement={agreement} signedAt={signedAt} />
   <Parties contract={contract} agreement={agreement} />
   <section data-agreement-section="terms" className="document-terms">{contract.terms.map((section, index) => <section key={index} data-agreement-clause={index + 1}><h4>{section.title}</h4>{section.text.split('\n').filter(Boolean).map((paragraph, current) => <p key={current} dir="rtl">{paragraph}</p>)}{index === 2 && <Payments agreement={agreement} />}{index === 3 && <Specifications contract={contract} agreement={agreement} />}</section>)}</section>

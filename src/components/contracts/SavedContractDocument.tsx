@@ -5,6 +5,7 @@ import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
 import { ContractTerms, DocumentFooter, DocumentHeader, DocumentPaper, DocumentParties, OpeningSchedule } from '@/components/workflow/CommercialDocument';
 import { Agreement2027Document } from './Agreement2027Document';
+import typography from './AgreementTypography.module.css';
 
 export function SavedContractDocument({ contract, signedAt, evidence, documentRevision }: { contract: ContractSnapshot; signedAt?: string | null; evidence?: SignedEvidence | null; documentRevision?: ContractDocumentRevision | null }) {
  const { term, formatDateTime } = useI18n();
@@ -17,7 +18,7 @@ export function SavedContractDocument({ contract, signedAt, evidence, documentRe
    <DocumentParties client={contract.client} project={{ ...contract.project, branch: contract.branch ?? contract.project.branch }}/>
    <ContractTerms terms={contract.terms}/><OpeningSchedule quote={contract.quotation} areaBasis="billable"/>
   </>}
-  {!source && <section className="mt-8 border-t border-slate-200 pt-5">
+  {!source && <section className={`${agreement ? typography.body : ''} mt-8 border-t border-slate-200 pt-5`}>
    <h3 className="font-semibold">{term('Client signature')}</h3>
    {signedAt && <p className="mt-2 text-sm">{evidence?.signer} · {formatDateTime(signedAt)}</p>}
    {evidence?.method === 'hard_copy' && <p className="mt-2 text-sm">{term('Client signed hard copy')}</p>}

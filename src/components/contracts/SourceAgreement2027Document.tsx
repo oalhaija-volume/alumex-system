@@ -90,7 +90,7 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence }: { 
   : [1, 2, 3, 4, 5, 6, 7].map(sourcePage => ({ sourcePage }));
  const duration = contractDeliverySummary(contract.terms);
  const deliveryClause = contract.terms.find(section => /^مدة\s+تنفيذ\s+المشروع/u.test(section.text))?.text ?? '';
- const delivery = deliveryClause.match(/هي\s*\(\s*([0-9٠-٩]+)\s*\)\s*([^،.\n]*?)\s+يوم/u);
+ const delivery = deliveryClause.match(/هي\s*\(\s*([0-9٠-٩]+)\s*\)\s*([^،.\n]*?)\s+(?:يوم|أيام|ايام)/u);
  const directPhone = productsOnly ? fields.directPhone : fields.directPhone || contract.client.mobile;
  const contacts = [
   directPhone ? 'اتصال: ' + directPhone : '',

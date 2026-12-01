@@ -1,0 +1,29 @@
+.document { position:relative; font-family:Arial,Tahoma,sans-serif; color:#000; }
+.content,.measurementContent { font-family:Arial,Tahoma,sans-serif; font-size:1.76376cqw; font-weight:600; line-height:1.333333; text-align:right; overflow-wrap:anywhere; }
+.content { position:absolute; }
+.block { display:flow-root; padding-bottom:1.007861cqw; }
+.joinedBlock { padding-bottom:0; }
+.paragraph,.tableParagraph { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.paragraph { font-size:1.76376cqw; line-height:1.333333; }
+.heading,.productHeading { margin:0; font-family:Arial,Tahoma,sans-serif; font-size:2.099711cqw; line-height:1.333333; font-weight:700; }
+.productHeading { border:0.5px solid #707070; padding:0.3cqw 0.65cqw; color:#0070c0; }
+.table,.tableParagraph { font-size:1.595109cqw; line-height:1.45; }
+.payment { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,0.55fr) minmax(0,1fr); border:0.5px solid #a3a3a3; }
+.payment>div { min-width:0; padding:0.55cqw 0.7cqw; }
+.payment>div+div { border-inline-start:0.5px solid #a3a3a3; }
+.payment .trigger { grid-column:1/-1; border-inline-start:0; border-top:0.5px solid #a3a3a3; }
+.payment dt { margin-bottom:0.25cqw; font-size:1.343815cqw; line-height:1.4; font-weight:400; }
+.payment dd { margin:0; }
+.bullet { display:grid; grid-template-columns:1.6cqw minmax(0,1fr); gap:0.4cqw; }
+.bullet>span { font-size:1.76376cqw; line-height:1.333333; }
+.signature { position:relative; }
+.signatureArtwork { width:100%; height:100%; }
+.measurePage { position:absolute; top:0; inset-inline-start:0; height:0; aspect-ratio:auto; overflow:hidden; visibility:hidden; pointer-events:none; margin:0; box-shadow:none; }
+@media print {
+  .content,.measurementContent,.paragraph { font-size:10.5pt; }
+  .heading,.productHeading { font-size:12.5pt; }
+  .table,.tableParagraph { font-size:9.5pt; }
+  .payment dt { font-size:8pt; }
+  .bullet>span { font-size:10.5pt; }
+  .measurePage { position:absolute; width:210mm; height:0; break-before:auto; break-after:auto; }
+}

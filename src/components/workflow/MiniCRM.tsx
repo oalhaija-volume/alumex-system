@@ -109,7 +109,7 @@ export function MiniCRM({ data, loading, error, notice, busy, now, canDelete, on
   ];
   const filtered = query !== '' || stage !== 'all' || queue !== 'all';
 
-  return <section className="mx-auto max-w-7xl px-4 py-6 [overflow-anchor:none] sm:px-8 sm:py-8">
+  return <div className="min-h-dvh bg-[var(--surface-elevated)]"><section className="mx-auto max-w-7xl px-4 py-6 [overflow-anchor:none] sm:px-8 sm:py-8">
     <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
         <p className="mb-2 text-xs font-semibold tracking-wider text-blue-700">{term('SALES WORKSPACE')}</p>
@@ -151,9 +151,9 @@ export function MiniCRM({ data, loading, error, notice, busy, now, canDelete, on
         <div className="divide-y divide-slate-200">{projects.map(project => <CRMProject key={project.id} project={project} now={now} selected={editor?.projectId === project.id} onOpen={openProject} />)}</div>
       </>}
     </section>
-    <p className="mt-4 text-xs leading-5 text-slate-500">{term('Signed projects move out of sales follow-up and into Operations.')}</p>
+    <p className="mt-4 text-xs leading-5 text-slate-600">{term('Signed projects move out of sales follow-up and into Operations.')}</p>
     {editor && selectedProject && data && <FollowUpProjectDialog key={editor.projectId} project={selectedProject} data={data} initialTab={editor.tab} opener={editor.opener} busy={busy} error={error} notice={notice} now={now} canDelete={canDelete} onUpdate={onUpdate} onDelete={onDelete} onClose={() => setEditor(null)} />}
-  </section>;
+  </section></div>;
 }
 
 function CRMProject({ project, now, selected, onOpen }: {project:FieldProject;now:number;selected:boolean;onOpen:(project:FieldProject,tab:FollowUpEditorTab,opener:HTMLElement)=>void}) {

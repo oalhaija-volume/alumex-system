@@ -34,6 +34,7 @@ export function canAccessRoute(pathname: string, role: AppRole | null) {
  if(pathname === '/downloads/windows')return canDownloadDesktopApp(role);
  if(pathname === "/project-log")return role === 'Outdoor Sales';
  if(pathname === '/signed-contracts')return canPrepareQuotation(role);
+ if(pathname === '/contract-sales')return role === 'Admin' || role === 'Company Owner';
  if(/^\/projects\/[0-9a-f-]{36}$/i.test(pathname))return canViewProjectOverview(role);
  if(/^\/(quotation|contract)\/[0-9a-f-]{36}$/i.test(pathname))return canPrepareQuotation(role);
  if(isCRMRoute(pathname))return canAccessCRM(role);

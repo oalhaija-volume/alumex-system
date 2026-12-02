@@ -3,6 +3,7 @@ import {
   isQuotationCurtainRateEditable,
   isQuotationSystemRateEditable,
   isSkylightCharge,
+  isUnpricedSkylightPrice,
   QUOTATION_DISCOUNTS_ENABLED,
   QUOTATION_SYSTEM_RATE_MIN,
   quotationCurtainMinimumRate,
@@ -25,11 +26,12 @@ function ratesById(input: unknown, expectedIds: string[], key: 'openingId' | 'id
     const row = value as Record<string, unknown>;
     const id = row[key];
     const rate = row.rate;
+    const pendingRate = typeof id === 'string' && pendingIds.has(id) && isUnpricedSkylightPrice(rate);
     if (typeof id !== 'string' || !expected.has(id) || rates.has(id)
-      || !(rate === null && pendingIds.has(id)) && (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0)) {
+      || !pendingRate && (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0)) {
       throw new Error('Enter valid prices in whole IQD for the saved quotation items.');
     }
-    rates.set(id, rate as number | null);
+    rates.set(id, pendingRate ? null : rate as number);
   }
   return rates;
 }

@@ -261,10 +261,13 @@ function rollerShutterMotorCharge(shutterId:string,rate:unknown,quantity:number)
 
 // Skylights use an agreed price for one physical skylight. Their recorded area
 // remains available for documents, but never multiplies the entered price.
+export function isUnpricedSkylightPrice(rate:unknown):boolean {
+ return rate===undefined||rate===null||rate===0||typeof rate==='string'&&(rate.trim()===''||Number(rate)===0);
+}
 export function skylightCharge(opening:Pick<MeasuredOpening,'id'|'quantity'>,rate:unknown):Charge {
  const quantity=opening.quantity??1;
  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)throw new Error('Invalid skylight quantity or total.');
- if(rate===undefined)return {id:`skylight:${opening.id}`,name:'Skylight',unit:'item',rate:0,quantity,total:0,rateSource:'quotation',pricePending:true};
+ if(isUnpricedSkylightPrice(rate))return {id:`skylight:${opening.id}`,name:'Skylight',unit:'item',rate:0,quantity,total:0,rateSource:'quotation',pricePending:true};
  if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<=0)throw new Error('Enter a skylight price greater than zero in whole IQD for each skylight.');
  const total=rate*quantity;
  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000||!Number.isSafeInteger(total)||total<=0)throw new Error('Invalid skylight quantity or total.');

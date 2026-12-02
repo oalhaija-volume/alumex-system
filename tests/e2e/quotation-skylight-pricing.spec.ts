@@ -44,7 +44,14 @@ for (const locale of ['en', 'ar']) for (const access of ['full', 'prices']) test
   const money = (n: number) => new Intl.NumberFormat('en-GB', { maximumFractionDigits: 0 }).format(n) + (locale === 'ar' ? ' د.ع' : ' IQD');
   const project = { id: projectId, project_name: 'Skylight quotation fixture', project_number: 'PRJ-SKYLIGHT', address: 'Baghdad', branch: 'Karkh', sales_status: 'quotation_in_progress' };
   let saved = { ...priceQuotation(access === 'full' ? openings.slice(0, 1) : openings, access === 'full' ? choices.slice(0, 1) : choices, catalog, actor.id), version: 1 };
-  if (access === 'full') saved.skylightsPricedSeparately = true;
+  if (access === 'full') {
+    saved.skylightsPricedSeparately = true;
+    const legacyLine = priceQuotation([openings[1]], [choices[1]], catalog, actor.id).lines[0];
+    // Older API records can contain zero or null without a pending marker.
+    // Model that legacy JSON boundary even though the current Charge type is numeric.
+    const legacyRate = (locale === 'en' ? 0 : null) as unknown as number;
+    saved.lines.push({ ...legacyLine, system: { ...legacyLine.system, rate: legacyRate, total: 0 }, total: 0 });
+  }
   let revision = 1;
   const history: QuotationRevision[] = [];
   const posts: Record<string, unknown>[] = [], errors: string[] = [], unexpected: string[] = [];
@@ -86,15 +93,20 @@ for (const locale of ['en', 'ar']) for (const access of ['full', 'prices']) test
   if (access === 'full') {
     await edit().click();
     await expect(page.getByRole('spinbutton', { name: term('Skylight unit price (IQD)'), exact: true })).toHaveCount(3);
+    await expect(price('skylight-a')).toHaveValue('');
+    await expect(price('skylight-a')).toHaveAttribute('aria-invalid', 'false');
     await expect(save()).toBeEnabled();
     for (const choice of choices.slice(1)) await price(choice.openingId).fill(String(choice.skylightUnitPrice));
     await expect(page.getByLabel(term('Draft total'), { exact: true })).toHaveText(money(1700000));
     await expect(page.locator('[data-opening-id="skylight-b"]')).toContainText('1');
     await expect(page.locator('[data-opening-id="skylight-a"]').getByRole('combobox')).toHaveCount(0);
   }
-  for (const invalid of ['0', '1.5', '-1']) {
+  for (const invalid of ['1.5', '-1']) {
     await price('skylight-b').fill(invalid); await expect(save()).toBeDisabled();
   }
+  await price('skylight-b').fill('0');
+  await expect(price('skylight-b')).toHaveValue('');
+  await expect(save()).toBeEnabled();
   await price('skylight-b').fill('350000');
   if (access === 'prices') await price('skylight-b').fill('500000');
   await expect(save()).toBeEnabled();
@@ -210,6 +222,7 @@ for (const locale of ['en', 'ar']) for (const access of ['full', 'prices']) test
     await form.getByLabel(term('Number of identical openings'), { exact: true }).fill('2');
     await form.getByRole('button', { name: term('Add to quotation draft'), exact: true }).click();
     await expect(price()).toHaveValue('');
+    await price().fill('0'); await expect(price()).toHaveValue('');
     const generate = page.getByRole('button', { name: term('Generate quotation'), exact: true });
     await expect(generate).toBeEnabled();
     await generate.click();
@@ -223,7 +236,7 @@ for (const locale of ['en', 'ar']) for (const access of ['full', 'prices']) test
   await expect(page.locator('.document-total strong')).toHaveText('TBD');
   if (access === 'full') await edit().click();
   await expect(price()).toHaveValue('');
-  for (const invalid of ['0', '-1', '1.5']) {
+  for (const invalid of ['-1', '1.5']) {
     await price().fill(invalid);
     await expect(save()).toBeDisabled();
   }
@@ -234,7 +247,7 @@ for (const locale of ['en', 'ar']) for (const access of ['full', 'prices']) test
   expect(saved?.total).toBe(2500000);
   await expect(page.locator('.document-opening-group[data-price-pending="true"]')).toHaveCount(0);
   if (access === 'full') await edit().click();
-  await price().fill(''); await expect(save()).toBeEnabled(); await save().click();
+  await price().fill('0'); await expect(price()).toHaveValue(''); await expect(save()).toBeEnabled(); await save().click();
   expectedPosts++;
   await expect.poll(() => posts.length).toBe(expectedPosts);
   expect(saved?.total).toBe(0);
@@ -311,6 +324,7 @@ for (const locale of ['en', 'ar']) for (const scenario of [
   await form.getByLabel(term('Number of identical openings'), { exact: true }).fill('2');
   await form.getByRole('button', { name: term('Add to quotation draft'), exact: true }).click();
   await expect(price()).toHaveValue(''); await expect(price()).not.toHaveAttribute('required');
+  await price().fill('0'); await expect(price()).toHaveValue('');
   if (scenario.stage === 'contract') {
     await expect(save()).toBeDisabled();
     await page.getByRole('checkbox', { name: term('Replace the unsigned contract. The previous document will be kept in history, and the revised quotation must be approved before a new contract can be generated.'), exact: true }).check();

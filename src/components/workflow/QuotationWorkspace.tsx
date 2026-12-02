@@ -4,7 +4,7 @@ import type { BuildingType } from '@/lib/intake/buildingType';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import Link from 'next/link';
 import { useState } from 'react';
-import { applyQuotationDiscount,hasPendingSkylightPrices,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,quotationCurtainMinimumRate,QUOTATION_SYSTEM_RATE_MIN,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
+import { applyQuotationDiscount,hasPendingSkylightPrices,isUnpricedSkylightPrice,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,quotationCurtainMinimumRate,QUOTATION_SYSTEM_RATE_MIN,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { StandaloneItems } from './StandaloneItems';
 import { CurtainWallGlassTypeField } from './CurtainWallGlassTypeField';
 import { AlumexSystemModelField } from './AlumexSystemModelField';
@@ -52,7 +52,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const facades=measured.filter(opening=>opening.opening_type==='Facade').sort((a,b)=>(a.facade_number??0)-(b.facade_number??0));
  const [choices,setChoices]=useState<OpeningChoice[]>(()=>quotableOpenings(data.openings).map(o=>{
   const saved=flow?.quotation.lines.find(l=>l.opening.id===o.id);
-  if(o.opening_type==='Skylight')return {openingId:o.id,systemId:'',...(saved&&!saved.system.pricePending?{skylightUnitPrice:saved.system.rate}:{}),glassId:'',extras:[]};
+  if(o.opening_type==='Skylight')return {openingId:o.id,systemId:'',...(saved&&!saved.system.pricePending&&!isUnpricedSkylightPrice(saved.system.rate)?{skylightUnitPrice:saved.system.rate}:{}),glassId:'',extras:[]};
   const subframeEligible=supportsOpeningSubframe(o);
   return {openingId:o.id,systemId:saved?.system.id??defaultSystem(o,catalog)?.id??'',...(subframeEligible&&saved?.extras.some(isSubframe)?{hasSubframe:true}:{}),...(saved?.system.rateSource==='quotation'?{systemRate:saved.system.rate}:{}),...(saved?.curtainWallGlassType?{curtainWallGlassType:saved.curtainWallGlassType}:{}),...(saved?.systemModel?{systemModel:saved.systemModel}:{}),glassId:saved?.glass?.id??'',extras:saved?.extras.filter(e=>!isRollerShutterMotor(e)&&!isCurtainWallArch(e)&&!isPushout(e)&&(!subframeEligible||!isSubframe(e))).map(e=>{
    const motor=saved.extras.find(charge=>isRollerShutterMotor(charge)&&charge.motorFor===e.id);
@@ -282,17 +282,18 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
      const quantity=opening.quantity??1;
      const maximumPrice=Math.floor(Number.MAX_SAFE_INTEGER/quantity);
      const price=choice.skylightUnitPrice;
-     const valid=Number.isSafeInteger(price)&&(price??0)>=1&&(price??0)<=maximumPrice;
-     const invalid=price!==undefined&&!valid;
+     const unpriced=isUnpricedSkylightPrice(price);
+     const valid=!unpriced&&Number.isSafeInteger(price)&&(price??0)>=1&&(price??0)<=maximumPrice;
+     const invalid=!unpriced&&!valid;
      return <section key={opening.id} data-opening-id={opening.id} className={`${card} quotation-opening`} aria-label={term('Opening {number}',{number:formatNumber(index+1)})}>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{term('Opening {number}',{number:formatNumber(index+1)})} · {term('Skylight')}</h2>{isNew&&<button type="button" disabled={!!editingSizeId} aria-label={term('Remove opening {number} from quotation',{number:formatNumber(index+1)})} className="min-h-11 rounded-md px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onClick={()=>removeOpening(opening)}>{term('Remove from quotation')}</button>}</div>
       <p className="mt-2 text-sm text-slate-600">{term('Floor')} {term(opening.floor)} · {term(opening.room)} · {formatNumber(opening.width)} × {formatNumber(opening.height)} {term('cm')} · {term('Quantity')}: {formatNumber(quantity)}{isNew?` · ${term('Not saved yet')}`:''}</p>
       <label htmlFor={`skylight-price-${opening.id}`} className="mt-5 block text-sm font-medium">{term('Skylight unit price (IQD)')}</label>
-      <input id={`skylight-price-${opening.id}`} aria-describedby={`skylight-price-help-${opening.id}${invalid?` skylight-price-error-${opening.id}`:''}`} aria-invalid={invalid} type="number" inputMode="numeric" min={1} max={maximumPrice} step={1} placeholder="TBD" value={price??''} onChange={event=>edit(opening.id,{skylightUnitPrice:event.target.value===''?undefined:Number(event.target.value)})} className={`${field} block sm:max-w-xs`}/>
+      <input id={`skylight-price-${opening.id}`} aria-describedby={`skylight-price-help-${opening.id}${invalid?` skylight-price-error-${opening.id}`:''}`} aria-invalid={invalid} type="number" inputMode="numeric" min={0} max={maximumPrice} step={1} placeholder="TBD" value={unpriced?'':price??''} onChange={event=>edit(opening.id,{skylightUnitPrice:isUnpricedSkylightPrice(event.target.value)?undefined:Number(event.target.value)})} className={`${field} block sm:max-w-xs`}/>
       <p id={`skylight-price-help-${opening.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Leave blank to show TBD on the quotation. Enter a unit price in whole IQD when available.')}</p>
       {invalid&&<p id={`skylight-price-error-${opening.id}`} className="mt-2 text-sm text-red-700">{term('Enter a valid skylight unit price greater than zero in whole IQD.')}</p>}
       {valid&&<p className="mt-3 text-sm font-semibold tabular-nums text-slate-900">{term('Skylight total: {count} × {price} = {total}',{count:formatNumber(quantity),price:formatMoney(price!),total:formatMoney(price!*quantity)})}</p>}
-      {price===undefined&&<p className="mt-3 text-sm font-semibold text-slate-900">{term('Skylight total: TBD')}</p>}
+      {unpriced&&<p className="mt-3 text-sm font-semibold text-slate-900">{term('Skylight total: TBD')}</p>}
      </section>;
     }
     const system=catalog.find(p=>p.id===choice.systemId);

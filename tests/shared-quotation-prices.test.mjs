@@ -242,15 +242,15 @@ test('shared Skylight revisions reject malformed saved charge identities and ove
   assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId));
 });
 
-test('shared employees can clear Skylight prices to TBD, retain them, and supply a price later', () => {
+for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) test(`shared employees can clear Skylight prices using ${JSON.stringify(rate)}, retain TBD, and supply a price later`, () => {
   const saved = snapshotWithSkylights(), before = structuredClone(saved), input = prices(saved);
-  input.systemRates[2].rate = null;
+  input.systemRates[2].rate = rate;
   const pending = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
   assert.equal(pending.lines[2].system.pricePending, true);
   assert.equal(pending.lines[2].system.rate, 0);
   assert.equal(pending.total, saved.total - 200000);
   assert.deepEqual(saved, before);
-  const retained = prices(pending); retained.systemRates[2].rate = null; retained.systemRates[0].rate = 270000;
+  const retained = prices(pending); retained.systemRates[2].rate = rate; retained.systemRates[0].rate = 270000;
   assert.equal(reviseSharedQuotationPrices(pending, retained, catalog, employeeId).lines[2].system.pricePending, true);
   const priced = prices(pending); priced.systemRates[2].rate = 120000;
   const result = reviseSharedQuotationPrices(pending, priced, catalog, employeeId);
@@ -258,9 +258,9 @@ test('shared employees can clear Skylight prices to TBD, retain them, and supply
   assert.equal(Object.hasOwn(result.lines[2].system, 'pricePending'), false);
 });
 
-test('shared pending-only quotes permit zero totals and require a price change to save', () => {
+for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) test(`shared pending-only quotes accept ${JSON.stringify(rate)} and require a price change to save`, () => {
   const saved = snapshotWithSkylights(); saved.lines = saved.lines.slice(2); saved.additionalItems = [];
-  const input = prices(saved); input.systemRates.forEach(row => { row.rate = null; });
+  const input = prices(saved); input.systemRates.forEach(row => { row.rate = rate; });
   const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
   assert.equal(result.total, 0);
   assert.ok(result.lines.every(line => line.system.pricePending));
@@ -268,12 +268,21 @@ test('shared pending-only quotes permit zero totals and require a price change t
 });
 
 test('blank shared prices remain invalid for every non-Skylight and malformed Skylight', () => {
-  for (const key of ['systemRates', 'additionalRates']) {
-    const saved = snapshot(), input = edited(saved); input[key][0].rate = null;
+  for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) for (const key of ['systemRates', 'additionalRates']) {
+    const saved = snapshot(), input = edited(saved); input[key][0].rate = rate;
     assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /valid prices/);
   }
-  const saved = snapshotWithSkylights(), input = prices(saved); saved.lines[2].system.name = 'Another item'; input.systemRates[2].rate = null;
-  assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /valid prices/);
+  for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) {
+    const saved = snapshotWithSkylights(), input = prices(saved); saved.lines[2].system.name = 'Another item'; input.systemRates[2].rate = rate;
+    assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /valid prices/);
+  }
+});
+
+test('shared Skylight requests reject malformed rates rather than coercing them to missing prices', () => {
+  for (const rate of ['120000', ' 120000 ', -1, 1.5, NaN, Infinity, true, false, {}, []]) {
+    const saved = snapshotWithSkylights(), input = prices(saved); input.systemRates[2].rate = rate;
+    assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /valid prices/);
+  }
 });
 
 const next = { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200, headers: options?.headers ?? {} }) } };

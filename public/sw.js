@@ -1,7 +1,8 @@
 /* Only the public shell and static assets enter Cache Storage. Account data stays in IndexedDB. */
 // New shell enforces Indoor Sales online-only access while retaining every
 // older shell, immutable asset, and account's pending IndexedDB records.
-const CACHE = 'alumex-field-shell-v33';
+// Refresh the public shell for optional Skylight prices; retained work stays intact.
+const CACHE = 'alumex-field-shell-v34';
 const offlineDevice = /Android|iPhone|iPad|iPod|Tablet|Silk|Windows|Macintosh|Mac OS X|X11|Linux|CrOS/i.test(self.navigator.userAgent);
 let refreshing = null;
 let refreshedAt = 0;

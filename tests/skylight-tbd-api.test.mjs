@@ -95,9 +95,9 @@ function fixture({ price, missingFlow = false, stage = 'quotation', includeWindo
   return { calls, reads, documentCalls, tables, stored, choices, post };
 }
 
-test('Indoor Sales saves a measured Skylight with no price as an explicit TBD quotation', async () => {
+for (const missingPrice of [undefined, null, 0, '', ' ', '0', '0.00']) test(`Indoor Sales saves an unpriced Skylight as TBD: ${JSON.stringify(missingPrice)}`, async () => {
   const x = fixture({ missingFlow: true }), before = structuredClone(x.tables);
-  const result = await x.post({ action: 'save', revision: 0, choices: [selection()], total: 900000, preparedBy: 'forged' });
+  const result = await x.post({ action: 'save', revision: 0, choices: [selection(existingId, missingPrice)], total: 900000, preparedBy: 'forged' });
   assert.equal(result.status, 200);
   assert.equal(x.calls.length, 1);
   const { name, args } = x.calls[0];

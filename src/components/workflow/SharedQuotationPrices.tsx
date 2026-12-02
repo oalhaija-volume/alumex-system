@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { SalesFlow } from '@/lib/workflow/types';
-import { hasPendingSkylightPrices, isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
+import { hasPendingSkylightPrices, isUnpricedSkylightPrice, isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
 import { DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
 import { api, button, card, field, Notice, Workspace } from './ui';
 
@@ -52,7 +52,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     minimum: quotationCurtainMinimumRate(quotation?.pricingPolicy),
     editable: isQuotationCurtainRateEditable(data.catalog.find(product => product.id === item.id)),
   }));
-  const [systemRates, setSystemRates] = useState<Record<string, string>>(() => Object.fromEntries(systemRows.map(row => [row.id, row.pricePending ? '' : String(row.rate)])));
+  const [systemRates, setSystemRates] = useState<Record<string, string>>(() => Object.fromEntries(systemRows.map(row => [row.id, row.pricePending || row.skylight && isUnpricedSkylightPrice(row.rate) ? '' : String(row.rate)])));
   const [additionalRates, setAdditionalRates] = useState<Record<string, string>>(() => Object.fromEntries(additionalRows.map(row => [row.id, String(row.rate)])));
   const [replaceUnsignedContract, setReplaceUnsignedContract] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,11 +61,11 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     || ['contract_signed', 'transferred_to_operations', 'cancelled', 'lost', 'closed'].includes(project.sales_status)
     || !!flow.signed_at || !!flow.evidence || !!flow.accepted_at || !!flow.accepted_by
     || !['quotation', 'approved', 'contract'].includes(flow.stage);
-  const enteredRate = (row: RateRow, value: string) => row.skylight && value.trim() === '' ? null : Number(value);
+  const enteredRate = (row: RateRow, value: string) => row.skylight && isUnpricedSkylightPrice(value) ? null : Number(value);
   const hasChanges = systemRows.some(row => enteredRate(row, systemRates[row.id] ?? '') !== (row.pricePending ? null : row.rate))
     || additionalRows.some(row => Number(additionalRates[row.id]) !== row.rate);
   function invalid(row: RateRow, value: string) {
-    if (row.skylight && value.trim() === '') return false;
+    if (row.skylight && isUnpricedSkylightPrice(value)) return false;
     const rate = Number(value);
     return value.trim() === '' || !Number.isSafeInteger(rate) || rate <= 0
       || rate > Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))
@@ -99,10 +99,10 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     const inputInvalid = invalid(row, value);
     return <label className="mt-4 block text-sm font-medium text-slate-700">
       {label}
-      <input aria-label={label} type="number" inputMode="numeric" required={!row.skylight} min={row.skylight ? 1 : Math.min(row.minimum, row.rate)} placeholder={row.skylight ? 'TBD' : undefined}
+      <input aria-label={label} type="number" inputMode="numeric" required={!row.skylight} min={row.skylight ? 0 : Math.min(row.minimum, row.rate)} placeholder={row.skylight ? 'TBD' : undefined}
         max={Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))} step={1}
         disabled={locked || busy} value={value} aria-invalid={inputInvalid || undefined}
-        onChange={event => change(event.target.value)} className={field} />
+        onChange={event => change(row.skylight && isUnpricedSkylightPrice(event.target.value) ? '' : event.target.value)} className={field} />
       <span className={`mt-2 block text-xs ${inputInvalid ? 'text-red-700' : 'text-slate-500'}`}>
         {row.skylight ? inputInvalid ? term('Enter a valid skylight unit price greater than zero in whole IQD.') : term('Leave blank to show TBD on the quotation. Enter a unit price in whole IQD when available.') : term('Minimum price: {rate}', { rate: formatMoney(row.minimum) })}
       </span>

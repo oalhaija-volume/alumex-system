@@ -15,7 +15,7 @@ function modules() {
  return path=>load(new URL(`../src/${path}.ts`,import.meta.url));
 }
 const load=modules();
-const {priceQuotation,repriceQuotation,quotationPriceKey,quotableOpenings,skylightCharge,isSkylightCharge,isPendingSkylightCharge,hasPendingSkylightPrices,applyQuotationDiscount}=load('lib/workflow/pricing');
+const {priceQuotation,repriceQuotation,quotationPriceKey,quotableOpenings,skylightCharge,isUnpricedSkylightPrice,isSkylightCharge,isPendingSkylightCharge,hasPendingSkylightPrices,applyQuotationDiscount}=load('lib/workflow/pricing');
 const {priceQuotationWithSizeChanges}=load('lib/workflow/openingSizeChanges');
 const {normalizeExcludedOpeningIds}=load('lib/workflow/quotationOpenings');
 const skylight={id:'roof',floor:'F3',room:'Atrium',width:73,height:252,quantity:1,opening_type:'Skylight',opening_direction:null};
@@ -61,8 +61,22 @@ test('missing or duplicate window selections never ask for a skylight price',()=
  for(const choices of [[],[choice],[choice,choice]])assert.throws(()=>priceQuotation([window,second],choices,catalog,'indoor-sales'),/^Error: Select a system for every opening\.$/);
 });
 
-for(const rate of [null,0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'1250000',true,{},[]])test(`invalid manual skylight prices cannot produce a quotation: ${String(rate)}`,()=>{
+for(const rate of [-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'-1','0.5','1250000',' 1250000 ',true,false,{},[]])test(`invalid manual skylight prices cannot produce a quotation: ${String(rate)}`,()=>{
  assert.throws(()=>quote(skylight,{...selection,skylightUnitPrice:rate}),/skylight price greater than zero in whole IQD/);
+});
+
+for(const rate of [undefined,null,0,'',' \t\n ','0','0.00',' 0 ','-0'])test(`an absent Skylight price is normalized to TBD: ${JSON.stringify(rate)}`,()=>{
+ assert.equal(isUnpricedSkylightPrice(rate),true);
+ const saved=quote({...skylight,quantity:2},{...selection,skylightUnitPrice:rate});
+ assert.deepEqual(saved.lines[0].system,{id:'skylight:roof',name:'Skylight',unit:'item',rate:0,quantity:2,total:0,rateSource:'quotation',pricePending:true});
+ assert.equal(saved.total,0);
+ assert.equal(hasPendingSkylightPrices(saved),true);
+ assert.equal(repriceQuotation(saved,[],'indoor-sales').total,0);
+ assert.deepEqual(repriceQuotation(saved,[],'indoor-sales').lines,saved.lines);
+});
+
+test('only missing values are classified as an unpriced Skylight',()=>{
+ for(const rate of [1,750000,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'-1','0.5','750000',' 750000 ',true,false,{},[]])assert.equal(isUnpricedSkylightPrice(rate),false);
 });
 
 test('an omitted Skylight price creates an explicit TBD charge and permits a pending-only quotation',()=>{
@@ -91,7 +105,7 @@ test('TBD Skylights stay outside known totals while retaining their measured cou
 
 test('only a canonical pending Skylight may carry a zero quotation amount',()=>{
  const pending=quote(skylight,{...selection,skylightUnitPrice:undefined});
- for(const patch of [{pricePending:undefined},{pricePending:false},{rate:1},{total:1},{name:'Another product'},{id:'system'},{quantity:2},{motorFor:'motor'}]){
+ for(const patch of [{pricePending:undefined},{pricePending:false},{rate:1},{rate:null},{rate:''},{rate:' '},{rate:'0'},{rate:'0.00'},{total:1},{name:'Another product'},{id:'system'},{quantity:2},{motorFor:'motor'}]){
   const invalid=structuredClone(pending);Object.assign(invalid.lines[0].system,patch);
   assert.equal(isSkylightCharge(invalid.lines[0].system,invalid.lines[0].opening),false);
   assert.throws(()=>repriceQuotation(invalid,[],'indoor-sales'),/Review the skylight price/);
@@ -117,6 +131,7 @@ test('manual skylight entry cannot masquerade as a catalog system, glass option,
  }
  const window={...skylight,opening_type:'Window'};
  assert.throws(()=>quote(window),/only for skylight openings/);
+ for(const skylightUnitPrice of [null,0,'',' ','0','0.00'])assert.throws(()=>quote(window,{...selection,skylightUnitPrice}),/only for skylight openings/);
 });
 
 test('catalog refresh retains entered skylight rates and validates the stored charge',()=>{
@@ -159,6 +174,19 @@ test('Skylight prices can be cleared to TBD, reopened, and then priced without r
  const priced=priceQuotationWithSizeChanges([skylight],[selection],[],'indoor-sales',[],0,reopened);
  assert.equal(priced.total,1_250_000);
  assert.equal(Object.hasOwn(priced.lines[0].system,'pricePending'),false);
+});
+
+test('blank, null and zero Skylight selections clear a saved price without restoring it on revision',()=>{
+ const saved=quote(),before=structuredClone(saved);
+ for(const skylightUnitPrice of [undefined,null,0,'',' ','0','0.00',' 0 ']){
+  const choice={...selection,skylightUnitPrice};
+  const cleared=priceQuotationWithSizeChanges([skylight],[choice],[],'indoor-sales',[],0,saved);
+  assert.equal(cleared.total,0);
+  assert.equal(cleared.lines[0].system.pricePending,true);
+  assert.equal(cleared.lines[0].system.rate,0);
+  assert.equal(isSkylightCharge(cleared.lines[0].system,skylight),true);
+ }
+ assert.deepEqual(saved,before);
 });
 
 test('catalog refresh of a legacy quotation does not invent a skylight charge',()=>{

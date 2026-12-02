@@ -3,6 +3,7 @@ import { uploadedContractTerms } from '@/lib/contracts/uploadedTerms';
 import { salesProject } from '@/lib/workflow/access';
 import { applyQuotationDiscount, repriceQuotation, quotationPriceKey, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type OpeningChoice, type AdditionalChoice } from '@/lib/workflow/pricing';
 import { normalizeExcludedOpeningIds, quotationOpenings } from '@/lib/workflow/quotationOpenings';
+import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges, type OpeningSizeChange, type OpeningSizeHistory } from '@/lib/workflow/openingSizeChanges';
 import type { Json } from '@/lib/supabase/database.types';
 import type { SalesFlow } from '@/lib/workflow/types';
@@ -21,6 +22,7 @@ export async function GET(request:Request,context:Context){
  ]);
  if(flow.error||history.error)return NextResponse.json({error:unavailable},{status:503});
  if(openings.error||catalog.error||client.error)return NextResponse.json({error:'Unable to load quotation information.'},{status:500});
+ const projectCatalog=projectQuotationCatalog(project,catalog.data as CatalogItem[]);
  if(new URL(request.url).searchParams.get('download')==='signed'){
   if(access.quotationAccess==='prices')return NextResponse.json({error:'Shared access is limited to the quotation and its prices.'},{status:403});
   const evidence=(flow.data as unknown as SalesFlow|null)?.evidence;
@@ -31,7 +33,7 @@ export async function GET(request:Request,context:Context){
  }
  if(access.quotationAccess==='prices'){
   const {id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at}=project;
-  return NextResponse.json({quotationAccess:'prices',project:{id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at},client:client.data,flow:flow.data?{...flow.data,contract:null,evidence:flow.data.evidence?{recorded:true}:null}:null,openings:openings.data,catalog:catalog.data,history:[],sizeHistory:[]},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
+  return NextResponse.json({quotationAccess:'prices',project:{id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at},client:client.data,flow:flow.data?{...flow.data,contract:null,evidence:flow.data.evidence?{recorded:true}:null}:null,openings:openings.data,catalog:projectCatalog,history:[],sizeHistory:[]},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
  }
  // Old installations can continue opening quotations until the size-edit
  // migration is applied. Existing revision snapshots still remain available.
@@ -48,7 +50,7 @@ export async function GET(request:Request,context:Context){
    if(people.error)sizeHistoryError='Unable to load size change history.';
   }
  }catch{sizeHistoryError='Unable to load size change history.';}
- return NextResponse.json({project,client:client.data,flow:flow.data,openings:openings.data,catalog:catalog.data,history:history.data,sizeHistory,...(sizeHistoryError?{sizeHistoryError}:{})},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
+ return NextResponse.json({project,client:client.data,flow:flow.data,openings:openings.data,catalog:projectCatalog,history:history.data,sizeHistory,...(sizeHistoryError?{sizeHistoryError}:{})},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
 }
 export async function POST(request:Request,context:Context){
  let offline:OfflineQuotationOperation|null=null;
@@ -97,7 +99,7 @@ export async function POST(request:Request,context:Context){
   if(catalog.error)return NextResponse.json({error:'Unable to load pricing.'},{status:500});
   try{
    const {reviseSharedQuotationPrices}=await import('@/lib/quotations/sharedPrices');
-   const quotation=reviseSharedQuotationPrices(flow.quotation,{systemRates:body.systemRates,additionalRates:body.additionalRates},catalog.data as CatalogItem[],auth.user.id);
+   const quotation=reviseSharedQuotationPrices(flow.quotation,{systemRates:body.systemRates,additionalRates:body.additionalRates},projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
    const result=offline&&offlineRequest
     ?await offlineHelpers!.syncOfflineQuotation(admin,offline,auth.user.id,projectId,revision as number,quotation as unknown as Json,offlineRequest)
     :await admin.rpc('advance_sales_flow',{p_project:projectId,p_action:'save',p_revision:revision as number,p_payload:quotation as unknown as Json,p_actor:auth.user.id});
@@ -164,7 +166,7 @@ export async function POST(request:Request,context:Context){
    if(action==='update-prices'&&flow.stage==='contract'&&body.replaceUnsignedContract!==true)throw new Error('Confirm that this revision replaces the unsigned contract and requires new client approval.');
    const catalog=await admin.from('product_price_settings').select('id,name:product_name,category,unit,unit_price,is_active').eq('is_active',true);
    if(catalog.error)throw new Error('Unable to load pricing.');
-   const repriced=repriceQuotation(flow.quotation,catalog.data as CatalogItem[],auth.user.id);
+   const repriced=repriceQuotation(flow.quotation,projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
    const quotation=QUOTATION_DISCOUNTS_ENABLED?repriced:applyQuotationDiscount(repriced,0);
    const priceKey=quotationPriceKey(quotation);
    if(action==='preview-prices')return NextResponse.json({quotation,priceKey,revision:flow.revision},{headers:{'Cache-Control':'private, no-store'}});
@@ -192,7 +194,7 @@ export async function POST(request:Request,context:Context){
    const discountPercent=body.discountPercent===undefined?(QUOTATION_DISCOUNTS_ENABLED?flow?.quotation.discount?.percent??0:0):body.discountPercent;
    // Pricing exceptions can only come from the stored, authorized quotation.
    // Ignore client-supplied policy fields when building a new revision.
-   payload={...priceQuotationWithSizeChanges(measured,body.choices as OpeningChoice[],catalog.data as CatalogItem[],auth.user.id,(body.additionalItems??[]) as AdditionalChoice[],discountPercent,flow?.quotation,sizeChanges,flow?.quotation.pricingPolicy),...(sizeChanges.length?{openingSizeChanges:sizeChanges,replaceUnsignedContract:body.replaceUnsignedContract===true}:{}),...(excludedOpeningIds.length?{excludedOpeningIds}:{}),branch:project.branch,governorate:project.governorate??null} as unknown as Json;
+   payload={...priceQuotationWithSizeChanges(measured,body.choices as OpeningChoice[],projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id,(body.additionalItems??[]) as AdditionalChoice[],discountPercent,flow?.quotation,sizeChanges,flow?.quotation.pricingPolicy),...(sizeChanges.length?{openingSizeChanges:sizeChanges,replaceUnsignedContract:body.replaceUnsignedContract===true}:{}),...(excludedOpeningIds.length?{excludedOpeningIds}:{}),branch:project.branch,governorate:project.governorate??null} as unknown as Json;
   }
   if(action==='approve' && body.confirmed!==true)throw new Error('Confirm that the client approved this quotation.');
   if(action==='contract'){

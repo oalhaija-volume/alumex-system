@@ -3,6 +3,7 @@ import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 import { normalizeCatalogItem } from '@/lib/workflow/catalogRules';
 import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges } from '@/lib/workflow/openingSizeChanges';
 import { normalizeExcludedOpeningIds, quotationOpenings } from '@/lib/workflow/quotationOpenings';
+import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { QUOTATION_DISCOUNTS_ENABLED, type AdditionalChoice, type CatalogItem, type OpeningChoice, type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { reviseSharedQuotationPrices } from '@/lib/quotations/sharedPrices';
 import { activeFieldUser, readStoredFieldState, updateFieldState, type FieldChangeDetail } from './store';
@@ -123,7 +124,7 @@ export function projectOfflineQuotation(data: OfflineQuotationData, body: Record
   let quotation: QuoteSnapshot;
   let openings = data.openings;
   if (body.action === 'save-shared-prices') {
-    quotation = reviseSharedQuotationPrices(data.flow!.quotation, { systemRates: body.systemRates, additionalRates: body.additionalRates }, data.catalog, actor);
+    quotation = reviseSharedQuotationPrices(data.flow!.quotation, { systemRates: body.systemRates, additionalRates: body.additionalRates }, projectQuotationCatalog({id:data.project.id??'',project_number:data.project.project_number},data.catalog), actor);
   } else {
     if (!Array.isArray(body.choices)) throw new Error('Select a system for every opening.');
     const changes = normalizeOpeningSizeChanges(data.openings, body.openingSizeChanges ?? []);
@@ -136,7 +137,7 @@ export function projectOfflineQuotation(data: OfflineQuotationData, body: Record
     const discount = body.discountPercent ?? (QUOTATION_DISCOUNTS_ENABLED ? data.flow?.quotation.discount?.percent ?? 0 : 0);
     if (!QUOTATION_DISCOUNTS_ENABLED && discount !== 0) throw new Error('Quotation discounts are temporarily unavailable.');
     quotation = {
-      ...priceQuotationWithSizeChanges(measured.filter(opening => !exclusions.includes(opening.id)), body.choices as OpeningChoice[], data.catalog.map(normalizeCatalogItem), actor,
+      ...priceQuotationWithSizeChanges(measured.filter(opening => !exclusions.includes(opening.id)), body.choices as OpeningChoice[], projectQuotationCatalog({id:data.project.id??'',project_number:data.project.project_number},data.catalog).map(normalizeCatalogItem), actor,
         (body.additionalItems ?? []) as AdditionalChoice[], discount, data.flow?.quotation, changes, data.flow?.quotation.pricingPolicy),
       ...(changes.length ? { openingSizeChanges: changes, replaceUnsignedContract: body.replaceUnsignedContract === true } : {}),
       ...(exclusions.length ? { excludedOpeningIds: exclusions } : {}),

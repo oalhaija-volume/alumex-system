@@ -11,6 +11,7 @@ import { AlumexSystemModelField } from './AlumexSystemModelField';
 import { alumexSystemModelOptions } from '@/lib/workflow/alumexModels';
 import { isShutterBox, isRollerShutter, isCurtainWallArch, isPushout, isLouver, normalizeCatalogItem } from '@/lib/workflow/catalogRules';
 import { quotationOpenings } from '@/lib/workflow/quotationOpenings';
+import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { applyOpeningSizeChanges,normalizeOpeningSizeChanges,priceQuotationWithSizeChanges,type OpeningSizeChange,type OpeningSizeHistory } from '@/lib/workflow/openingSizeChanges';
 import type { RegistrationOpening } from '@/lib/measurements/registrationOpening';
 import type { QuotationRevision,SalesFlow } from '@/lib/workflow/types';
@@ -37,7 +38,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const rateLabel=(p:CatalogItem,rate=p.unit_price)=>rate>0?`${formatMoney(rate)} / ${term(p.unit)}`:term('Price required');
  const {flow}=data;
  const pricingPolicy=flow?.quotation.pricingPolicy;
- const catalog=data.catalog.map(normalizeCatalogItem);
+ const catalog=projectQuotationCatalog({id:projectId,project_number:data.project.project_number},data.catalog).map(normalizeCatalogItem);
  const [newOpenings,setNewOpenings]=useState<RegistrationOpening[]>([]);
  const [openingSizeChanges,setOpeningSizeChanges]=useState<OpeningSizeChange[]>([]);
  const [editingSizeId,setEditingSizeId]=useState<string|null>(null);

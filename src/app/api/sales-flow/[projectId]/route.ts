@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { uploadedContractTerms } from '@/lib/contracts/uploadedTerms';
 import { salesProject } from '@/lib/workflow/access';
-import { applyQuotationDiscount, repriceQuotation, quotationPriceKey, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type OpeningChoice, type AdditionalChoice } from '@/lib/workflow/pricing';
+import { applyQuotationDiscount, hasPendingSkylightPrices, repriceQuotation, quotationPriceKey, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type OpeningChoice, type AdditionalChoice } from '@/lib/workflow/pricing';
 import { normalizeExcludedOpeningIds, quotationOpenings } from '@/lib/workflow/quotationOpenings';
 import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges, type OpeningSizeChange, type OpeningSizeHistory } from '@/lib/workflow/openingSizeChanges';
@@ -199,6 +199,7 @@ export async function POST(request:Request,context:Context){
   if(action==='approve' && body.confirmed!==true)throw new Error('Confirm that the client approved this quotation.');
   if(action==='contract'){
    if(!flow||flow.stage!=='approved'||flow.signed_at||project.sales_status!=='quotation_approved')throw new Error('Generate the contract from a client-approved quotation first.');
+   if(hasPendingSkylightPrices(flow.quotation))throw new Error('Enter all skylight prices before generating a contract.');
    const kind=body.template;
    if(kind!=='residential'&&kind!=='commercial')throw new Error('Choose the residential or commercial contract template.');
    let branch=project.branch;

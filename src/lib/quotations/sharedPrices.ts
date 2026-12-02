@@ -14,22 +14,22 @@ import {
 } from '@/lib/workflow/pricing';
 import { normalizeCatalogItem } from '@/lib/workflow/catalogRules';
 
-function ratesById(input: unknown, expectedIds: string[], key: 'openingId' | 'id') {
+function ratesById(input: unknown, expectedIds: string[], key: 'openingId' | 'id', pendingIds: ReadonlySet<string> = new Set()) {
   if (!Array.isArray(input) || input.length !== expectedIds.length) {
     throw new Error('Reload the quotation before editing its prices.');
   }
   const expected = new Set(expectedIds);
-  const rates = new Map<string, number>();
+  const rates = new Map<string, number | null>();
   for (const value of input) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid quotation prices.');
     const row = value as Record<string, unknown>;
     const id = row[key];
     const rate = row.rate;
     if (typeof id !== 'string' || !expected.has(id) || rates.has(id)
-      || typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0) {
+      || !(rate === null && pendingIds.has(id)) && (typeof rate !== 'number' || !Number.isSafeInteger(rate) || rate <= 0)) {
       throw new Error('Enter valid prices in whole IQD for the saved quotation items.');
     }
-    rates.set(id, rate);
+    rates.set(id, rate as number | null);
   }
   return rates;
 }
@@ -42,19 +42,24 @@ export function reviseSharedQuotationPrices(
   rawCatalog: CatalogItem[],
   actorId: string,
 ): QuoteSnapshot {
-  const systemRates = ratesById(input.systemRates, snapshot.lines.map(line => line.opening.id), 'openingId');
+  const pendingIds = new Set(snapshot.lines.filter(line => isSkylightCharge(line.system, line.opening)).map(line => line.opening.id));
+  const systemRates = ratesById(input.systemRates, snapshot.lines.map(line => line.opening.id), 'openingId', pendingIds);
   const additionalRates = ratesById(input.additionalRates, (snapshot.additionalItems ?? []).map(item => item.id), 'id');
   const catalog = rawCatalog.map(normalizeCatalogItem);
   const quotation = structuredClone(snapshot);
   let changed = false;
-  function revise<T extends Charge>(charge: T, rate: number, standalone: boolean, opening?: MeasuredOpening): T {
-    if (rate === charge.rate) return charge;
+  function revise<T extends Charge>(charge: T, rate: number | null, standalone: boolean, opening?: MeasuredOpening): T {
     if (!standalone && opening?.opening_type === 'Skylight') {
       if (!isSkylightCharge(charge, opening)) throw new Error('This product does not allow a quotation-specific price.');
-      const revised = skylightCharge(opening, rate);
+      const revised = skylightCharge(opening, rate === null ? undefined : rate);
+      if (revised.rate === charge.rate && revised.pricePending === charge.pricePending) return charge;
       changed = true;
-      return { ...charge, ...revised };
+      const result = { ...charge, ...revised };
+      if (!revised.pricePending) delete result.pricePending;
+      return result;
     }
+    if (rate === null) throw new Error('Enter valid prices in whole IQD for the saved quotation items.');
+    if (rate === charge.rate) return charge;
     const product = catalog.find(item => item.id === charge.id);
     const curtain = isQuotationCurtainRateEditable(product) && (standalone || opening?.opening_type === 'Curtain Wall');
     if (!product || product.unit !== charge.unit || (!curtain && (standalone || !isQuotationSystemRateEditable(product)))) {

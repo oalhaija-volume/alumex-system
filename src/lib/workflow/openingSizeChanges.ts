@@ -87,7 +87,7 @@ export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices
    if(previous.rateSource)retained.rateSource=previous.rateSource;
    return retained;
   };
-  line.system=keepRate(line.system,saved.system,choice.systemRate!==undefined||choice.skylightUnitPrice!==undefined);
+  line.system=keepRate(line.system,saved.system,line.opening.opening_type==='Skylight'||choice.systemRate!==undefined||choice.skylightUnitPrice!==undefined);
   if(line.glass)line.glass=keepRate(line.glass,saved.glass??undefined);
   line.extras=line.extras.map(extra=>keepRate(extra,saved.extras.find(previous=>previous.id===extra.id)));
   line.total=line.system.total+(line.glass?.total??0)+line.extras.reduce((total,charge)=>total+charge.total,0);

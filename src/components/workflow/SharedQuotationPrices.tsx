@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { SalesFlow } from '@/lib/workflow/types';
-import { isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
+import { hasPendingSkylightPrices, isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
 import { DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
 import { api, button, card, field, Notice, Workspace } from './ui';
 
@@ -24,7 +24,7 @@ type SharedQuotationData = {
   flow: SalesFlow | null;
 };
 
-type RateRow = { id: string; rate: number; minimum: number; quantity: number; editable: boolean; skylight?: boolean };
+type RateRow = { id: string; rate: number; minimum: number; quantity: number; editable: boolean; skylight?: boolean; pricePending?: boolean };
 
 export function SharedQuotationPrices({ projectId, data, reload, error: resourceError = '' }: {
   projectId: string;
@@ -44,6 +44,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
       minimum: skylight ? 1 : curtain ? quotationCurtainMinimumRate(quotation?.pricingPolicy) : QUOTATION_SYSTEM_RATE_MIN,
       editable: skylight || isQuotationSystemRateEditable(product) || curtain,
       skylight,
+      pricePending: skylight && line.system.pricePending === true,
     };
   });
   const additionalRows: RateRow[] = (quotation?.additionalItems ?? []).map(item => ({
@@ -51,7 +52,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     minimum: quotationCurtainMinimumRate(quotation?.pricingPolicy),
     editable: isQuotationCurtainRateEditable(data.catalog.find(product => product.id === item.id)),
   }));
-  const [systemRates, setSystemRates] = useState<Record<string, string>>(() => Object.fromEntries(systemRows.map(row => [row.id, String(row.rate)])));
+  const [systemRates, setSystemRates] = useState<Record<string, string>>(() => Object.fromEntries(systemRows.map(row => [row.id, row.pricePending ? '' : String(row.rate)])));
   const [additionalRates, setAdditionalRates] = useState<Record<string, string>>(() => Object.fromEntries(additionalRows.map(row => [row.id, String(row.rate)])));
   const [replaceUnsignedContract, setReplaceUnsignedContract] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -60,9 +61,11 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     || ['contract_signed', 'transferred_to_operations', 'cancelled', 'lost', 'closed'].includes(project.sales_status)
     || !!flow.signed_at || !!flow.evidence || !!flow.accepted_at || !!flow.accepted_by
     || !['quotation', 'approved', 'contract'].includes(flow.stage);
-  const hasChanges = systemRows.some(row => Number(systemRates[row.id]) !== row.rate)
+  const enteredRate = (row: RateRow, value: string) => row.skylight && value.trim() === '' ? null : Number(value);
+  const hasChanges = systemRows.some(row => enteredRate(row, systemRates[row.id] ?? '') !== (row.pricePending ? null : row.rate))
     || additionalRows.some(row => Number(additionalRates[row.id]) !== row.rate);
   function invalid(row: RateRow, value: string) {
+    if (row.skylight && value.trim() === '') return false;
     const rate = Number(value);
     return value.trim() === '' || !Number.isSafeInteger(rate) || rate <= 0
       || rate > Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))
@@ -80,7 +83,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'save-shared-prices', revision: flow.revision,
-          systemRates: systemRows.map(row => ({ openingId: row.id, rate: Number(systemRates[row.id]) })),
+          systemRates: systemRows.map(row => ({ openingId: row.id, rate: enteredRate(row, systemRates[row.id] ?? '') })),
           additionalRates: additionalRows.map(row => ({ id: row.id, rate: Number(additionalRates[row.id]) })),
           replaceUnsignedContract,
         }),
@@ -96,12 +99,12 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     const inputInvalid = invalid(row, value);
     return <label className="mt-4 block text-sm font-medium text-slate-700">
       {label}
-      <input aria-label={label} type="number" inputMode="numeric" required min={Math.min(row.minimum, row.rate)}
+      <input aria-label={label} type="number" inputMode="numeric" required={!row.skylight} min={row.skylight ? 1 : Math.min(row.minimum, row.rate)} placeholder={row.skylight ? 'TBD' : undefined}
         max={Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))} step={1}
         disabled={locked || busy} value={value} aria-invalid={inputInvalid || undefined}
         onChange={event => change(event.target.value)} className={field} />
       <span className={`mt-2 block text-xs ${inputInvalid ? 'text-red-700' : 'text-slate-500'}`}>
-        {row.skylight ? term('Enter the price for one skylight in whole IQD. The total includes the quantity.') : term('Minimum price: {rate}', { rate: formatMoney(row.minimum) })}
+        {row.skylight ? inputInvalid ? term('Enter a valid skylight unit price greater than zero in whole IQD.') : term('Leave blank to show TBD on the quotation. Enter a unit price in whole IQD when available.') : term('Minimum price: {rate}', { rate: formatMoney(row.minimum) })}
       </span>
     </label>;
   }
@@ -137,7 +140,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
           </section>)}
         </div>
         <div className="mt-6 border-t border-slate-200 pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-slate-600">{term('Currently saved:')}</p><p aria-label={term('Saved quotation total')} className="text-xl font-semibold text-slate-900">{formatMoney(quotation.total)}</p></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-slate-600">{term('Currently saved:')}</p><p aria-label={term('Saved quotation total')} className="text-xl font-semibold text-slate-900">{hasPendingSkylightPrices(quotation) ? quotation.total > 0 ? `${formatMoney(quotation.total)} + TBD` : 'TBD' : formatMoney(quotation.total)}</p></div>
           {!locked && flow.stage === 'contract' && <label className="mt-5 flex items-start gap-3 rounded-md bg-amber-50 p-4 text-sm leading-6 text-amber-900"><input type="checkbox" disabled={busy} checked={replaceUnsignedContract} onChange={event => setReplaceUnsignedContract(event.target.checked)} className="mt-1" />{term('Replace the unsigned contract. The previous document will be kept in history, and the revised quotation must be approved before a new contract can be generated.')}</label>}
           <button type="submit" disabled={locked || busy || invalidRates || !hasChanges || flow.stage === 'contract' && !replaceUnsignedContract} className={`${button} mt-5 w-full sm:w-auto`}>{term(busy ? 'Saving…' : 'Save revised quotation')}</button>
         </div>

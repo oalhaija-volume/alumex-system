@@ -38,10 +38,10 @@ export function OutdoorMobileWorkspace() {
             {effectiveMeasurementBranch(project) && <p className="mt-2 text-sm font-semibold text-slate-800">{term('Measurement area')}: <bdi>{term(effectiveMeasurementBranch(project)!)}</bdi>{project.governorate && <> · <bdi>{project.governorate}</bdi></>}</p>}
             {project.branch && <p className="mt-2 text-xs font-medium text-slate-600">{term('Project branch')}: <bdi>{term(project.branch)}</bdi>{project.governorate && <> · <bdi>{project.governorate}</bdi></>}</p>}
             {project.additional_openings_state==='requested'&&<p className="mt-2 text-sm font-semibold text-amber-800">{term('Add more openings')}</p>}
-            <h3 className="mt-2 text-lg font-semibold">{project.project_name}</h3>
-            {project.assignedOutdoorSales && <p className="mt-2 text-sm text-slate-600">{term('Measurements by')} <bdi className="font-medium">{project.assignedOutdoorSales}</bdi>{project.assigned_outdoor_sales_id !== data?.actor.id && <span className="ms-2 inline-block rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800">{term('Team assignment')}</span>}</p>}
-            <p className="mt-2 text-xs leading-5 text-slate-500">{term('Created by')} <bdi>{project.registeredBy==='Employee'?term('Employee'):project.registeredBy}</bdi><time dateTime={project.created_at} dir="ltr" className="block w-fit max-w-full">{formatDateTime(project.created_at)}</time></p>
-            {project.address && <p className="mt-2 text-sm leading-6 text-slate-600">{project.address}</p>}
+            <h3 className="mt-2 max-sm:break-words text-lg font-semibold">{project.project_name}</h3>
+            {project.assignedOutdoorSales && <p className="mt-2 max-sm:break-words text-sm text-slate-600">{term('Measurements by')} <bdi className="font-medium">{project.assignedOutdoorSales}</bdi>{project.assigned_outdoor_sales_id !== data?.actor.id && <span className="ms-2 inline-block rounded-md bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800">{term('Team assignment')}</span>}</p>}
+            <p className="mt-2 max-sm:break-words text-xs leading-5 text-slate-500">{term('Created by')} <bdi>{project.registeredBy==='Employee'?term('Employee'):project.registeredBy}</bdi><time dateTime={project.created_at} dir="ltr" className="block w-fit max-w-full">{formatDateTime(project.created_at)}</time></p>
+            {project.address && <p className="mt-2 max-sm:break-words text-sm leading-6 text-slate-600">{project.address}</p>}
             {project.phone && <a href={`tel:${project.phone}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-blue-700" dir="ltr">{project.phone}</a>}
    <MeasurementDelayNotice project={project}/>
             <Link href={`/initial-measurements/${project.id}`} className={`${button} mt-4 block text-center`}>{term(project.measurement_delayed?'Review delayed visit':'Record measurements')}</Link>

@@ -113,7 +113,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
 
       <dialog ref={drawer} id="workspace-menu" aria-label={menuLabel} onClose={() => setMenuOpen(false)}
         onClick={event => { if (event.target === event.currentTarget) closeMenu(); }}
-        className="fixed inset-y-0 start-0 end-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-0 bg-white p-0 text-slate-900 shadow-xl backdrop:bg-slate-950/40 print:hidden">
+        className="fixed inset-y-0 start-0 end-auto m-0 h-dvh max-h-none w-72 max-w-[85vw] border-0 bg-white p-0 max-sm:overflow-y-auto max-sm:overscroll-contain max-sm:pb-[env(safe-area-inset-bottom,0px)] text-slate-900 shadow-xl backdrop:bg-slate-950/40 print:hidden">
         <div className="flex min-h-full flex-col">
           <div className="flex justify-end px-4 pt-4"><button type="button" onClick={closeMenu} aria-label={locale === "ar" ? "إغلاق القائمة" : "Close menu"} className="flex h-11 w-11 items-center justify-center rounded-md text-2xl text-slate-600 hover:bg-slate-100">×</button></div>
           <div className="flex justify-center border-b border-slate-100 px-6 pb-6"><Brand /></div>

@@ -57,7 +57,7 @@ export function ProjectWorkspace({followUps=false,canDelete=false}:{followUps?:b
   setBusy(p.id);setError('');setNotice('');
   try{await deleteOnlineProject(p.id);setData(current=>current?{...current,projects:current.projects.filter(project=>project.id!==p.id)}:current);await reload();setNotice('Project deleted. An Admin can restore it from the activity log.');}catch(e){setError((e as Error).message);}finally{setBusy('');}
  }
- if(followUps&&!loading&&!canAccessCRM(data?.actor.role))return <Notice error="CRM access is limited to Indoor Sales and company leadership."/>;
+ if(followUps&&!loading&&data&&!canAccessCRM(data.actor.role))return <Notice error="CRM access is limited to Indoor Sales and company leadership."/>;
  if(followUps)return <MiniCRM data={data} error={error} notice={notice} loading={loading} busy={busy} now={now} canDelete={canDelete} onUpdate={update} onDelete={remove}/>;
  const projects=paginated?data?.projects??[]:outdoorFilter.filteredProjects.filter(project=>matchesProjectSearch(project,search));
  const pagination=paginated?data?.pagination:undefined;

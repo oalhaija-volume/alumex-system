@@ -47,7 +47,7 @@ async function boot() {
 
 test('actual window handlers support current Electron event objects and block external navigation', async () => {
   const { window } = await boot();
-  assert.equal(window.loadedUrl, 'http://localhost:3003/offline?path=%2Fdashboard');
+  assert.equal(window.loadedUrl, 'http://localhost:3003/dashboard');
   for (const eventName of ['will-navigate', 'will-redirect', 'will-frame-navigate']) {
     let prevented = false;
     window.webContents.emit(eventName, { url: 'http://localhost:3003/dashboard', preventDefault() { prevented = true; } });
@@ -56,7 +56,7 @@ test('actual window handlers support current Electron event objects and block ex
     assert.equal(prevented, true, eventName);
   }
   assert.equal(window.openHandler({ url: 'https://evil.example/' }).action, 'deny');
-  assert.equal(window.loadedUrl, 'http://localhost:3003/offline?path=%2Fdashboard');
+  assert.equal(window.loadedUrl, 'http://localhost:3003/dashboard');
 });
 
 test('session denies unexpected device access and rejects external downloads', async () => {

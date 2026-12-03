@@ -19,14 +19,14 @@ import { canRenameProject, normalizeProjectName } from '@/lib/workflow/projectNa
 import { canEditOpeningEntry } from '@/lib/measurements/openingOwnership';
 import { normalizeOpeningEdit, sameOpeningMeasurements, normalizeRegistrationOpening, type RegistrationOpening } from '@/lib/measurements/registrationOpening';
 import { activeFieldUser,readFieldState,readStoredFieldState,setFieldUser,updateFieldState,type FieldChangeDetail } from './store';
-import type { FieldChange,FieldProject,FieldState,SalesWorkspaceData } from './types';
+import type { FieldChange,FieldProject,FieldState } from './types';
 import { refreshQuotationIdentities } from './quotationIdentity';
 // Captures are immutable after save. Keep downloaded media when refreshing lightweight metadata.
 export function retainSkylightCapture<T extends RegistrationOpening & {projectId:string}>(opening:T,cached:FieldState['openings']):T {
  const previous=cached.find(o=>o.id===opening.id&&o.projectId===opening.projectId);
  return {...opening,...(opening.hasSkylightCapture&&previous?.skylight?{skylight:previous.skylight}:{}),...(opening.hasCurtainWallCapture&&previous?.curtainWall?{curtainWall:previous.curtainWall}:{})};
 }
-export function isDeviceWorkspace(){return typeof window!=='undefined'&&window.location?.pathname==='/offline';}
+export function isDeviceWorkspace(){return false;}
 export async function updateSavedClientName(actorId:string,projectId:string,clientId:string|undefined,clientName:string,changedProjects:ReadonlyArray<Pick<FieldProject,'id'|'project_name'|'updated_at'>>=[]){
  if(activeFieldUser()!==actorId||!await readStoredFieldState(actorId))return;
  if(activeFieldUser()!==actorId)return;
@@ -98,6 +98,7 @@ if(typeof window!=='undefined')window.addEventListener?.('field-change',event=>{
  if((event as CustomEvent<FieldChangeDetail>).detail?.source==='account'){accountGeneration++;lastSnapshot=null;}
 });
 export async function prepareOffline({background=false,recovery=false}:{background?:boolean;recovery?:boolean}={}):Promise<FieldState>{
+ if(!canUseOfflineWorkspace()&&(!recovery||!navigator.onLine))throw new Error(indoorOnlineRequiredMessage);
  if(isIndoorOnlineUser(activeFieldUser())&&(!recovery||!navigator.onLine))throw new Error(indoorOnlineRequiredMessage);
  if(initializing){
   const pending=initializing,context=initializationContext!;
@@ -413,128 +414,28 @@ export async function saveFieldChange(action:FieldChange['action'],projectId:str
  return {projectId,pending:true};
 }
 export async function fieldFetch(url:string,init?:RequestInit):Promise<Response>{
- // Unsupported clients use the live application. Laptops and installed apps
- // use the same durable queue as the device workspace.
- if(!isOfflineDevice())return fetch(url,init);
- const indoor=isIndoorOnlineUser(activeFieldUser());
- const actor=await readFieldState().catch(error=>{if(indoor)return null;throw error;});
- // Historical imports must use the versioned server RPC. A queued registration
- // sent to an older server could otherwise lose its original project date.
- if(url==='/api/sales-intake'&&init?.method==='POST'){
-  let project:Record<string,unknown>|null=null;
-  let expectedActorId:string|undefined;
-  try{const body=JSON.parse(String(init.body??'{}'));if(typeof body?.registrationActorId==='string')expectedActorId=body.registrationActorId;if(body?.project&&typeof body.project==='object'&&!Array.isArray(body.project))project=body.project;}catch{/* The existing transport validates malformed bodies below. */}
-  if(project&&(Object.hasOwn(project,'isOldProject')||Object.hasOwn(project,'projectDate'))){
-   if(expectedActorId&&((actor&&actor.actor.id!==expectedActorId)||(activeFieldUser()&&activeFieldUser()!==expectedActorId)))return Response.json({error:'Sign in with the employee who opened this registration form.'},{status:409});
-   if(!navigator.onLine)return Response.json({error:'Connect to the internet before registering an old project.'},{status:503});
-   try{const response=await fetch(url,{...init,cache:'no-store'});connection(true);return response;}
-   catch(error){if(init.signal?.aborted)throw error;connection(false);return Response.json({error:'Connect to the internet before registering an old project.'},{status:503});}
-  }
- }
- if(indoor||actor&&!canUseOfflineWorkspace(actor.actor.role)){
-  // Indoor Sales always reads and writes the server. Legacy queued work is
-  // handled only by the recovery flow and must never mask current server data.
-  if(!navigator.onLine)return Response.json({error:indoorOnlineRequiredMessage},{status:503});
-  if(init?.method&&init.method!=='GET'&&init.method!=='HEAD'){
-   let body:Record<string,unknown>={};try{const parsed=JSON.parse(String(init.body??'{}'));if(parsed&&typeof parsed==='object'&&!Array.isArray(parsed))body=parsed;}catch{/* Let the server validate malformed requests. */}
-   const projectId=typeof body.projectId==='string'?body.projectId:url.startsWith('/api/initial-measurements/')?url.split('/').pop():null;
-   if(projectId&&actor?.queue.some(change=>change.projectId===projectId))return Response.json({error:'Review and sync the saved changes for this project before editing it online.'},{status:409});
-  }
-  try{const response=await fetch(url,{...init,cache:'no-store'});connection(true);return response;}
-  catch(error){if(init?.signal?.aborted)throw error;connection(false);return Response.json({error:indoorOnlineRequiredMessage},{status:503});}
- }
- const method=init?.method??'GET';
- if(method==='PATCH'&&url==='/api/workspace'&&Object.hasOwn(JSON.parse(String(init?.body??'{}')),'measurementExceptionReason')){
-  if(!isFieldOnline())return Response.json({error:'Connect to the internet before assigning a rotation exception.'},{status:409});
-  const response=await fetch(url,init);
-  if(response.ok)await prepareOffline();
-  return response;
- }
- if(method==='PATCH' && url==='/api/workspace' && JSON.parse(String(init?.body??'{}')).action==='reactivate-project'){
-  if(!isFieldOnline())return Response.json({error:'Connect to the internet before reactivating a project.'},{status:409});
-  const body=JSON.parse(String(init?.body??'{}'));
-  const state=await readFieldState();
-  if(state?.queue.some(change=>change.projectId===body.projectId))return Response.json({error:'Sync this project’s saved changes before reactivating it.'},{status:409});
-  const response=await fetch(url,init);
-  if(response.ok)await prepareOffline();
-  return response;
- }
- if(method==='GET'){
-  const recordId=/^\/api\/workspace\?projectId=([0-9a-f-]{36})$/i.exec(url)?.[1];
-  const workspace=url==='/api/workspace'||url==='/api/workspace?view=dashboard'||!!recordId;
-  let s=await readFieldState();const id=recordId??url.split('/').pop();
-  const pending=s?.queue.some(c=>workspace&&!recordId||c.projectId===id);
-  // This explicit device workspace already owns an account-scoped snapshot.
-  // OfflineStatus refreshes it in the background; reads need no second API call.
-  const savedProject=s?.projects.find(p=>p.id===id);
-  if(savedProject?.project_log_only&&url.startsWith('/api/initial-measurements/'))return Response.json({error:'This project is available in your log for reference only.'},{status:403});
-  const useSaved=isDeviceWorkspace()&&s&&(workspace||savedProject);
-  let attemptedNetwork=false;
-  if(!useSaved && !pending && isFieldOnline()){
-   attemptedNetwork=true;
-   const controller=new AbortController();
-   const abort=()=>controller.abort();
-   const timeout=setTimeout(abort,8000);
-   init?.signal?.addEventListener('abort',abort,{once:true});
-   if(init?.signal?.aborted)abort();
-   try{
-   const response=await fetch(url,{...init,signal:controller.signal});connection(true);
-   if(response.ok){
-    const data=await response.clone().json();
-    if(s && workspace && data.actor?.id===s.actor.id && activeFieldUser()===s.actor.id){
-     const workspace=data as SalesWorkspaceData;
-     const remoteProjects=new Map(workspace.projects.map(project=>[project.id,project]));
-     await updateFieldState(s.actor.id,old=>{
-      if(!old)throw new Error('Offline account unavailable.');
-      const registrations=new Set(old.queue.filter(change=>change.action==='register').map(change=>change.projectId));
-      const missing=old.projects.filter(project=>(!recordId||project.id===recordId)&&!remoteProjects.has(project.id)&&(!registrations.has(project.id)||old.unavailableProjectIds?.includes(project.id))).map(project=>project.id);
-      const unavailableProjectIds=recordId?[...new Set([...(old.unavailableProjectIds??[]).filter(id=>id!==recordId),...missing])]:missing;
-      return {...old,actor:workspace.actor,outdoorSales:workspace.outdoorSales??old.outdoorSales,indoorSales:workspace.indoorSales,unavailableProjectIds,projects:old.projects.map(project=>remoteProjects.has(project.id)?withCurrentProjectAccess(project,remoteProjects.get(project.id)!):project)};
-     },'snapshot');
-    }
-    if(s && !workspace && data.project && data.openings && activeFieldUser()===s.actor.id)await updateFieldState(s.actor.id,old=>{
-     if(!old)throw new Error('Offline account unavailable.');
-     const pending=old.queue.some(change=>change.projectId===id);
-     return {...old,unavailableProjectIds:(old.unavailableProjectIds??[]).filter(projectId=>projectId!==id),projects:old.projects.map(project=>project.id===id?(pending?withCurrentProjectAccess(project,data.project):{...project,...data.project}):project),openings:pending?old.openings:[...old.openings.filter(opening=>opening.projectId!==id),...data.openings.map((opening:RegistrationOpening)=>retainSkylightCapture({...opening,projectId:id!},old.openings))]};
-    },'snapshot');
-    return response;
-   }
-   if(response.status===404 && s && id && url.startsWith('/api/initial-measurements/') && activeFieldUser()===s.actor.id){
-    await updateFieldState(s.actor.id,old=>{
-     if(!old)throw new Error('Offline account unavailable.');
-     return {...old,unavailableProjectIds:[...new Set([...(old.unavailableProjectIds??[]),id])]};
-    },'snapshot');
-   }
-   if(response.status<500)return response;
-   }catch{if(init?.signal?.aborted)throw new DOMException('Request cancelled','AbortError');connection(false);/* Read the last saved local copy below. */}
-   finally{clearTimeout(timeout);init?.signal?.removeEventListener('abort',abort);}
-  }
-  // A slow request may have crossed the area boundary or a verified scope
-  // refresh. Re-read the retained record instead of returning its old projection.
-  if(attemptedNetwork){
-   const requestedActor=s?.actor.id;
-   s=await readFieldState();
-   if(requestedActor&&s?.actor.id!==requestedActor)return Response.json({error:'Sign in with the employee who opened this workspace.'},{status:401});
-  }
-  if(!s)return Response.json({error:'Open this workspace online once before working offline.'},{status:503});
-  if(workspace)return Response.json({actor:s.actor,outdoorSales:s.outdoorSales??[],indoorSales:s.indoorSales??[],projects:recordId?s.projects.filter(project=>project.id===recordId):s.projects});
-  const p=s.projects.find(p=>p.id===id);
-  return p?Response.json({project:p,canCancelProject:canCancelProject(p,s.actor),canDelayMeasurements:canDelayMeasurements(p,s.actor),canResumeMeasurements:canResumeMeasurements(p,s.actor),openings:s.openings.filter(o=>o.projectId===id)}):Response.json({error:'This project is not downloaded on this device.'},{status:404});
+ // New work is acknowledged only after the live server accepts it. Existing
+ // queues are handled separately by syncFieldChanges and are never a fallback.
+ if(!navigator.onLine)return Response.json({error:indoorOnlineRequiredMessage},{status:503});
+ let account:string|null=null;
+ try{account=activeFieldUser();}catch{/* Device storage is optional for online work. */}
+ const method=init?.method?.toUpperCase()??'GET';
+ if(method!=='GET'&&method!=='HEAD'){
+  let body:Record<string,unknown>={};
+  try{const value=JSON.parse(String(init?.body??'{}'));if(value&&typeof value==='object'&&!Array.isArray(value))body=value;}catch{/* The server validates malformed requests. */}
+  const projectId=typeof body.projectId==='string'?body.projectId:/^\/api\/initial-measurements\/([0-9a-f-]{36})(?:\?|$)/i.exec(url)?.[1];
+  const retained=projectId&&account?await readStoredFieldState(account).catch(()=>null):null;
+  if(projectId&&retained?.queue.some(change=>change.projectId===projectId))return Response.json({error:'Review and sync the saved changes for this project before editing it online.'},{status:409});
  }
  try{
-  const body=JSON.parse(String(init?.body??'{}')) as Record<string,unknown>;
-  if(url==='/api/sales-intake'){
-   const projectId=crypto.randomUUID();
-   const result=await saveFieldChange('register',projectId,body,typeof body.registrationActorId==='string'?body.registrationActorId:undefined);
-   // The durable queue already starts background synchronization. Continue in the
-   // device workspace without making the employee wait for the network round trip.
-   return Response.json(result,{status:201});
-  }
-  const projectId=url==='/api/workspace'?String(body.projectId):url.split('/').pop()!;
-  const action=method==='POST'?'opening':String(body.action) as FieldChange['action'];
-  await saveFieldChange(action,projectId,body);
-  return Response.json({id:body.id,ok:true,pending:true,salesStatus:action==='finish'?'ready_for_quotation':'new_lead'},{status:method==='POST'?201:200});
- }catch(e){return Response.json({error:e instanceof Error?e.message:'Unable to save on this device.'},{status:400});}
+  const response=await fetch(url,{...init,cache:'no-store',signal:init?.signal??AbortSignal.timeout(20000)});
+  connection(true);
+  return response;
+ }catch(error){
+  if(init?.signal?.aborted)throw error;
+  connection(false);
+  return Response.json({error:indoorOnlineRequiredMessage},{status:503});
+ }
 }
 export async function pendingFieldChanges(){
  const id=activeFieldUser();if(!id)return 0;

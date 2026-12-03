@@ -14,11 +14,8 @@ function load(path, dependencies = {}) {
 
 const policy = load('src/lib/offline/policy.ts');
 
-test('Admin and Indoor Sales are online-only while supported field roles retain offline work', () => {
-  for (const role of ['Admin', 'Indoor Sales', 'Finance Manager', 'Accountant', 'CFO', 'Finance / Accountant']) assert.equal(policy.canUseOfflineWorkspace(role), false);
-  for (const role of ['Outdoor Sales', 'Sales Manager', 'Sales Director', 'Company Owner', 'CEO']) {
-    assert.equal(policy.canUseOfflineWorkspace(role), true);
-  }
+test('all employee roles require online work', () => {
+  for (const role of ['Admin', 'Indoor Sales', 'Finance Manager', 'Accountant', 'CFO', 'Finance / Accountant', 'Outdoor Sales', 'Sales Manager', 'Sales Director', 'Company Owner', 'CEO']) assert.equal(policy.canUseOfflineWorkspace(role), false);
 });
 
 test('the verified online-only policy remains scoped to its account when device storage is blocked', () => {

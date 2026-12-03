@@ -4,10 +4,19 @@ import { useState } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { canAccessOfflineQuotationDraft, reviewOfflineQuotation, resolveOfflineQuotation } from '@/lib/offline/quotations';
 import type { OfflineQuotationReview } from '@/lib/offline/quotationTypes';
+import type { FieldState } from '@/lib/offline/types';
 import { useFieldState } from './useFieldState';
 
-export function QuotationSyncConflicts() {
+export function QuotationSyncConflicts({ state }: { state?: FieldState | null } = {}) {
+  return state === undefined ? <StoredQuotationSyncConflicts/> : <QuotationConflictView state={state}/>;
+}
+
+function StoredQuotationSyncConflicts() {
   const state = useFieldState();
+  return <QuotationConflictView state={state}/>;
+}
+
+function QuotationConflictView({ state }: { state: FieldState | null }) {
   const { term, formatMoney, formatDateTime } = useI18n();
   const [review, setReview] = useState<OfflineQuotationReview | null>(null);
   const [busy, setBusy] = useState('');

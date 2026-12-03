@@ -1,10 +1,8 @@
 'use client';
-import { isOfflineDevice } from '@/lib/offline/device';
 import Link from 'next/link';
 import { useSyncExternalStore } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { FieldState } from '@/lib/offline/types';
-import { isFieldOnline } from '@/lib/offline/client';
 import { measurementAreaForActor, measurementTasks } from '@/lib/workflow/salesTasks';
 import { useNow } from './ui';
 
@@ -48,7 +46,7 @@ export function MeasurementNotifications({ state }: { state: FieldState }) {
         ? <p className="mt-2 text-sm">{term('Measurement area')}: <bdi className="font-semibold">{term(area)}</bdi></p>
         : <p className="mt-2 text-sm">{term('Connect and refresh projects to confirm your measurement area.')}</p>)}
       <ul className="mt-2 divide-y divide-blue-200">{unread.map(project => <li key={project.id}>
-        <Link href={`/initial-measurements/${project.id}`} onClick={event=>{if(isOfflineDevice()&&!isFieldOnline()){event.preventDefault();window.location.assign(`/offline?project=${project.id}`);}}} className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-3 text-sm text-blue-950">
+        <Link href={`/initial-measurements/${project.id}`} className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-3 text-sm text-blue-950">
           <span><span className="font-semibold">{project.project_name}</span> · {project.project_number}</span><span className="font-semibold underline">{term('Record measurements')}</span>
         </Link>
       </li>)}</ul>

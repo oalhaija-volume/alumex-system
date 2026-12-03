@@ -20,8 +20,8 @@ export function useFollowUpHistory(projectId: string, enabled = true) {
       if (running) { repeat = true; repeatForce ||= force; return; }
       running = true;
       try {
-        let saved = await readFieldState().catch(cause => {
-          if (isIndoorOnlineUser(activeFieldUser())) return null;
+        let saved = !canUseOfflineWorkspace() ? null : await readFieldState().catch(cause => {
+          if (!canUseOfflineWorkspace() || isIndoorOnlineUser(activeFieldUser())) return null;
           throw cause;
         });
         const onlineAccount = activeFieldUser();

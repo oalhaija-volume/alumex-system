@@ -48,7 +48,7 @@ export function WindowsDownload({ release }: { release: Release }) {
     <header className="max-w-2xl">
       <p className="text-sm font-semibold text-blue-700">{term('AlumexFlow for Windows')}</p>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{term('Download Windows app')}</h1>
-      <p className="mt-3 text-base leading-7 text-slate-600">{term('Save your work on your laptop when offline. Reconnect and keep the app open to sync your saved changes.')}</p>
+      <p className="mt-3 text-base leading-7 text-slate-600">{term('AlumexFlow requires an internet connection. Project updates are saved directly to the system.')}</p>
     </header>
     <section aria-label={term('Windows installer')} className="rounded-lg border border-slate-200 bg-white p-5 sm:p-7">
       <h2 className="text-lg font-semibold">{term('Windows installer')}</h2>
@@ -77,10 +77,10 @@ export function WindowsDownload({ release }: { release: Release }) {
       <h2 id="windows-install-steps" className="text-lg font-semibold">{term('Install and start working')}</h2>
       <ol className="mt-4 list-decimal space-y-4 ps-5 text-sm leading-7 text-slate-700">
         <li>{term('Open Setup.exe and follow the installation steps. Then open AlumexFlow Desktop from your Desktop or Start menu.')}</li>
-        <li>{term('Connect to the internet and sign in with your existing employee account. Wait for “Offline saving ready” before disconnecting.')}</li>
-        <li>{term('Use Save while offline. Reconnect and keep the app open until pending changes finish syncing.')}</li>
+        <li>{term('Connect to the internet and sign in with your existing employee account.')}</li>
+        <li>{term('Keep your internet connection active while working. Wait for each save to finish before closing the app.')}</li>
       </ol>
-      <p className="mt-5 border-t border-slate-100 pt-4 text-sm leading-7 text-slate-600">{term('Your existing project permissions apply in the app. Conflicting edits need review. Contract approval and signing require internet.')}</p>
+      <p className="mt-5 border-t border-slate-100 pt-4 text-sm leading-7 text-slate-600">{term('Your existing project permissions apply in the app. All work requires an internet connection.')}</p>
     </section>
     <details className="rounded-lg border border-slate-200 bg-white p-5 text-sm sm:p-7">
       <summary className="min-h-11 cursor-pointer py-2 font-semibold text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600">{term('Installer details')}</summary>

@@ -62,11 +62,7 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
     if (path === '/qa/indoor-follow-ups.js') return route.fulfill({ contentType: 'text/javascript', body: readFileSync(resolve(output, 'component.js')) });
     if (/^\/qa\/\d+\.component\.js$/.test(path)) return route.fulfill({ contentType: 'text/javascript', body: readFileSync(resolve(output, path.slice('/qa/'.length))) });
     if (!['GET', 'HEAD'].includes(req.method())) { unexpected.push(req.method() + ' ' + path); return route.fulfill({ status: 405, json: { error: 'Business writes blocked' } }); }
-    if (path === '/api/offline') {
-      if (url.searchParams.has('session')) { sessionReads++; return route.fulfill({ json: { actor } }); }
-      return route.fulfill({ json: { ...snapshot(), openings: [], queue: [], syncedAt: '2026-12-03T10:00:00Z' } });
-    }
-    if (path === '/api/offline/quotations') return route.fulfill({ json: { actor, downloadedAt: '2026-12-03T10:00:00Z', complete: true, nextCursor: null, catalog: [], quotations: [] } });
+    if (path === '/api/auth/session') { sessionReads++; return route.fulfill({ json: { actor } }); }
     if (path === '/api/workspace') {
       workspaceReads++;
       return workspaceUnavailable ? route.fulfill({ status: 500, json: { error: 'Unable to load projects.' } }) : route.fulfill({ json: snapshot() });

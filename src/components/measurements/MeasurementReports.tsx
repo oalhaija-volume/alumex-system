@@ -1,38 +1,37 @@
 "use client";
-/* eslint-disable @next/next/no-img-element -- Saved field photos use bounded data URLs. */
+/* eslint-disable @next/next/no-img-element -- Authorized report photos use bounded data URLs. */
 import {useEffect,useState} from 'react';
 import {useI18n} from '@/components/i18n/I18nProvider';
-import {activeFieldUser,readFieldState,updateFieldState} from '@/lib/offline/store';
-import {isDeviceWorkspace,isFieldOnline} from '@/lib/offline/client';
-import {retainMeasurementReport,type MeasurementReport} from '@/lib/measurements/completion';
+import {activeFieldUser} from '@/lib/offline/store';
+import {isFieldOnline} from '@/lib/offline/client';
+import {indoorOnlineRequiredMessage} from '@/lib/offline/policy';
+import type {MeasurementReport} from '@/lib/measurements/completion';
+const activeAccount=()=>{try{return activeFieldUser();}catch{return null;}};
 export function MeasurementReports({projectId}:{projectId:string}){
  const {term,formatDateTime}=useI18n();const [reports,setReports]=useState<MeasurementReport[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState<string|null>(null);
  useEffect(()=>{
   let live=true,version=0;const controller=new AbortController();
   async function refresh(){
-   const current=++version;const account=activeFieldUser(),cached=await readFieldState(account).catch(()=>null);
-   if(!live||current!==version||account!==activeFieldUser())return;
-   const saved=(cached?.measurementReports??[]).filter(r=>r.project_id===projectId);setReports(saved);
-   if(isDeviceWorkspace()||!isFieldOnline()||cached?.queue.some(c=>c.projectId===projectId))return;
+   const current=++version;const account=activeAccount();
    try{
+    if(!isFieldOnline())throw Error(indoorOnlineRequiredMessage);
     const response=await fetch(`/api/measurement-reports/${projectId}`,{cache:'no-store',signal:controller.signal});
-    if(!response.ok)throw Error();const data=await response.json();
-    if(live&&current===version&&account===activeFieldUser())setReports((data.reports??[]).map((r:MeasurementReport)=>retainMeasurementReport(r,saved)));
-   }catch{if(live&&current===version&&!controller.signal.aborted)setError('Unable to load measurement notes.');}
+    if(!response.ok)throw Error();const data=await response.json() as {reports?:MeasurementReport[]};
+    if(live&&current===version&&account===activeAccount()){setReports(Array.isArray(data.reports)?data.reports:[]);setError('');}
+   }catch{if(live&&current===version&&!controller.signal.aborted&&account===activeAccount()){setReports([]);setError('Unable to load measurement notes.');}}
   }
   void refresh();window.addEventListener('field-change',refresh);
   return()=>{live=false;controller.abort();window.removeEventListener('field-change',refresh);};
  },[projectId]);
  async function loadPhoto(report:MeasurementReport){
-  const account=activeFieldUser();setBusy(report.id);setError('');
+  const account=activeAccount();setBusy(report.id);setError('');
   try{
-   if(!isFieldOnline())throw Error('Connect once to download this measurement photo.');
+   if(!isFieldOnline())throw Error(indoorOnlineRequiredMessage);
    const response=await fetch(`/api/measurement-reports/${projectId}?report=${report.id}`,{cache:'no-store',signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error('Unable to load measurement photo.');
    const {photo}=await response.json();if(typeof photo!=='string')throw Error('Unable to load measurement photo.');
-   if(account!==activeFieldUser())return;
+   if(account!==activeAccount())return;
    setReports(current=>current.map(r=>r.id===report.id?{...r,photo}:r));
-   if(account)await updateFieldState(account,state=>{if(!state)throw Error('Account unavailable.');return {...state,measurementReports:[...(state.measurementReports??[]).filter(r=>r.id!==report.id),{...report,photo}]};}).catch(()=>setError('Photo loaded, but device storage is unavailable for offline use.'));
   }catch(cause){setError(cause instanceof Error?cause.message:'Unable to load measurement photo.');}finally{setBusy(null);}
  }
  if(!reports.length&&!error)return null;

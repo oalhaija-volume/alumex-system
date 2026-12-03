@@ -1,9 +1,10 @@
-// Admin, Indoor Sales and Finance use the current server version. Existing device
-// records remain available only to the synchronization and recovery flows.
+// All roles use live server data. Retained device records are kept only for
+// authenticated recovery of work saved before offline work was disabled.
 export const indoorOnlineRequiredMessage = 'This account requires an internet connection. Reconnect to continue.';
 
-export function canUseOfflineWorkspace(role: string | null | undefined): boolean {
-  return !['Admin', 'Indoor Sales', 'Finance Manager', 'Accountant', 'CFO', 'Finance / Accountant', 'Finance'].includes(role ?? '');
+export function canUseOfflineWorkspace(_role?: string | null): boolean {
+  void _role;
+  return false;
 }
 
 const ONLINE_ONLY_USER = 'alumex-online-only-user';

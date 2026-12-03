@@ -173,7 +173,7 @@ for (const branch of ['Karkh', 'Rasafa', 'Najaf', null, 'unknown']) {
 for (const role of ['Admin', 'Sales Director', 'Company Owner']) {
   test(`${role} keeps existing project visibility across branches`, async () => {
     for (const path of ['dashboard', 'workspace', 'offline']) {
-      const response = await fixture({ role }).load(`src/app/api/${path}/route`).GET(request(undefined, role === 'Admin' && path === 'offline' ? '?recovery=1' : ''));
+      const response = await fixture({ role }).load(`src/app/api/${path}/route`).GET(request(undefined, path === 'offline' ? '?recovery=1' : ''));
       assert.equal(response.status, 200);
       assert.deepEqual(response.body.projects.map(p => p.id), projects.map(p => p.id));
     }
@@ -189,7 +189,7 @@ for (const role of ['CEO', 'Sales Manager', 'Outdoor Sales']) {
   test(`${role} sees its office projects while foreign offices stay hidden even for current assignments`, async () => {
     const allowed = projects.filter(project => project.branch === 'Karkh' || project.branch === 'Governorates');
     for (const path of ['dashboard', 'workspace', 'offline']) {
-      const response = await fixture({ role }).load(`src/app/api/${path}/route`).GET(request());
+      const response = await fixture({ role }).load(`src/app/api/${path}/route`).GET(request(undefined, path === 'offline' ? '?recovery=1' : ''));
       assert.equal(response.status, 200);
       assert.deepEqual(response.body.projects.map(project => project.id), allowed.map(project => project.id));
     }
@@ -285,7 +285,7 @@ test('Rasafa cannot read or mutate Governorates projects even as creator, assign
 test('Outdoor Sales still needs project creation or assignment regardless of branch', async () => {
   const projectRows = projects.map(project => ({ ...project, assigned_outdoor_sales_id: otherId }));
   for (const path of ['dashboard', 'workspace', 'offline']) {
-    const response = await fixture({ role: 'Outdoor Sales', projectRows }).load(`src/app/api/${path}/route`).GET(request());
+    const response = await fixture({ role: 'Outdoor Sales', projectRows }).load(`src/app/api/${path}/route`).GET(request(undefined, path === 'offline' ? '?recovery=1' : ''));
     assert.deepEqual(response.body.projects, []);
   }
   const x = fixture({ role: 'Outdoor Sales', projectRows });
@@ -351,7 +351,7 @@ for(const [path,session] of [['workspace',false],['offline',false],['offline',tr
   for(const starter of ['Karkh','Rasafa',null,undefined]) {
     test(`${path}${session?' session':''} carries the current Outdoor monthly rotation seed ${String(starter)}`,async()=>{
       const x=fixture({role:'Outdoor Sales',branch:'Karkh',outdoorRotationStartBranch:starter});
-      const response=await x.load(`src/app/api/${path}/route`).GET({...request(),url:`http://localhost:3003/api/${path}${session?'?session=1':''}`});
+      const response=await x.load(`src/app/api/${path}/route`).GET({...request(),url:`http://localhost:3003/api/${path}${session?'?session=1':path==='offline'?'?recovery=1':''}`});
       assert.equal(response.status,200);
       assert.equal(response.body.actor.outdoorRotationStartBranch,starter??null);
       assert.equal(response.body.actor.branch,'Karkh','Employee office access stays fixed independently of legacy rotation seeds');

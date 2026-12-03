@@ -3626,7 +3626,16 @@
     "Payment confirmation completed but its receipt could not be loaded. Refresh Finance to check the saved receipt.": "Payment confirmation completed but its receipt could not be loaded. Refresh Finance to check the saved receipt.",
     "Unable to verify the Finance payment confirmation.": "Unable to verify the Finance payment confirmation.",
     "Finance must confirm the first payment before the project can move to Operations.": "Finance must confirm the first payment before the project can move to Operations.",
-    "Unable to start work. Reload and check the Finance payment confirmation.": "Unable to start work. Reload and check the Finance payment confirmation."
+    "Unable to start work. Reload and check the Finance payment confirmation.": "Unable to start work. Reload and check the Finance payment confirmation.",
+    "Internet connection required.": "Internet connection required.",
+    "Connect to the internet to continue using the system.": "Connect to the internet to continue using the system.",
+    "Checking connection…": "Checking connection…",
+    "Refresh": "Refresh",
+    "Refreshing…": "Refreshing…",
+    "AlumexFlow requires an internet connection. Project updates are saved directly to the system.": "AlumexFlow requires an internet connection. Project updates are saved directly to the system.",
+    "Connect to the internet and sign in with your existing employee account.": "Connect to the internet and sign in with your existing employee account.",
+    "Keep your internet connection active while working. Wait for each save to finish before closing the app.": "Keep your internet connection active while working. Wait for each save to finish before closing the app.",
+    "Your existing project permissions apply in the app. All work requires an internet connection.": "Your existing project permissions apply in the app. All work requires an internet connection."
   },
   "registration": {
     "title": "New client & project",

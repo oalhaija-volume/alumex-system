@@ -3626,7 +3626,16 @@
     "Payment confirmation completed but its receipt could not be loaded. Refresh Finance to check the saved receipt.": "اكتمل تأكيد الدفعة، لكن تعذر تحميل الإيصال. حدّث صفحة المالية للتحقق من الإيصال المحفوظ.",
     "Unable to verify the Finance payment confirmation.": "تعذر التحقق من تأكيد المالية لاستلام الدفعة.",
     "Finance must confirm the first payment before the project can move to Operations.": "يجب على المالية تأكيد استلام الدفعة الأولى قبل انتقال المشروع إلى العمليات.",
-    "Unable to start work. Reload and check the Finance payment confirmation.": "تعذر بدء العمل. حدّث الصفحة وتحقق من تأكيد المالية لاستلام الدفعة."
+    "Unable to start work. Reload and check the Finance payment confirmation.": "تعذر بدء العمل. حدّث الصفحة وتحقق من تأكيد المالية لاستلام الدفعة.",
+    "Internet connection required.": "يلزم الاتصال بالإنترنت.",
+    "Connect to the internet to continue using the system.": "اتصل بالإنترنت لمتابعة استخدام النظام.",
+    "Checking connection…": "جارٍ التحقق من الاتصال…",
+    "Refresh": "تحديث",
+    "Refreshing…": "جارٍ التحديث…",
+    "AlumexFlow requires an internet connection. Project updates are saved directly to the system.": "يتطلب AlumexFlow اتصالاً بالإنترنت. تُحفظ تحديثات المشاريع مباشرةً في النظام.",
+    "Connect to the internet and sign in with your existing employee account.": "اتصل بالإنترنت وسجّل الدخول بحساب الموظف الحالي.",
+    "Keep your internet connection active while working. Wait for each save to finish before closing the app.": "حافظ على اتصالك بالإنترنت أثناء العمل، وانتظر اكتمال الحفظ قبل إغلاق التطبيق.",
+    "Your existing project permissions apply in the app. All work requires an internet connection.": "تسري صلاحيات المشاريع الحالية داخل التطبيق. يتطلب العمل اتصالاً بالإنترنت."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

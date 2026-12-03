@@ -1,13 +1,10 @@
 "use client";
-import { isOfflineDevice } from "@/lib/offline/device";
 
 import { projectGovernoratesForActor, normalizeProjectGovernorate, type ProjectBranch, type ProjectGovernorate } from '@/lib/intake/projectBranch';
 import { outdoorProjectBranches, normalizeOutdoorProjectBranch, outdoorSalesBranch } from '@/lib/intake/outdoorRotation';
 import { canAccessProjectBranch, hasGlobalProjectAccess } from '@/lib/auth/projectBranchAccess';
 import { buildingTypes,buildingTypeLabels,normalizeBuildingType,type BuildingType } from '@/lib/intake/buildingType';
-import { useMobileOutdoor } from "@/components/workflow/MobileOutdoorContext";
-import { fieldFetch,isFieldOnline,isDeviceWorkspace,prepareOffline } from "@/lib/offline/client";
-import { readFieldState } from "@/lib/offline/store";
+import { fieldFetch } from "@/lib/offline/client";
 import type { FieldState } from "@/lib/offline/types";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/i18n/I18nProvider";
@@ -22,7 +19,6 @@ import { canRegisterOldProject, normalizeOldProjectDate } from '@/lib/intake/pro
 type IntakeEmployeeState = Pick<FieldState, 'actor' | 'outdoorSales'>;
 
 export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { initialEmployeeState?: IntakeEmployeeState | null;onRegistered?:(projectId:string)=>void }) {
-  const mobileOutdoor = useMobileOutdoor();
   const { t, term,errorMessage,formatDateTime,formatDate } = useI18n();
 
   const [projectBranch,setProjectBranch] = useState<ProjectBranch|''>('');
@@ -32,7 +28,6 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [siteAddress, setSiteAddress] = useState("");
-  const [offlineAddressStarted,setOfflineAddressStarted]=useState(false);
   const [location, setLocation] = useState<{ latitude: number | null; longitude: number | null }>({ latitude: null, longitude: null });
   const [readiness, setReadiness] = useState<"ready" | "not_ready" | "">("");
   const [readinessNote, setReadinessNote] = useState('');
@@ -42,11 +37,9 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const projectDateInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<{projectId:string;pending:boolean;registeredBy:string;createdAt?:string;projectDate?:string;legacyOutdoorSalesOwner?:string|null}|null>(null);
-  const [offline,setOffline]=useState(false);
+  const [saved, setSaved] = useState<{projectId:string;registeredBy:string;createdAt?:string;projectDate?:string;legacyOutdoorSalesOwner?:string|null}|null>(null);
   const [cachedEmployeeState,setCachedEmployeeState]=useState<IntakeEmployeeState|null>(null);
-  // Refreshed server data must immediately replace the previous account or
-  // showroom branch. Device snapshots are only a fallback for offline entry.
+  // Registration uses the current server identity and employee directory.
   const employeeState=initialEmployeeState??cachedEmployeeState;
   const [rotationDate,setRotationDate]=useState(()=>new Date());
   const [assignedOutdoorSalesId,setAssignedOutdoorSalesId]=useState('');
@@ -60,9 +53,8 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const allowedProjectBranches = employeeState ? outdoorProjectBranches(employeeState.actor,rotationDate) : [];
   const projectOutdoorSales = employeeState?.outdoorSales?.filter(employee => projectBranch && canAccessProjectBranch({role:'Outdoor Sales',branch:employee.branch},projectBranch)) ?? [];
   const canCreditLegacyProject=canAssignLegacyOutdoorSales(actorRole);
-  const canDateOldProject=canRegisterOldProject(actorRole)&&!isDeviceWorkspace();
+  const canDateOldProject=canRegisterOldProject(actorRole);
   const legacyOwner=legacyProject&&canCreditLegacyProject?projectOutdoorSales.find(employee=>employee.id===legacyOutdoorSalesId):undefined;
-  const addressOnly = employeeState?.actor.role === 'Outdoor Sales' && (offline || offlineAddressStarted);
   const needsReadinessNote = employeeState?.actor.role === 'Outdoor Sales' && readiness === 'not_ready';
   const canAssignMeasurements = canAccessCRM(employeeState?.actor.role);
   const candidateAssignee = assignedOutdoorSalesId || ((actorRole === 'Indoor Sales' || actorRole === 'Sales Manager') && projectOutdoorSales.length === 1 ? projectOutdoorSales[0].id : '');
@@ -71,17 +63,21 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const assignedEmployee = selfAssigned ? employeeState.actor : projectOutdoorSales.find(employee => employee.id === outdoorAssignee);
   const collectsMeasurements = employeeState?.actor.role === 'Outdoor Sales' || selfAssigned;
   useEffect(()=>{
-    // Online registration already has verified employee data from the page.
-    // Device-only workspaces continue to load the account's offline snapshot.
     if (initialEmployeeState) return;
     let live=true;
-    const refresh=async()=>{const state=await readFieldState().catch(()=>null);if(live)setCachedEmployeeState(state);};
-    if(isDeviceWorkspace())void refresh();else void prepareOffline().then(refresh).catch(()=>{void refresh();});
-    window.addEventListener('field-change',refresh);
-    return()=>{live=false;window.removeEventListener('field-change',refresh);};
+    const controller=new AbortController();
+    const refresh=async()=>{
+      try{
+        const response=await fetch('/api/workspace?view=dashboard',{cache:'no-store',signal:controller.signal});
+        if(!response.ok)throw new Error('Unable to load employee assignments.');
+        const current=await response.json() as IntakeEmployeeState;
+        if(live)setCachedEmployeeState({actor:current.actor,outdoorSales:current.outdoorSales});
+      }catch{if(live)setError('Unable to load employee assignments.');}
+    };
+    void refresh();
+    window.addEventListener('field-refresh',refresh);
+    return()=>{live=false;controller.abort();window.removeEventListener('field-refresh',refresh);};
   },[initialEmployeeState]);
-
-  useEffect(()=>{const update=()=>setOffline(isOfflineDevice()&&!isFieldOnline());const timer=setTimeout(update,0);window.addEventListener('field-connection',update);window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{clearTimeout(timer);window.removeEventListener('field-connection',update);window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
 
   useEffect(()=>{
     const refresh=()=>setRotationDate(new Date());
@@ -114,11 +110,10 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
       return;
     }
     try{normalizeBuildingType(buildingType,employeeState.actor.role==='Outdoor Sales');}catch(cause){setError((cause as Error).message);return;}
-    if (!name.trim() || !phone.trim() || !readiness || (!addressOnly && (location.latitude === null || location.longitude === null))) {
+    if (!name.trim() || !phone.trim() || !readiness || (location.latitude === null || location.longitude === null)) {
       setError(t("mobileIntake.required"));
       return;
     }
-    if(addressOnly && !siteAddress.trim()){setError('Enter the project site address.');return;}
     if(!hasGlobalProjectAccess(employeeState.actor.role)&&!employeeState.actor.branch){setError('Ask Admin to assign your branch before creating a project.');return;}
     if((employeeState.actor.role === 'Indoor Sales' || employeeState.actor.role === 'Sales Manager')&&!outdoorAssignee){setError('Choose yourself or an Outdoor Sales employee to collect the initial measurements.');return;}
     let creditedOutdoorSalesId:string|null;
@@ -166,13 +161,11 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
       const result = await response.json() as { error?: string; projectId?: string; pending?: boolean };
       if (!response.ok || !result.projectId) throw new Error(result.error || t("intake.errors.save"));
       if ((readiness === 'ready' && !collectsMeasurements) || (readiness === 'not_ready' && !canAccessCRM(employeeState.actor.role))) {
-        const registered=(await readFieldState().catch(()=>null))?.projects.find(project=>project.id===result.projectId);
-        setSaved({projectId:result.projectId,pending:!!result.pending,registeredBy:registered?.registeredBy??employeeState.actor.name,createdAt:registered?.created_at,projectDate:historicalDate?.projectDate,legacyOutdoorSalesOwner:registered?.legacyOutdoorSalesOwner??legacyOwner?.name});
+        setSaved({projectId:result.projectId,registeredBy:employeeState.actor.name,projectDate:historicalDate?.projectDate,legacyOutdoorSalesOwner:legacyOwner?.name});
         return;
       }
       if(readiness==='ready'&&onRegistered){onRegistered(result.projectId);return;}
-      if (!result.pending && isFieldOnline() && !isDeviceWorkspace()) window.location.assign(readiness === "ready" ? `/initial-measurements/${result.projectId}` : "/mini-crm");
-      else window.location.assign(readiness === "ready" ? `/offline?project=${result.projectId}` : "/offline?path=/mini-crm");
+      window.location.assign(readiness === "ready" ? `/initial-measurements/${result.projectId}` : "/mini-crm");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t("intake.errors.save"));
     } finally {
@@ -187,9 +180,8 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
       <p className="text-sm text-slate-600">{term('Created by')} <bdi>{saved.registeredBy==='Employee'?term('Employee'):saved.registeredBy}</bdi>{saved.createdAt&&<time dateTime={saved.createdAt} dir="ltr" className="mt-1 block w-fit max-w-full">{formatDateTime(saved.createdAt)}</time>}</p>
       {saved.projectDate&&<p className="text-sm text-slate-700">{term('Old project')} · {term('Project date')}: <time dateTime={saved.projectDate} dir="ltr">{formatDate(saved.projectDate)}</time></p>}
       {saved.legacyOutdoorSalesOwner&&<p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{term('Original Outdoor Sales owner')}: <bdi className="font-semibold">{saved.legacyOutdoorSalesOwner}</bdi></p>}
-      {saved.pending && <p className="text-sm text-amber-800">{term('Saved on device · Pending sync')}</p>}
-      <Link href={!canAccessCRM(employeeState?.actor.role) ? (saved.pending || offline ? "/offline?path=/dashboard" : "/dashboard") : saved.pending || offline ? '/offline?path=/mini-crm' : `/mini-crm#project-${saved.projectId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700">{term(canAccessCRM(employeeState?.actor.role)?'Open follow-ups':mobileOutdoor?'Measurement assignments':'Dashboard')}</Link>
-      <button type="button" onClick={() => { setProjectBranch(''); setProjectGovernorate(''); setBuildingType(''); setClientType("individual"); setName(""); setPhone(""); setLocation({latitude:null,longitude:null}); setSiteAddress(""); setOfflineAddressStarted(false); setReadiness(""); setReadinessNote(''); setIsOldProject(false); setOriginalProjectDate(''); setProjectDateError(''); setAssignedOutdoorSalesId(''); setLegacyProject(false); setLegacyOutdoorSalesId(''); setSaved(null); }} className="flex min-h-12 w-full items-center justify-center rounded-md bg-blue-600 px-4 font-semibold text-white">{t("registration.another")}</button>
+      <Link href={canAccessCRM(employeeState?.actor.role)?`/mini-crm#project-${saved.projectId}`:"/projects"} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700">{term(canAccessCRM(employeeState?.actor.role)?'Open follow-ups':'My projects')}</Link>
+      <button type="button" onClick={() => { setProjectBranch(''); setProjectGovernorate(''); setBuildingType(''); setClientType("individual"); setName(""); setPhone(""); setLocation({latitude:null,longitude:null}); setSiteAddress(""); setReadiness(""); setReadinessNote(''); setIsOldProject(false); setOriginalProjectDate(''); setProjectDateError(''); setAssignedOutdoorSalesId(''); setLegacyProject(false); setLegacyOutdoorSalesId(''); setSaved(null); }} className="flex min-h-12 w-full items-center justify-center rounded-md bg-blue-600 px-4 font-semibold text-white">{t("registration.another")}</button>
     </section>
   );
 
@@ -274,24 +266,15 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
             <input required maxLength={80} type="tel" dir="ltr" autoComplete="tel" placeholder="07xx xxx xxxx" value={phone} onChange={event => setPhone(event.target.value)} className="mt-2 h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base text-slate-900 outline-none placeholder:text-slate-400 focus:border-blue-600 focus:ring-2 focus:ring-blue-100" />
           </label>
         </div>
-        {!addressOnly && <ProjectLocationPicker key="project-location" latitude={location.latitude} longitude={location.longitude} onChange={setLocation} onSearchSelect={setSiteAddress}
-          compact enableSearch={!offline} allowRadiusChange={false} showGeofence={false}
+        <ProjectLocationPicker key="project-location" latitude={location.latitude} longitude={location.longitude} onChange={setLocation} onSearchSelect={setSiteAddress}
+          compact enableSearch allowRadiusChange={false} showGeofence={false}
           title={t("registration.location")} editableDescription=""
           currentLocationLabel={t("registration.useLocation")}
           searchLabel={t("registration.location")} searchPlaceholder={t("registration.searchPlaceholder")}
           searchButtonLabel={t("registration.search")} mapAriaLabel={t("registration.map")}
           searchingLabel={t("common.loading")} locatingLabel={t("common.loading")}
           pinPrompt={t("registration.pinPrompt")}
-        />}
-        {addressOnly && <div>
-          <label className="block text-sm font-medium text-slate-800">{term("Project site address")} {term("(required)")}<input required maxLength={2000} autoComplete="street-address" dir="auto" value={siteAddress} onChange={event=>{setSiteAddress(event.target.value);setOfflineAddressStarted(true);}} className="mt-2 min-h-12 w-full rounded-md border border-slate-300 bg-white px-3 text-base"/></label>
-          <p className="mt-2 text-xs leading-5 text-slate-500">{term("Enter the address or area name. Coordinates are not required for offline registration.")}</p>
-        </div>}
-        {offline && !addressOnly && <div className="space-y-4 rounded-md border border-amber-200 bg-amber-50 p-4">
-          <p className="text-sm text-amber-900">{term("Offline: map search needs internet. Use device location above, or enter coordinates below.")}</p>
-          {[{label:"Project site",value:location,set:setLocation}].map(item=><fieldset key={item.label}><legend className="text-sm font-semibold">{term('{site} coordinates',{site:term(item.label)})}</legend><div className="mt-2 grid grid-cols-2 gap-3">{(["latitude","longitude"] as const).map(axis=><label key={axis} className="text-xs capitalize">{term(axis)}<input aria-label={term('{site} {axis}',{site:term(item.label),axis:term(axis)})} type="number" step="any" min={axis === "latitude"?-90:-180} max={axis === "latitude"?90:180} value={item.value[axis]??""} onChange={event=>item.set(current=>({...current,[axis]:event.target.value===""?null:Number(event.target.value)}))} className="mt-1 min-h-11 w-full rounded-md border border-slate-300 bg-white px-3 text-base"/></label>)}</div></fieldset>)}
-          <label className="block text-sm">{term("Project site address")}<input value={siteAddress} onChange={event=>setSiteAddress(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-slate-300 bg-white px-3"/></label>
-        </div>}
+        />
         <fieldset>
           <legend className="mb-3 text-sm font-medium text-slate-800">{t("registration.readiness")}</legend>
           <div className="grid gap-3 sm:grid-cols-2">

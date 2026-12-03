@@ -8,9 +8,23 @@ type AccountRead={promise:Promise<FieldState|null>;invalidated:boolean};
 const accountReads=new Map<string,AccountRead>();
 const accountWrites=new Map<string,Set<Promise<FieldState>>>();
 function invalidateRead(id:string|null){if(!id)return;const read=accountReads.get(id);if(read)read.invalidated=true;accountReads.delete(id);}
-export function activeFieldUser(){return typeof window==='undefined'?null:localStorage.getItem(ACTIVE);}
+let memoryActiveUser:string|null=null;
+let failedStorageValue:string|null|undefined;
+export function activeFieldUser(){
+ if(typeof window==='undefined')return null;
+ try{
+  const stored=localStorage.getItem(ACTIVE);
+  if(failedStorageValue!==undefined&&stored===failedStorageValue)return memoryActiveUser;
+  failedStorageValue=undefined;return stored;
+ }catch{return memoryActiveUser;}
+}
 export type FieldChangeDetail={source:'snapshot'|'account';userId:string|null;actorScopeChanged?:boolean};
-export function setFieldUser(id:string|null){const previous=activeFieldUser();if(id)localStorage.setItem(ACTIVE,id);else localStorage.removeItem(ACTIVE);if(previous!==id){invalidateRead(previous);invalidateRead(id);window.dispatchEvent(new CustomEvent<FieldChangeDetail>('field-change',{detail:{source:'account',userId:id}}));}}
+export function setFieldUser(id:string|null){
+ const previous=activeFieldUser();memoryActiveUser=id;
+ let storedBefore:string|null=null;try{storedBefore=localStorage.getItem(ACTIVE);}catch{/* Retain the verified account when storage is blocked. */}
+ try{if(id)localStorage.setItem(ACTIVE,id);else localStorage.removeItem(ACTIVE);failedStorageValue=undefined;}catch{failedStorageValue=storedBefore;}
+ if(previous!==id){invalidateRead(previous);invalidateRead(id);window.dispatchEvent(new CustomEvent<FieldChangeDetail>('field-change',{detail:{source:'account',userId:id}}));}
+}
 async function database(){
  return new Promise<IDBDatabase>((resolve,reject)=>{
   let settled=false;

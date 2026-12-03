@@ -25,7 +25,7 @@ function runtimeOptions(argv, packageRoot) {
     }
   }
   if (smokeTest) testDataDirectory = path.join(smokeRoot, 'data');
-  return { origin, localTest, smokeTest, smokeRoot, testDataDirectory, startupUrl: smokeTest ? `${origin}/login` : `${origin}/offline?path=%2Fdashboard` };
+  return { origin, localTest, smokeTest, smokeRoot, testDataDirectory, startupUrl: smokeTest ? `${origin}/login` : `${origin}/dashboard` };
 }
 
 function isAppUrl(value, origin) {

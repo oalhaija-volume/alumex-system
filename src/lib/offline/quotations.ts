@@ -389,20 +389,21 @@ export async function quotationFetch(url: string, init?: RequestInit): Promise<R
   const match = parsed.pathname.match(/^\/api\/sales-flow\/([0-9a-f-]{36})$/i);
   if (!match && parsed.pathname !== '/api/shared-quotations') return fetch(url, init);
   const projectId = match?.[1];
-  const activeActor = activeFieldUser();
-  const accountState = activeActor ? await readStoredFieldState(activeActor).catch(cause => {
-    if (isIndoorOnlineUser(activeActor)) return null;
-    throw cause;
-  }) : null;
-  if (activeActor !== activeFieldUser()) return Response.json({ error: changedAccount }, { status: 401 });
+  let activeActor: string | null = null;
+  try { activeActor = activeFieldUser(); } catch { /* Device storage is optional for online work. */ }
+  const accountState = activeActor && method !== 'GET' && method !== 'HEAD' ? await readStoredFieldState(activeActor).catch(() => null) : null;
+  if (activeActor) {
+    try { if (activeActor !== activeFieldUser()) return Response.json({ error: changedAccount }, { status: 401 }); }
+    catch { return Response.json({ error: changedAccount }, { status: 401 }); }
+  }
   if (!accountState || !canUseOfflineWorkspace(accountState.actor.role) || isIndoorOnlineUser(activeActor)) {
     if (!online()) return Response.json({ error: indoorOnlineRequiredMessage, code: 'INDOOR_ONLINE_REQUIRED' }, { status: 503 });
     if (method !== 'GET' && projectId && (accountState?.queue.some(item => item.projectId === projectId)
       || accountState?.quotations?.queue.some(item => item.projectId === projectId))) {
       return Response.json({ error: 'Review and synchronize this project’s saved changes before changing its quotation online.' }, { status: 409 });
     }
-    // Existing drafts are synchronized only through the recovery flow. Normal
-    // quotation work never reads or writes an Indoor Sales device snapshot.
+    // Existing drafts are synchronized only through the recovery flow. New
+    // quotation work always reads and writes the live server.
     const onlineRun = activeActor ? context() : null;
     try {
       const response = await fetch(url, { cache: 'no-store', ...init, signal: init?.signal ?? AbortSignal.timeout(20000) });

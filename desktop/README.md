@@ -2,9 +2,9 @@
 
 This package wraps the existing AlumexFlow application in an isolated Electron window. It uses the same employee login and permissions as `https://www.alumexflow.com`. The installer creates Desktop and Start menu shortcuts for the current Windows user.
 
-The app starts at `/offline?path=%2Fdashboard`. Its persistent Chromium session retains the service worker, saved login, IndexedDB workspace and pending changes between app restarts. The web application's offline workspace and synchronization rules still determine which business actions work without a connection. Connect and sign in on each laptop once, download the employee workspace, then wait for any pending changes to sync before switching accounts.
+The app starts at `/dashboard` and requires an internet connection for all work. Its persistent Chromium session retains the employee login and any work saved by an earlier application version. Existing saved changes can synchronize after their employee signs in online; new changes save directly to the live system. Older installed wrappers that start at `/offline?path=%2Fdashboard` are sent to the online system by the web application.
 
-The installer keeps the user's data separately from application files, under `%APPDATA%\AlumexFlow Desktop`. Upgrading or uninstalling the program preserves that offline data. Do not clear that folder while work is waiting to sync.
+The installer keeps the user's data separately from application files, under `%APPDATA%\AlumexFlow Desktop`. Upgrading or uninstalling the program preserves those retained records. Do not clear that folder while work is waiting to sync.
 
 ## Build
 

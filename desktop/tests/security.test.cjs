@@ -9,7 +9,7 @@ const packageRoot = path.resolve(__dirname, '..');
 test('production origin cannot be replaced by arbitrary command-line input', () => {
   const options = runtimeOptions(['--origin=https://evil.example', '--url=file:///secret'], packageRoot);
   assert.equal(options.origin, PRODUCTION_ORIGIN);
-  assert.equal(options.startupUrl, 'https://www.alumexflow.com/offline?path=%2Fdashboard');
+  assert.equal(options.startupUrl, 'https://www.alumexflow.com/dashboard');
   assert.equal(options.testDataDirectory, undefined);
 });
 test('local testing requires explicit flag and keeps data inside desktop package', () => {

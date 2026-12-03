@@ -2,7 +2,7 @@
 import { useProjectRegistrationFilters } from './useProjectRegistrationFilters';
 import { MeasurementDelayNotice } from '@/components/measurements/MeasurementDelayNotice';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { DashboardProjectFilters } from './DashboardProjectFilters';
 import { matchesProjectSearch } from '@/lib/dashboard/projectSearch';
 import { useI18n } from '@/components/i18n/I18nProvider';
@@ -14,13 +14,13 @@ import { button, card, Notice, useNow, useResource, Workspace } from './ui';
 export function OutdoorMobileWorkspace() {
   const { term, formatNumber, formatDateTime } = useI18n();
   const { data, error, loading } = useResource<SalesWorkspaceData>('/api/workspace');
-  const [search, setSearch] = useState('');
-  const [taskType, setTaskType] = useState('all');
+  const [search, setSearch] = useNavigationState('outdoorAssignments.search','');
+  const [taskType, setTaskType] = useNavigationState('outdoorAssignments.taskType','all');
   const now = useNow();
   const date = now > 0 ? new Date(now) : undefined;
   const area = measurementAreaForActor(data?.actor, date);
   const tasks = data ? measurementTasks(data.projects, data.actor, date) : [];
-  const registration = useProjectRegistrationFilters(tasks);
+  const registration = useProjectRegistrationFilters(tasks,'outdoorAssignments.registration');
   const selected = registration.filteredProjects.filter(project => matchesProjectSearch(project, search) && (taskType === 'all' || (project.additional_openings_state === 'requested' ? 'additional' : 'initial') === taskType));
   return <Workspace title={term('Measurement assignments')} description={term('Open an assigned site to record measurements, or register a new project.')} action={<Link href="/intake" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-md border border-blue-600 px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">{term('New project')}</Link>}>
     <Notice error={error}/>

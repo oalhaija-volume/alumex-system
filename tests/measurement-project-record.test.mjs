@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import ts from 'typescript';
 
@@ -15,6 +15,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 function modules(dependencies = {}) {
   const cache = new Map();
   function load(url) {
+    if (!existsSync(url) && url.pathname.endsWith('.ts')) url = new URL(url.href.replace(/\.ts$/, '.tsx'));
     if (cache.has(url.href)) return cache.get(url.href);
     const exports = {};
     cache.set(url.href, exports);

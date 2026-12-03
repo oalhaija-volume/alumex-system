@@ -1,6 +1,8 @@
 "use client";
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
+import { hasNavigationState } from '@/lib/navigation/historyState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { FieldProject, SalesWorkspaceData } from '@/lib/offline/types';
 import { followUpTypeLabel } from '@/lib/workflow/followUps';
@@ -54,9 +56,10 @@ function Icon({ kind, className = '' }: { kind: 'search' | 'clock' | 'calendar' 
 
 export function MiniCRM({ data, loading, error, notice, busy, now, canDelete, onUpdate, onDelete }: Props) {
   const { term, formatNumber } = useI18n();
-  const [query, setQuery] = useState('');
-  const [stage, setStage] = useState('all');
-  const [queue, setQueue] = useState<QueueFilter>('all');
+  const [restoredNavigation]=useState(()=>hasNavigationState('crm.query'));
+  const [query, setQuery] = useNavigationState('crm.query','');
+  const [stage, setStage] = useNavigationState('crm.stage','all');
+  const [queue, setQueue] = useNavigationState<QueueFilter>('crm.queue','all');
   const [editor, setEditor] = useState<{projectId:string;tab:FollowUpEditorTab;opener:HTMLElement}|null>(null);
   const selectedProject = data?.projects.find(project => project.id === editor?.projectId);
   const openProject = (project:FieldProject, tab:FollowUpEditorTab, opener:HTMLElement) => setEditor({projectId:project.id,tab,opener});
@@ -83,18 +86,20 @@ export function MiniCRM({ data, loading, error, notice, busy, now, canDelete, on
       observer.observe(document.body, { childList: true, subtree: true });
       timeout = setTimeout(() => observer?.disconnect(), 15000);
     }
-    const hashChanged = () => revealProject(window.location.hash);
+    const hashChanged = () => { if(!hasNavigationState('crm.query'))revealProject(window.location.hash); };
     const linkClicked = (event: MouseEvent) => {
-      const href = (event.target as HTMLElement).closest('a[href]')?.getAttribute('href');
-      if (!href) return;
+      if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+      const link=(event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]');
+      const href = link?.getAttribute('href');
+      if (!href||link?.target&&link.target!=='_self'||link?.hasAttribute('download')) return;
       const target = new URL(href, window.location.href);
       if (target.origin === location.origin && target.pathname === location.pathname) revealProject(target.hash);
     };
-    const initial = setTimeout(hashChanged, 0);
+    const initial = restoredNavigation ? undefined : setTimeout(hashChanged, 0);
     window.addEventListener('hashchange', hashChanged);
     window.addEventListener('click', linkClicked);
     return () => { clearTimeout(initial);clearTimeout(timeout);observer?.disconnect();window.removeEventListener('hashchange', hashChanged);window.removeEventListener('click', linkClicked); };
-  }, []);
+  }, [restoredNavigation,setQuery,setStage,setQueue]);
   const active = (data?.projects ?? []).filter(needsSalesFollowUp);
   const search = query.trim().toLocaleLowerCase();
   const projects = (stage === 'client-cancelled' ? (data?.projects ?? []).filter(p=>projectStage(p)==='client-cancelled') : active).filter(project =>

@@ -11,13 +11,14 @@ import { IndoorOnlineWorkspace } from "@/components/offline/IndoorOnlineWorkspac
 import { isFieldOnline } from "@/lib/offline/client";
 import { canUseOfflineWorkspace } from "@/lib/offline/policy";
 import { FieldLogoutButton } from "@/components/offline/FieldLogoutButton";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { AppRole } from "@/lib/auth/permissions";
 import { canAccessRoute, canDownloadDesktopApp } from "@/lib/auth/permissions";
 import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 import { useI18n } from "@/components/i18n/I18nProvider";
+import { isActiveSystemRoute } from '@/lib/systemScope';
 
 const links = [
   ["/dashboard", "Dashboard", "لوحة المتابعة"],
@@ -39,9 +40,16 @@ function Brand({ small = false }: { small?: boolean }) {
   return <img src="/logos/AlumexLogo.svg" alt={term("Alumex")} className={`${small ? "h-20" : "h-36"} w-auto object-contain`} />;
 }
 
+function ordinaryLinkClick(event: MouseEvent<HTMLElement>, link: HTMLAnchorElement | null) {
+  return !!link && !event.defaultPrevented && event.button === 0
+    && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+    && (!link.target || link.target === '_self') && !link.hasAttribute('download');
+}
+
 export function RegistrationShell({ children, role, mobileOutdoor = false, userName }: { children: React.ReactNode; role: AppRole; mobileOutdoor?: boolean; userName?: string }) {
   const { locale, term } = useI18n();
   const pathname = usePathname();
+  const router = useRouter();
   const fieldState = useFieldState();
   const drawer = useRef<HTMLDialogElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -62,11 +70,22 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
     setMenuOpen(false);
   }
 
+  function offlineLinkClick(event: MouseEvent<HTMLElement>) {
+    const link=(event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]');
+    if(!ordinaryLinkClick(event,link)||!canUseOfflineWorkspace(role)||!isOfflineDevice()||isFieldOnline())return;
+    const href=link?.getAttribute('href');
+    if(!href?.startsWith('/')||href.startsWith('//'))return;
+    const target=new URL(href,window.location.href);
+    if(target.origin!==window.location.origin||!isActiveSystemRoute(target.pathname)||target.searchParams.get('__alumex_online')==='1')return;
+    event.preventDefault();event.stopPropagation();
+    window.location.assign('/offline?path='+encodeURIComponent(target.pathname+target.search+target.hash));
+  }
+
   function navigation() {
     return <nav aria-label={menuLabel} className="space-y-1 px-4 py-5">
       {(mobileOutdoor ? [["/dashboard", "Measurement assignments", "مهام القياسات"], ["/intake", "New project", "مشروع جديد"], ["/project-log", "Project log", "سجل المشاريع"]] : links).filter(([href]) => canAccessRoute(href, role) && (href !== '/contract-sales' || contractSalesGrant?.role === role && contractSalesGrant.allowed)).map(([href, en, ar]) => {
         const active = pathname === href || (href === "/mini-crm" && /^\/projects\/[^/]+\/follow-ups$/.test(pathname)) || (href === "/projects" && /^\/(initial-measurements|quotation|contract)\//.test(pathname));
-        return <Link key={href} href={href} onClick={event=>{closeMenu();if(canUseOfflineWorkspace(role)&&isOfflineDevice()&&!isFieldOnline()){event.preventDefault();window.location.assign("/offline?path="+encodeURIComponent(href));}}} aria-current={active ? "page" : undefined}
+        return <Link key={href} href={href} onClick={event=>{if(!ordinaryLinkClick(event,event.currentTarget))return;closeMenu();if(canUseOfflineWorkspace(role)&&isOfflineDevice()&&!isFieldOnline()){event.preventDefault();window.location.assign("/offline?path="+encodeURIComponent(href));}}} aria-current={active ? "page" : undefined}
           className={`flex min-h-12 items-center rounded-md border-s-4 px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${active ? "border-blue-600 bg-blue-50 text-blue-700" : "border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
           {locale === "ar" ? ar : en}
         </Link>;
@@ -118,7 +137,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
         </div>
       </dialog>
 
-      <main className="min-w-0 lg:ps-64 print:ps-0" onClickCapture={event=>{const link=(event.target as HTMLElement).closest('a[href]');const href=link?.getAttribute('href');if(canUseOfflineWorkspace(role)&&isOfflineDevice()&&!isFieldOnline()&&href?.startsWith('/')&&href!=='/offline'&&!href.includes('__alumex_online=1')){event.preventDefault();event.stopPropagation();window.location.assign('/offline?path='+encodeURIComponent(href));}}}>
+      <main className="min-w-0 lg:ps-64 print:ps-0" onClickCapture={offlineLinkClick}>
         {role !== "Outdoor Sales" && ["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) && <div className="hidden border-b border-slate-200 bg-white lg:block print:hidden"><div className="mx-auto flex max-w-5xl justify-end px-8 py-3"><NotificationCenter compact /></div></div>}
         {userName && (
           <div className="border-b border-slate-200 bg-white print:hidden">
@@ -128,7 +147,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
             </div>
           </div>
         )}
-        {!canUseOfflineWorkspace(role)?<IndoorOnlineWorkspace role={role==='Admin'?'Admin':'Indoor Sales'}><SalesReminders/>{children}</IndoorOnlineWorkspace>:<>{role && ["Sales Director","CEO", "Company Owner","Sales Manager","Outdoor Sales"].includes(role) && <><OfflineStatus quiet={role==='Outdoor Sales'}/><SalesReminders/>{role==='Outdoor Sales'&&<OutdoorWorkspaceNav state={fieldState} path={pathname} onNavigate={path=>window.location.assign(!isOfflineDevice()||isFieldOnline()?path:'/offline?path='+encodeURIComponent(path))}/>} </>}{children}</>}
+        {!canUseOfflineWorkspace(role)?<IndoorOnlineWorkspace role={role==='Admin'?'Admin':'Indoor Sales'}><SalesReminders/>{children}</IndoorOnlineWorkspace>:<>{role && ["Sales Director","CEO", "Company Owner","Sales Manager","Outdoor Sales"].includes(role) && <><OfflineStatus quiet={role==='Outdoor Sales'}/><SalesReminders/>{role==='Outdoor Sales'&&<OutdoorWorkspaceNav state={fieldState} path={pathname} onNavigate={path=>{if(!isOfflineDevice()||isFieldOnline())router.push(path);else window.location.assign('/offline?path='+encodeURIComponent(path));}}/>} </>}{children}</>}
       </main>
     </div></MobileOutdoorProvider>
   );

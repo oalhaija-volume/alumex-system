@@ -1,6 +1,9 @@
+import { projectRegistrationTimestamp } from '@/lib/workflow/projectDate';
+
 export type OutdoorSalesPerson = { id: string; name: string };
 
 export type OutdoorAttributedProject = {
+  project_date?: string | null;
   created_at?: string | null;
   created_by?: string | null;
   registeredBy?: string | null;
@@ -52,8 +55,8 @@ export function sortProjectsByRegistration<T extends OutdoorAttributedProject>(
   order: 'newest' | 'oldest',
 ): T[] {
   return [...projects].sort((a, b) => {
-    const left = a.created_at ? Date.parse(a.created_at) : NaN;
-    const right = b.created_at ? Date.parse(b.created_at) : NaN;
+    const left = projectRegistrationTimestamp(a);
+    const right = projectRegistrationTimestamp(b);
     if (!Number.isFinite(left)) return Number.isFinite(right) ? 1 : 0;
     if (!Number.isFinite(right)) return -1;
     return order === 'oldest' ? left - right : right - left;

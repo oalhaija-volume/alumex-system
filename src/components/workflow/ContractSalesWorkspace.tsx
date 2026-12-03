@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ContractSalesBranch, ContractSalesData, ContractSalesQuery } from '@/lib/reports/contractSales';
 import { button, card, field, Notice, secondary, useResource, Workspace } from './ui';
@@ -10,9 +11,9 @@ const initialQuery: ContractSalesQuery = { from: null, to: null, branch: 'all', 
 
 export function ContractSalesWorkspace() {
   const { term, formatCurrency, formatNumber, formatDate, formatDateTime } = useI18n();
-  const [query, setQuery] = useState<ContractSalesQuery>(initialQuery);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [query, setQuery] = useNavigationState<ContractSalesQuery>('contractSales.query',initialQuery);
+  const [from, setFrom] = useNavigationState('contractSales.from','');
+  const [to, setTo] = useNavigationState('contractSales.to','');
   const [filterError, setFilterError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const params = new URLSearchParams({ branch: query.branch, page: String(query.page), pageSize: String(query.pageSize) });

@@ -1,4 +1,7 @@
 "use client";
+import { ProjectRegistrationDate } from './ProjectRegistrationDate';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
+import { hasNavigationState } from '@/lib/navigation/historyState';
 import { MeasurementDelayNotice } from '@/components/measurements/MeasurementDelayNotice';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { FieldProject } from '@/lib/offline/types';
@@ -8,13 +11,15 @@ import { MiniCRM } from './MiniCRM';
 import { ReactivateProject } from './ReactivateProject';
 import { ProjectNameEditor } from './ProjectNameEditor';
 import { ClientNameEditor } from './ClientNameEditor';
+import { ClientPhoneEditor } from './ClientPhoneEditor';
 import { canReactivateProject } from '@/lib/workflow/reactivation';
 import { applyClientNameUpdate } from '@/lib/clients/name';
+import { applyClientPhoneUpdate } from '@/lib/clients/phone';
 import { canAccessCRM } from '@/lib/auth/permissions';
 import Link from 'next/link';
 import { stageDetails,projectLink } from '@/lib/workflow/stages';
 import { deleteOnlineProject, updateSavedClientName } from '@/lib/offline/client';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useOutdoorSalesProjectFilters } from './useOutdoorSalesProjectFilters';
 import { OutdoorSalesProjectFilter } from './OutdoorSalesProjectFilter';
 import { SharedQuotationProjects } from './SharedQuotationProjects';
@@ -25,20 +30,25 @@ import { useEffect } from 'react';
 import { api,button,card,field,secondary,Notice,useResource,useNow,Workspace } from './ui';
 type Project=FieldProject;
 export function ProjectWorkspace({followUps=false,canDelete=false}:{followUps?:boolean;canDelete?:boolean}){
- const { term,formatDateTime,formatNumber } = useI18n();
- const [page,setPage]=useState(1);const [search,setSearch]=useState('');const [query,setQuery]=useState('');const [salesperson,setSalesperson]=useState('');const [order,setOrder]=useState<'newest'|'oldest'>('newest');const [focus,setFocus]=useState('');
+ const { term,formatNumber } = useI18n();
+ const [restoredNavigation]=useState(()=>hasNavigationState('projects.search'));
+ const [page,setPage]=useNavigationState('projects.page',1);const [search,setSearch]=useNavigationState('projects.search','');const [query,setQuery]=useNavigationState('projects.query','');const [salesperson,setSalesperson]=useNavigationState('projects.salesperson','');const [order,setOrder]=useNavigationState<'newest'|'oldest'>('projects.order','newest');const [focus,setFocus]=useNavigationState('projects.focus','');
+ const revealedFocus=useRef<string|null>(restoredNavigation?null:'');
+ const [focusRequest,setFocusRequest]=useState(0);
  const paginated=!followUps&&!(typeof window!=='undefined'&&window.location.pathname==='/offline');
- useEffect(()=>{if(search===query)return;const timer=setTimeout(()=>{setQuery(search);setPage(1);},300);return()=>clearTimeout(timer);},[search,query]);
+ useEffect(()=>{if(search===query)return;const timer=setTimeout(()=>{setQuery(search);setPage(1);},300);return()=>clearTimeout(timer);},[search,query,setQuery,setPage]);
  useEffect(()=>{
   // Mini CRM owns its notification links. Its open follow-up panel must keep
   // focus and position when the shared workspace polls or reloads.
   if(followUps)return;
-  const reveal=()=>{const match=/^#project-([0-9a-f-]{36})$/i.exec(window.location.hash);if(match){setFocus(match[1]);setSearch('');setQuery('');setSalesperson('');setPage(1);}};
-  reveal();window.addEventListener('hashchange',reveal);return()=>window.removeEventListener('hashchange',reveal);
- },[followUps]);
+  const reveal=(hash=window.location.hash)=>{const match=/^#project-([0-9a-f-]{36})$/i.exec(hash);if(match){revealedFocus.current='';setFocus(match[1]);setSearch('');setQuery('');setSalesperson('');setPage(1);setFocusRequest(current=>current+1);}};
+  const hashChanged=()=>{if(hasNavigationState('projects.search')){revealedFocus.current=null;return;}reveal();};
+  const linkClicked=(event:MouseEvent)=>{if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;const link=(event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]');const href=link?.getAttribute('href');if(!href||link?.target&&link.target!=='_self'||link?.hasAttribute('download'))return;const target=new URL(href,window.location.href);if(target.origin===window.location.origin&&target.pathname===window.location.pathname)reveal(target.hash);};
+  if(!restoredNavigation)reveal();window.addEventListener('hashchange',hashChanged);window.addEventListener('click',linkClicked);return()=>{window.removeEventListener('hashchange',hashChanged);window.removeEventListener('click',linkClicked);};
+ },[followUps,restoredNavigation,setFocus,setSearch,setQuery,setSalesperson,setPage]);
  const url=paginated?projectListURL({page,pageSize:projectListPageSize,q:query,salesperson,order,focus}):'/api/workspace';
  const {data,setData,error,setError,loading,reload}=useResource<ProjectListData>(url);const [busy,setBusy]=useState('');const [notice,setNotice]=useState('');const now=useNow();
- useEffect(()=>{if(followUps||!focus||!data?.projects.some(project=>project.id===focus))return;const target=document.getElementById(`project-${focus}`);target?.scrollIntoView({block:'start'});if(target){target.tabIndex=-1;target.focus({preventScroll:true});}},[data,focus,followUps]);
+ useEffect(()=>{if(followUps||!focus||revealedFocus.current===focus||!data?.projects.some(project=>project.id===focus))return;if(revealedFocus.current===null){revealedFocus.current=focus;return;}const target=document.getElementById(`project-${focus}`);if(target){revealedFocus.current=focus;target.scrollIntoView({block:'start'});target.tabIndex=-1;target.focus({preventScroll:true});}},[data,focus,followUps,focusRequest]);
  const outdoorFilter=useOutdoorSalesProjectFilters(data?.projects??[],data?.outdoorSales);
  async function update(p:Project,action:string,form?:HTMLFormElement){setBusy(p.id);setError('');setNotice('');const fields=form?new FormData(form):null;const values=fields?(['cancel-project','reactivate-project'].includes(action)?{note:fields.get('note'),confirmed:true,expectedUpdatedAt:p.updated_at}:action==='follow-up'?followUpFormValues(form!):{assignedOutdoorSalesId:fields.get('assignedOutdoorSalesId'),...(action==='assign-measurements'&&fields.has('measurementBranch')?{measurementBranch:fields.get('measurementBranch')}:{})}):{};try{const result=await api<{pending?:boolean}>('/api/workspace',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({projectId:p.id,action,...values})});await reload();setNotice(action==='reactivate-project'?'Project reactivated.':action==='cancel-project'?'Project marked cancelled by client.':action==='ready'||action==='assign-measurements'||action==='request-openings'?result.pending?'Measurement assignment saved on this device. The employee will be notified after sync.':'Measurements assigned. The employee will see the task in their mobile workspace.':'Follow-up saved.');}catch(e){setError((e as Error).message);}finally{setBusy('');}}
  async function remove(p:Project){
@@ -71,7 +81,10 @@ export function ProjectWorkspace({followUps=false,canDelete=false}:{followUps?:b
    {canReactivateProject(p,data?.actor.role)&&<ReactivateProject busy={!!busy||!!p.pending} onSubmit={form=>void update(p,'reactivate-project',form)}/>}
    {p.readiness_note&&<p className="mt-3 whitespace-pre-wrap break-words text-sm text-slate-700"><span className="font-semibold">{term('Reason not ready for measurement')}: </span><span dir="auto">{p.readiness_note}</span></p>}
    {p.phone&&<a dir="ltr" href={`tel:${p.phone}`} className="mt-3 inline-block text-sm font-medium text-blue-600">{p.phone}</a>}
-   <p className="mt-4 text-xs text-slate-500">{term("Created by")} {p.registeredBy==='Employee'?term('Employee'):p.registeredBy}{p.original_creator_role?` (${term(p.original_creator_role)})`:""} · {term('Registered on')}: <time dateTime={p.created_at} dir="ltr">{formatDateTime(p.created_at)}</time></p>
+   {data&&<ClientPhoneEditor project={p} actor={data.actor} onSaved={async update=>{
+    setData(current=>current&&current.actor.id===data.actor.id?{...current,projects:current.projects.map(row=>applyClientPhoneUpdate(row,update))}:current);
+   }}/>}
+   <p className="mt-4 text-xs text-slate-500">{term("Created by")} {p.registeredBy==='Employee'?term('Employee'):p.registeredBy}{p.original_creator_role?` (${term(p.original_creator_role)})`:""} · {term('Registered on')}: <ProjectRegistrationDate project={p}/></p>
    {broughtInBy&&<p className="mt-2 break-words text-sm text-slate-700">{term('Brought in by')}: <bdi className="font-semibold">{broughtInBy.name==='Employee'?term('Employee'):broughtInBy.name}</bdi></p>}
    {p.legacy_outdoor_sales_id&&<p className="mt-2 break-words text-sm text-red-800">{term('Original Outdoor Sales owner')}: <bdi className="font-semibold">{p.legacyOutdoorSalesOwner??term('Employee')}</bdi></p>}
    <p className="mt-2 text-sm text-slate-600">{term('Outdoor Sales')}: {p.assignedOutdoorSales??term("Not assigned")}</p>

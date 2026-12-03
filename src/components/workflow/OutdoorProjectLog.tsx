@@ -1,7 +1,8 @@
 'use client';
 
+import { ProjectRegistrationDate } from './ProjectRegistrationDate';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { matchesProjectSearch } from '@/lib/dashboard/projectSearch';
 import type { SalesWorkspaceData } from '@/lib/offline/types';
@@ -15,8 +16,8 @@ import { card, Notice, useNow, useResource, Workspace } from './ui';
 export function OutdoorProjectLog() {
   const { term, formatDateTime, formatNumber } = useI18n();
   const { data, error, loading, reload } = useResource<SalesWorkspaceData>('/api/workspace');
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useNavigationState('outdoorLog.search','');
+  const [filter, setFilter] = useNavigationState('outdoorLog.filter','all');
   const now = useNow();
   const date = now > 0 ? new Date(now) : undefined;
   const projects = data?.projects ?? [];
@@ -42,7 +43,7 @@ export function OutdoorProjectLog() {
             {data && <ProjectNameEditor project={project} actor={data.actor} onSaved={reload}/>}
             {project.address && <p dir="auto" className="mt-3 break-words text-sm leading-6 text-slate-600">{project.address}</p>}
             {project.phone && <a href={`tel:${project.phone}`} dir="ltr" className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-blue-700">{project.phone}</a>}
-            <p className="mt-2 text-xs leading-5 text-slate-500">{term('Created by')} <bdi>{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi><time dateTime={project.created_at} dir="ltr" className="block w-fit max-w-full">{formatDateTime(project.created_at)}</time></p>
+            <p className="mt-2 text-xs leading-5 text-slate-500">{term('Created by')} <bdi>{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi><ProjectRegistrationDate project={project} className="block w-fit max-w-full"/></p>
             {project.legacy_outdoor_sales_id&&<p className="mt-2 break-words text-sm text-red-800">{term('Original Outdoor Sales owner')}: <bdi className="font-semibold">{project.legacyOutdoorSalesOwner??term('Employee')}</bdi></p>}
             {project.measurement_delayed && <div className="mt-4 text-sm leading-6 text-amber-900"><p className="font-semibold">{term(visitOutcomeLabel(project.measurement_delay_reason))}</p><p>{term(project.pending ? 'Visit saved on this device. It will return to Indoor Sales after sync.' : 'Waiting for Indoor Sales to arrange another visit')}</p></div>}
             {project.next_follow_up_at && <p className="mt-3 text-sm text-slate-700">{term('Next follow-up')} <time dateTime={project.next_follow_up_at} dir="ltr" className="mt-1 block w-fit">{formatDateTime(project.next_follow_up_at)}</time>{project.followUpOwner && <bdi className="mt-1 block text-xs text-slate-500">{project.followUpOwner}</bdi>}</p>}

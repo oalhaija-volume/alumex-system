@@ -13,7 +13,12 @@ export function NotificationCenter({ compact = false, onNavigate }: { compact?: 
   function open(event: MouseEvent<HTMLAnchorElement>, item: (typeof items)[number]) {
     dismissNotificationAlert();
     if (!item.read_at) void markNotificationsRead(item.id);
-    if (onNavigate) { event.preventDefault(); onNavigate(notificationLink(item, fallback)); }
+    if (onNavigate && !event.defaultPrevented && event.button === 0
+      && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey
+      && (!event.currentTarget.target || event.currentTarget.target === '_self')
+      && !event.currentTarget.hasAttribute('download')) {
+      event.preventDefault(); onNavigate(notificationLink(item, fallback));
+    }
   }
   return <div className="relative shrink-0 print:hidden">
     <details className="relative open:z-[100]">

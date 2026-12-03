@@ -3,11 +3,12 @@ import type { Json } from '@/lib/supabase/database.types';
 import { measurementDelayReasons, type MeasurementDelayReason } from '@/lib/measurements/measurementDelay';
 import { canAccessProjectRow, projectBranchesForActor } from '@/lib/auth/projectBranchAccess';
 import { canAccessOutdoorProject, outdoorProjectFilter } from '@/lib/auth/outdoorTeams';
+import { projectRegistrationTimestamp } from '@/lib/workflow/projectDate';
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Actor = { id: string; role: string; branch?: string | null; outdoorRotationStartBranch?: 'Karkh' | 'Rasafa' | null; outdoorTeamMemberIds?: string[] };
 
-export const workspaceProjectColumns = 'id,additional_openings_state,additional_openings_original_ids,building_type,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,project_name,project_number,address,location_latitude,location_longitude,client_id,structure_readiness,sales_status,status,next_follow_up_at,follow_up_type,follow_up_detail,follow_up_owner_id,created_by,created_at,updated_at,project_notes,readiness_note,measurement_delayed,measurement_delay_reason,measurement_delay_note,measurement_delayed_at,measurement_delayed_by,client_cancellation_note,client_cancelled_at,client_cancelled_by,assigned_outdoor_sales_id,measurement_assignment_id,original_creator_role,legacy_outdoor_sales_id' as const;
+export const workspaceProjectColumns = 'id,additional_openings_state,additional_openings_original_ids,building_type,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,project_name,project_number,address,location_latitude,location_longitude,client_id,structure_readiness,sales_status,status,next_follow_up_at,follow_up_type,follow_up_detail,follow_up_owner_id,created_by,created_at,project_date,updated_at,project_notes,readiness_note,measurement_delayed,measurement_delay_reason,measurement_delay_note,measurement_delayed_at,measurement_delayed_by,client_cancellation_note,client_cancelled_at,client_cancelled_by,assigned_outdoor_sales_id,measurement_assignment_id,original_creator_role,legacy_outdoor_sales_id' as const;
 
 export const measurementHistoryActions = ['delay-measurements', 'assign-measurements', 'ready', 'request-openings', 'resume-measurements', 'finish'] as const;
 export type MeasurementHistoryAction = typeof measurementHistoryActions[number];
@@ -67,7 +68,8 @@ export async function loadWorkspaceProjects(admin: Admin, actor: Actor, projectI
     result.data.push(...page.data);
     if (page.data.length < 1000) break;
   }
-  if (result.data) result.data = result.data.filter(project => canAccessProjectRow(actor, project));
+  if (result.data) result.data = result.data.filter(project => canAccessProjectRow(actor, project))
+    .sort((a, b) => projectRegistrationTimestamp(b) - projectRegistrationTimestamp(a));
   if (result.error || actor.role !== 'Outdoor Sales') return result;
 
   // A reassigned task remains in its previous visitor's read-only log. This
@@ -92,7 +94,7 @@ export async function loadWorkspaceProjects(admin: Admin, actor: Actor, projectI
     if (previous.error) return { ...result, data: null, error: previous.error };
     result.data.push(...previous.data.filter(project => canAccessProjectRow(actor, project)));
   }
-  result.data.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  result.data.sort((a, b) => projectRegistrationTimestamp(b) - projectRegistrationTimestamp(a));
   return result;
 }
 

@@ -271,6 +271,7 @@ export type Database = {
       };
       projects: {
         Row: {
+          project_date: string | null;
           additional_openings_state: "requested" | "submitted" | null;
           additional_openings_original_ids: string[];
           building_type: "commercial_building" | "residential_building" | "villa_house" | null;
@@ -358,6 +359,7 @@ export type Database = {
         };
         Insert: {
           additional_openings_state?: "requested" | "submitted" | null;
+          project_date?: string | null;
           additional_openings_original_ids?: string[];
           building_type?: "commercial_building" | "residential_building" | "villa_house" | null;
           id?: string;
@@ -1543,8 +1545,10 @@ export type Database = {
       sync_offline_quotation: { Args: {p_operation:string;p_actor:string;p_project:string;p_expected_revision:number;p_payload:Json;p_request:Json;p_recorded_at:string}; Returns: Json };
       update_agreement_contract: { Args: { p_project: string; p_revision: number; p_agreement: Json; p_terms: Json; p_template: string; p_actor: string }; Returns: Json };
       rename_project_client: { Args: { p_project: string; p_actor: string; p_client_name: string; p_expected_client_name: string }; Returns: Json };
+      update_project_client_phone: { Args: { p_project: string; p_actor: string; p_mobile: string; p_expected_mobile: string | null }; Returns: Json };
       deliver_due_follow_up_notifications: { Args: Record<PropertyKey, never>; Returns: number };
       register_sales_project: { Args: { p_actor: string; p_payload: Json }; Returns: Json };
+      register_old_sales_project: { Args: { p_actor: string; p_payload: Json }; Returns: Json };
       reactivate_client_project: { Args: { p_project: string; p_actor: string; p_note: string; p_expected_updated_at: string }; Returns: Json };
       save_catalog_prices: { Args: { p_changes: Json }; Returns: { id: string; price: number }[] };
       update_employee_profile_with_branch: {

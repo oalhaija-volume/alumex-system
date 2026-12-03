@@ -2,13 +2,14 @@ import type { createAdminClient } from '@/lib/supabase/admin';
 import { canAccessProjectRow, projectBranchesForActor } from '@/lib/auth/projectBranchAccess';
 import { loadWorkspaceProjects, loadWorkspaceRows, workspaceProjectColumns } from '@/lib/measurements/visitHistory';
 import { selectProjectListPage, type ProjectListQuery } from './projectList';
+import { projectRegistrationTimestamp } from '@/lib/workflow/projectDate';
 
 type Admin = ReturnType<typeof createAdminClient>;
 type Actor = Parameters<typeof loadWorkspaceProjects>[1];
 // The index excludes notes, visit receipts, assignment proof and opening IDs.
 // Those potentially large fields are read only for cards on the current page.
-export const workspaceProjectIndexColumns = 'id,client_id,project_name,project_number,address,branch,governorate,governorate_office,created_at,created_by,original_creator_role,legacy_outdoor_sales_id' as const;
-export const workspaceDashboardColumns = 'id,additional_openings_state,additional_openings_original_ids,building_type,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,project_name,project_number,address,location_latitude,location_longitude,client_id,structure_readiness,sales_status,status,next_follow_up_at,follow_up_type,follow_up_detail,follow_up_owner_id,created_by,created_at,updated_at,measurement_delayed,measurement_delay_reason,measurement_delay_note,measurement_delayed_at,measurement_delayed_by,client_cancellation_note,client_cancelled_at,client_cancelled_by,assigned_outdoor_sales_id,measurement_assignment_id,original_creator_role,legacy_outdoor_sales_id' as const;
+export const workspaceProjectIndexColumns = 'id,client_id,project_name,project_number,address,branch,governorate,governorate_office,created_at,project_date,created_by,original_creator_role,legacy_outdoor_sales_id' as const;
+export const workspaceDashboardColumns = 'id,additional_openings_state,additional_openings_original_ids,building_type,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,project_name,project_number,address,location_latitude,location_longitude,client_id,structure_readiness,sales_status,status,next_follow_up_at,follow_up_type,follow_up_detail,follow_up_owner_id,created_by,created_at,project_date,updated_at,measurement_delayed,measurement_delay_reason,measurement_delay_note,measurement_delayed_at,measurement_delayed_by,client_cancellation_note,client_cancelled_at,client_cancelled_by,assigned_outdoor_sales_id,measurement_assignment_id,original_creator_role,legacy_outdoor_sales_id' as const;
 
 export async function loadWorkspaceDashboardProjects(admin: Admin, actor: Actor) {
  if (actor.role === 'Outdoor Sales') return loadWorkspaceProjects(admin, actor);
@@ -26,7 +27,8 @@ export async function loadWorkspaceDashboardProjects(admin: Admin, actor: Actor)
   result.data.push(...next.data);
   if (next.data.length < 1000) break;
  }
- result.data = result.data.filter(row => canAccessProjectRow(actor, row));
+ result.data = result.data.filter(row => canAccessProjectRow(actor, row))
+  .sort((a, b) => projectRegistrationTimestamp(b) - projectRegistrationTimestamp(a));
  return result;
 }
 

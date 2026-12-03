@@ -11,6 +11,9 @@ function load(path, dependencies = {}) {
   new Function('require', 'exports', js)(name => {if(name==='@/lib/intake/outdoorRotationSchedule')return load('../src/lib/intake/outdoorRotationSchedule.ts',{});
     if (name === '@/lib/auth/projectBranchAccess') return load('../src/lib/auth/projectBranchAccess.ts');
     if (name === '@/lib/intake/legacyOutdoorSales') return load('../src/lib/intake/legacyOutdoorSales.ts');
+    if (name === '@/lib/intake/projectDate') return load('../src/lib/intake/projectDate.ts');
+    if (name === '@/lib/intake/readinessNote' && !(name in dependencies)) return load('../src/lib/intake/readinessNote.ts');
+    if (name === '@/lib/workflow/projectDate') return load('../src/lib/workflow/projectDate.ts');
     if (name === '@/lib/intake/outdoorRotation') return load('../src/lib/intake/outdoorRotation.ts');
     if (name.startsWith('.') && !(name in dependencies)) return load(new URL(`${name}.ts`, new URL(path, import.meta.url)));
     assert.ok(name in dependencies, name);

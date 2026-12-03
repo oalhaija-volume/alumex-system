@@ -2,12 +2,15 @@
 /* eslint-disable @next/next/no-img-element -- Project images and signatures are saved private data URLs. */
 import Link from 'next/link';
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { normalizeCurtainWallCapture, normalizeSkylightCapture } from '@/lib/measurements/registrationOpening';
 import { followUpTypeLabel } from '@/lib/workflow/followUps';
 import { stageDetails } from '@/lib/workflow/stages';
+import { applyClientPhoneUpdate, type ClientPhoneUpdate } from '@/lib/clients/phone';
 import type { ProjectOverviewData, ProjectOverviewOpening, ProjectOverviewOpeningCapture } from '@/lib/workflow/projectOverview';
 import { ProjectRecord } from './ProjectRecord';
+import { ClientPhoneEditor } from './ClientPhoneEditor';
 import { MeasurementDelayNotice } from '@/components/measurements/MeasurementDelayNotice';
 import { FollowUpHistoryTable, FollowUpPrintButton } from './ProjectFollowUps';
 import { api, card, Notice, secondary, useResource, Workspace } from './ui';
@@ -31,7 +34,7 @@ function Details({ items }: { items: [string, ReactNode][] }) {
  </dl>;
 }
 
-function ProjectInformation({ data }: { data: ProjectOverviewData }) {
+function ProjectInformation({ data, onClientPhoneSaved }: { data: ProjectOverviewData; onClientPhoneSaved: (update: ClientPhoneUpdate) => Promise<void> }) {
  const { term, formatDateTime } = useI18n();
  const { project, client } = data;
  const contactTypes = { client: 'Client', company: 'Company', engineer: 'Engineer', consultant: 'Consultant', contractor: 'Contractor', procurement: 'Procurement', finance: 'Finance', other: 'Other' };
@@ -62,6 +65,7 @@ function ProjectInformation({ data }: { data: ProjectOverviewData }) {
     ['WhatsApp', client.whatsapp], ['Email', client.email], ['Preferred language', term(client.preferred_language === 'ar' ? 'Arabic' : 'English')],
     ['Address', client.address], ['Province', client.province], ['City', client.city], ['Notes', client.notes],
    ]}/> : <p className="text-sm text-slate-500">{term('No client details recorded.')}</p>}
+   {client && <ClientPhoneEditor project={project} actor={data.actor} onSaved={onClientPhoneSaved}/>}
   </section>
   <section className={card} aria-label={term('Project contacts')}>
    <h2 className="mb-5 text-lg font-semibold">{term('Project contacts')}</h2>
@@ -154,7 +158,7 @@ function ProjectMeasurements({ data }: { data: ProjectOverviewData }) {
 
 export function ProjectOverview({ projectId, initialSection = 'overview' }: { projectId: string; initialSection?: Section }) {
  const { term, direction } = useI18n();
- const [section, setSection] = useState<Section>(initialSection);
+ const [section, setSection] = useNavigationState<Section>(`projectOverview.${projectId}.section`,initialSection);
  const { data, setData, error, loading, reload } = useResource<ProjectOverviewData>(`/api/projects/${projectId}?section=${section}`);
  const matchingSection = data && (!data.section || data.section === section);
  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -174,7 +178,13 @@ export function ProjectOverview({ projectId, initialSection = 'overview' }: { pr
 
    <section role="tabpanel" id={`project-section-${section}`} aria-labelledby={`project-tab-${section}`}>
     {!matchingSection ? <p role="status">{term('Loading project information…')}</p> : <>
-    {section === 'overview' && <ProjectInformation data={data}/>}
+    {section === 'overview' && <ProjectInformation data={data} onClientPhoneSaved={async update => {
+     setData(current => current && current.actor.id === data.actor.id && current.project.id === data.project.id ? {
+      ...current,
+      project: applyClientPhoneUpdate(current.project, update),
+      client: current.client?.id === update.client.id ? { ...current.client, mobile: update.client.mobile } : current.client,
+     } : current);
+    }}/>}
     {section === 'measurements' && <ProjectMeasurements key={projectId} data={data}/>}
     {section === 'follow-ups' && <section className={card}><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{term('Follow-up history')}</h2><FollowUpPrintButton history={data.followUps}/></div><FollowUpHistoryTable entries={data.followUps.entries}/></section>}
     {(section === 'quotation' || section === 'contract') && <Suspense fallback={<p role="status">{term('Loading project information…')}</p>}><ProjectDocuments key={`${projectId}-${section}`} data={data} kind={section} onRevisionUpdated={updated => setData(current => current ? { ...current, documentRevisions: (current.documentRevisions ?? []).map(row => row.id === updated.id ? updated : row) } : current)}/></Suspense>}

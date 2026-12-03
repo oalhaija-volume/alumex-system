@@ -2,7 +2,8 @@ export const registrationRoomTypes = [
  "Living room", "Bedroom", "Kitchen", "Bathroom", "Dining room", "Office",
  "Hallway", "Staircase", "Balcony", "Storage room", "Hall", "Lightwell",
  "Laundry room", "Rooftop", "Cold kitchen", "Hot kitchen", "Facade hall",
- "Facade room", "Lightwell kitchen", "Lightwell room", "Hawli", "Other",
+ "Facade room", "Lightwell kitchen", "Lightwell room", "Hawli",
+ "Front facade", "Side facade", "Facade kitchen", "Other",
 ] as const;
 // Retain retired presets for saved measurements and queued edits.
 export const registrationRoomOptions = [

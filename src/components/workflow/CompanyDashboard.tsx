@@ -1,7 +1,8 @@
 'use client';
+import { ProjectRegistrationDate } from './ProjectRegistrationDate';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useProjectRegistrationFilters } from './useProjectRegistrationFilters';
 import Link from 'next/link';
-import { useState } from 'react';
 import { DashboardProjectFilters } from './DashboardProjectFilters';
 import { matchesProjectSearch } from '@/lib/dashboard/projectSearch';
 import { useI18n } from '@/components/i18n/I18nProvider';
@@ -14,14 +15,14 @@ import { projectListPageSize } from '@/lib/workflow/projectList';
 export function CompanyDashboard({ role }: { role: AppRole }) {
   const { term, formatNumber, formatDateTime } = useI18n();
   const { data, error, loading } = useResource<EmployeeDashboardData>('/api/dashboard');
-  const [stage, setStage] = useState('all');
-  const [search, setSearch] = useState('');
-  const registration = useProjectRegistrationFilters(data?.projects ?? []);
+  const [stage, setStage] = useNavigationState('company.stage','all');
+  const [search, setSearch] = useNavigationState('company.search','');
+  const registration = useProjectRegistrationFilters(data?.projects ?? [],'company.registration');
   const projects = registration.filteredProjects;
   const selected = projects.filter(project => (stage === 'all' || projectStage(project) === stage)
     && matchesProjectSearch(project, search));
   const filterKey=JSON.stringify([stage,search,registration.month,registration.creator]);
-  const [paging,setPaging]=useState({key:filterKey,page:1});
+  const [paging,setPaging]=useNavigationState('company.paging',{key:filterKey,page:1});
   const totalPages=Math.max(1,Math.ceil(selected.length/projectListPageSize));
   const page=Math.min(paging.key===filterKey?paging.page:1,totalPages);
   const visible=selected.slice((page-1)*projectListPageSize,page*projectListPageSize);
@@ -48,7 +49,7 @@ export function CompanyDashboard({ role }: { role: AppRole }) {
             <div><p className="text-xs font-semibold text-blue-700">{project.project_number}</p><h3 className="mt-1 font-semibold">{canViewProjectOverview(role)?<Link href={`/projects/${project.id}`} prefetch={false} className="rounded-sm text-blue-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">{project.project_name}</Link>:project.project_name}</h3></div>
             <span className="rounded-md bg-slate-100 px-3 py-2 text-xs font-medium">{term(stageDetails(project).label)}</span>
           </div>
-          <p className="mt-3 break-words text-xs leading-5 text-slate-500 [overflow-wrap:anywhere]">{term('Created by')}: <bdi className="font-medium text-slate-800">{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi><time dateTime={project.created_at} dir="ltr" className="block w-fit max-w-full">{formatDateTime(project.created_at)}</time></p>
+          <p className="mt-3 break-words text-xs leading-5 text-slate-500 [overflow-wrap:anywhere]">{term('Created by')}: <bdi className="font-medium text-slate-800">{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi><ProjectRegistrationDate project={project} className="block w-fit max-w-full"/></p>
           <p className="mt-1 text-xs text-slate-500">{term('Last updated')}: {formatDateTime(project.updated_at)}</p>
           {canViewProjectOverview(role)&&<Link href={`/projects/${project.id}`} prefetch={false} className="mt-3 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">{term('Open project →')}</Link>}
         </article>)}</div>}

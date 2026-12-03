@@ -4,6 +4,7 @@ import { canAccessProjectBranch, hasGlobalProjectAccess } from '@/lib/auth/proje
 import { normalizeBuildingType } from '@/lib/intake/buildingType';
 import { normalizeReadinessNote } from '@/lib/intake/readinessNote';
 import { normalizeLegacyOutdoorSalesId } from '@/lib/intake/legacyOutdoorSales';
+import { canRegisterOldProject, normalizeOldProjectDate } from '@/lib/intake/projectDate';
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/adminServer";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -28,8 +29,17 @@ export async function POST(request: Request) {
   if (!name || !phone || !location.isValid || !["ready", "not_ready"].includes(readiness)) {
     return NextResponse.json({error:"Enter the client name, phone number, location pin, and site readiness."}, {status:400});
   }
+  let oldProjectDate;
+  try{oldProjectDate=normalizeOldProjectDate(body.project,auth.role);}catch(error){
+    return NextResponse.json({error:(error as Error).message},{status:body?.project?.isOldProject===true&&!canRegisterOldProject(auth.role)?403:400});
+  }
+  if(oldProjectDate&&typeof body.registrationActorId==='string'&&body.registrationActorId!==auth.user.id){
+    return NextResponse.json({error:'Sign in with the employee who opened this registration form.'},{status:409});
+  }
   let readinessNote:string|null;
-  try{readinessNote=normalizeReadinessNote(auth.role,readiness,body?.project?.readinessNote);}catch(error){return NextResponse.json({error:(error as Error).message},{status:400});}
+  try{
+    readinessNote=normalizeReadinessNote(auth.role,readiness,body?.project?.readinessNote);
+  }catch(error){return NextResponse.json({error:(error as Error).message},{status:400});}
   let buildingType;
   try{buildingType=normalizeBuildingType(body?.project?.buildingType,auth.role==='Outdoor Sales');}catch(error){return NextResponse.json({error:(error as Error).message},{status:400});}
   let branch;
@@ -52,7 +62,7 @@ export async function POST(request: Request) {
     if (!canAccessProjectBranch({role:'Outdoor Sales',branch:owner.data.branch},branch)) return NextResponse.json({error:'Choose an employee from the project branch.'}, {status:400});
   }
 
-  const { data, error } = await admin.rpc('register_sales_project', {
+  const { data, error } = await admin.rpc(oldProjectDate ? 'register_old_sales_project' : 'register_sales_project', {
     p_actor: auth.user.id,
     p_payload: {
       client: {
@@ -62,6 +72,7 @@ export async function POST(request: Request) {
       },
       project: {
         assignedOutdoorSalesId: assignee || null,
+        ...(oldProjectDate ?? {}),
         ...(legacyOutdoorSalesId ? {legacyOutdoorSalesId} : {}),
         address: typeof body.project.address === 'string' && body.project.address.trim()
           ? body.project.address.trim().slice(0, 2000) : `${location.latitude}, ${location.longitude}`,
@@ -73,7 +84,8 @@ export async function POST(request: Request) {
     },
   });
   if (error) {
-    return NextResponse.json({error:error.code === '22023' ? error.message : "Unable to save the project registration. Please try again."}, {status:error.code === '22023' ? 400 : 500});
+    if(oldProjectDate&&(error.code==='PGRST202'||error.code==='42883'))return NextResponse.json({error:'Old project registration is not available yet. Please contact Admin.'},{status:503});
+    return NextResponse.json({error:error.code === '22023'||error.code==='42501' ? error.message : "Unable to save the project registration. Please try again."}, {status:error.code === '22023' ? 400 : error.code==='42501'?403:500});
   }
   return NextResponse.json(data, {status:201});
 }

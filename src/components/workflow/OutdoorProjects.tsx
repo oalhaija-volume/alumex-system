@@ -1,7 +1,8 @@
 'use client';
 
+import { ProjectRegistrationDate } from './ProjectRegistrationDate';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { matchesProjectSearch } from '@/lib/dashboard/projectSearch';
 import { canAccessOutdoorProject } from '@/lib/auth/outdoorTeams';
@@ -12,10 +13,10 @@ import { ProjectNameEditor } from './ProjectNameEditor';
 import { button, card, Notice, useResource, Workspace } from './ui';
 
 export function OutdoorProjects() {
-  const { term, formatDateTime } = useI18n();
+  const { term } = useI18n();
   const { data, error, loading, reload } = useResource<SalesWorkspaceData>('/api/workspace');
-  const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useNavigationState('outdoorProjects.search','');
+  const [filter, setFilter] = useNavigationState('outdoorProjects.filter','all');
   const projects = (data?.projects ?? []).filter(project => data && (
     project.created_by === data.actor.id || project.legacy_outdoor_sales_id === data.actor.id
     || (!project.project_log_only && canAccessOutdoorProject(project, data.actor))
@@ -39,7 +40,7 @@ export function OutdoorProjects() {
           </div>
           {project.address && <p dir="auto" className="mt-3 break-words text-sm leading-6 text-slate-600">{project.address}</p>}
           <p className="mt-3 text-sm text-slate-700">{term('Measurements by')}: <bdi className="font-semibold">{project.assignedOutdoorSales ?? term('Not assigned')}</bdi></p>
-          <p className="mt-2 text-xs leading-5 text-slate-500">{term('Created by')} <bdi>{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi><time dateTime={project.created_at} dir="ltr" className="mt-1 block w-fit max-w-full">{formatDateTime(project.created_at)}</time></p>
+          <p className="mt-2 text-xs leading-5 text-slate-500">{term('Created by')} <bdi>{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi><ProjectRegistrationDate project={project} className="mt-1 block w-fit max-w-full"/></p>
           {project.legacy_outdoor_sales_id && <p className="mt-2 break-words text-sm text-red-800">{term('Original Outdoor Sales owner')}: <bdi className="font-semibold">{project.legacyOutdoorSalesOwner ?? term('Employee')}</bdi></p>}
           {readOnly && <p className="mt-3 text-sm text-slate-600">{term('This project is available in your log for reference only.')}</p>}
           {data && <ProjectNameEditor project={project} actor={data.actor} onSaved={reload}/>}

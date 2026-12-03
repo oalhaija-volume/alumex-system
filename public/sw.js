@@ -104,6 +104,6 @@ self.addEventListener('fetch', event => {
   } catch { /* A saved field workspace remains usable when the network stalls. */ }
   finally { clearTimeout(timeout); }
   const saved = await savedShell();
-  return saved ? Response.redirect(new URL('/offline?path=' + encodeURIComponent(url.pathname), self.location.origin), 302) : Response.error();
+  return saved ? Response.redirect(new URL('/offline?path=' + encodeURIComponent(url.pathname + url.search), self.location.origin), 302) : Response.error();
  })());
 });

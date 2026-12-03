@@ -9,7 +9,7 @@ import { NotificationCenter } from '@/components/notifications/NotificationCente
 import { canAccessCRM,isCRMRoute,canPrepareQuotation } from '@/lib/auth/permissions';
 import { LanguageSwitcher } from '@/components/i18n/LanguageSwitcher';
 import { useI18n } from '@/components/i18n/I18nProvider';
-import { useEffect,useState } from 'react';
+import { useEffect,useRef,useState } from 'react';
 import { OutdoorIntake } from '@/components/intake/OutdoorIntake';
 import { InitialMeasurements } from '@/components/measurements/InitialMeasurements';
 import { FollowUpWorkspace } from '@/components/workflow/FollowUpWorkspace';
@@ -23,7 +23,8 @@ import { readFieldState, type FieldChangeDetail } from '@/lib/offline/store';
 import { isOfflineDevice } from '@/lib/offline/device';
 import { canUseOfflineWorkspace, isIndoorOnlineUser } from '@/lib/offline/policy';
 import { activeFieldUser } from '@/lib/offline/store';
-import { onlineWorkspaceUrl } from '@/lib/offline/navigation';
+import { offlineWorkspaceDestination, onlineWorkspaceUrl, readOfflineWorkspacePath } from '@/lib/offline/navigation';
+import { createOfflineHistory } from '@/lib/offline/history';
 import { QuotationWorkspace } from '@/components/workflow/QuotationWorkspace';
 import type { FieldState } from '@/lib/offline/types';
 import { useNow } from '@/components/workflow/ui';
@@ -38,13 +39,12 @@ function DeviceWorkspace(){
  const [state,setState]=useState<FieldState|null>(null);const [loaded,setLoaded]=useState(false);const [requestedPath,setPath]=useState('/intake');const [navigationVersion,setNavigationVersion]=useState(0);const [message,setMessage]=useState('');
  const [storageError,setStorageError]=useState('');
  const [storageRetry,setStorageRetry]=useState(0);
+ const navigation=useRef<ReturnType<typeof createOfflineHistory>|null>(null);
+ const [traversing,setTraversing]=useState(false);
  useEffect(()=>{
-  const params=new URLSearchParams(location.search);
-  const timer=setTimeout(()=>{
-   const initialPath=params.get('path')??(params.get('project')?'/initial-measurements/'+params.get('project'):'/intake');
-   setPath(initialPath.includes('#')?initialPath:initialPath+location.hash);
-  },0);
-  return()=>clearTimeout(timer);
+  const controller=createOfflineHistory(window,({path,kind})=>{setPath(path);setTraversing(kind==='traverse');setNavigationVersion(version=>version+1);setMessage('');});
+  navigation.current=controller;
+  return()=>{navigation.current=null;controller.dispose();};
  },[]);
  useEffect(()=>{
   let live=true,version=0;
@@ -68,10 +68,13 @@ function DeviceWorkspace(){
  },[storageRetry,now]);
  const outdoor = state?.actor.role === 'Outdoor Sales';
  const mobileOutdoor = state?.actor.role === 'Outdoor Sales' && isPhoneRequest(new Headers({'user-agent': navigator.userAgent}));
- const basePath=requestedPath.split('#')[0];
+ const basePath=requestedPath.split(/[?#]/)[0];
  const path = mobileOutdoor && !isMobileWorkspaceRoute(basePath) ? '/dashboard' : basePath;
- const onlinePath=/^\/(?:dashboard|intake|project-log|projects|mini-crm)$/.test(basePath)||/^\/(?:initial-measurements|quotation)\/[0-9a-f-]{36}$/i.test(basePath)||/^\/projects\/[0-9a-f-]{36}\/follow-ups$/i.test(basePath)?requestedPath:'/dashboard';
+ const onlinePath=offlineWorkspaceDestination(requestedPath)??'/dashboard';
+ const savedRoute=/^\/(?:dashboard|intake|projects|mini-crm)$/.test(path)||(outdoor&&path==='/project-log')||/^\/(?:initial-measurements|quotation)\/[0-9a-f-]{36}$/i.test(path)||/^\/projects\/[0-9a-f-]{36}\/follow-ups$/i.test(path);
+ const commercialDenied=/^\/(?:quotation|contract)\//.test(path)&&!canPrepareQuotation(state?.actor.role);
  useEffect(()=>{
+  if(traversing)return;
   const fragment=requestedPath.split('#')[1];
   if(!fragment||!/^project-[0-9a-f-]{36}$/i.test(fragment))return;
   function focusProject(){
@@ -85,21 +88,23 @@ function DeviceWorkspace(){
   observer.observe(document.body,{childList:true,subtree:true});
   const timer=setTimeout(()=>observer?.disconnect(),15000);
   return()=>{observer?.disconnect();clearTimeout(timer);};
- },[requestedPath,navigationVersion]);
+ },[requestedPath,navigationVersion,traversing]);
  function navigate(next:string,newRegistration=false){
-  let route=next.split('#')[0];
+  const destination=offlineWorkspaceDestination(next);
+  if(!destination)return;
+  next=destination;
+  let route=next.split(/[?#]/)[0];
+  if(route==='/offline'){next=readOfflineWorkspacePath(new URL(next,location.origin));route=next.split(/[?#]/)[0];}
   if(/^\/(quotation|contract)\//.test(route)&&!canPrepareQuotation(state?.actor.role)){setMessage(term('Measurements submitted. Indoor Sales will prepare the quotation.'));return;}
   if(mobileOutdoor&&!isMobileWorkspaceRoute(route)){next='/dashboard';route=next;}
   if(isCRMRoute(route)&&!canAccessCRM(state?.actor.role)){setMessage(term('CRM access is limited to Indoor Sales and company leadership.'));return;}
   if(/^\/projects\/[0-9a-f-]{36}\/follow-ups$/i.test(route)||/^\/(dashboard|intake|project-log|projects|mini-crm)$/.test(route)||/^\/(?:initial-measurements|quotation)\/[0-9a-f-]{36}$/i.test(route)){
-   setPath(next);setNavigationVersion(version=>version+1);setMessage('');
-   const fragment=next.includes('#')?'#'+next.split('#')[1]:'';
-   history.replaceState(null,'',newRegistration&&route.startsWith('/initial-measurements/')?'/offline?project='+route.split('/')[2]:'/offline?path='+encodeURIComponent(next)+fragment);
+   navigation.current?.navigate(next,newRegistration);
   }else if(navigator.onLine&&!state?.queue.length)location.assign(next);
   else setMessage('Contract approval and signing require an internet connection. Your saved work stays on this laptop.');
  }
  const projectId=path.startsWith('/initial-measurements/')?path.split('/')[2]:null;
  if(!loaded)return <p className="p-8">{term('Loading saved workspace…')}</p>;
  if((state&&!canUseOfflineWorkspace(state.actor.role))||isIndoorOnlineUser(activeFieldUser()))return <div className="min-h-dvh bg-slate-50 text-slate-900"><header className="border-b border-slate-200 bg-white px-5 py-4"><div className="mx-auto flex max-w-5xl items-center justify-between gap-3"><span className="font-semibold">{term('Alumex')}</span><LanguageSwitcher/></div></header><IndoorOnlineWorkspace role={state?.actor.role==='Admin'?'Admin':'Indoor Sales'} recoveryOnly onlinePath={onlinePath}/></div>;
- return <MobileOutdoorProvider value={mobileOutdoor}><div className="min-h-dvh bg-slate-50 text-slate-900">{loaded&&!outdoor&&<header className="border-b border-slate-200 bg-white px-5 py-5"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4"><span className="text-xl font-semibold">{term("Alumex · Device workspace")}</span><a href={onlineWorkspaceUrl('/intake')} className="text-sm text-blue-600">{term("Open online system")}</a><div className="flex items-center gap-3"><NotificationCenter compact onNavigate={navigate}/><LanguageSwitcher/></div></div></header>}<OfflineStatus quiet={!loaded||outdoor}/><SalesReminders/>{storageError&&<div role="alert" className="mx-auto my-5 max-w-5xl rounded-md border border-red-200 bg-red-50 p-5 text-sm text-red-800"><p className="font-semibold">{term('Unable to load saved workspace.')}</p><p className="mt-2">{errorMessage(storageError)}</p><div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" onClick={()=>{setStorageError('');setLoaded(false);setStorageRetry(value=>value+1);}} className="min-h-11 rounded-md border border-red-300 bg-white px-4 font-semibold">{t('common.retry')}</button><a href={onlineWorkspaceUrl(onlinePath)} className="inline-flex min-h-11 items-center px-2 font-semibold text-blue-700 underline">{term('Open online system')}</a></div></div>}{loaded&&!state&&storageError?null:loaded&&!state?<div className="mx-auto max-w-xl p-8"><h1 className="text-xl font-semibold">{term("Sign in online to prepare this device")}</h1><p className="mt-3 text-sm text-slate-600">{term("Offline work is available after an employee signs in and the device downloads its workspace.")}</p><a href="/login" className="mt-5 inline-block text-blue-600">{term("Sign in")}</a></div>:state?<>{outdoor?<OutdoorWorkspaceNav state={state} path={path} onNavigate={navigate}/>:<nav className="mx-auto flex max-w-5xl flex-wrap gap-2 px-5 pt-5">{[['/dashboard',mobileOutdoor?'Measurement assignments':'Dashboard'],['/intake','New project'],['/projects','Projects'],['/mini-crm','Follow-ups']].filter(([href])=>mobileOutdoor?isMobileWorkspaceRoute(href):href!=='/mini-crm'||canAccessCRM(state.actor.role)).map(([href,label])=><button key={href} onClick={()=>navigate(href)} className={`min-h-11 rounded-md px-4 text-sm font-semibold ${path===href?'bg-blue-600 text-white':'border border-slate-300 bg-white text-slate-700'}`}>{term(label)}</button>)}<span className="w-full py-2 text-xs text-slate-500">{term('Signed in as {name}. Saved changes sync when the app is open and connected. Don’t clear site data while changes are waiting to sync.',{name:state.actor.name==='Employee'?term('Employee'):state.actor.name})}</span></nav>}<SyncConflicts state={state}/>{message&&<p role="alert" className="mx-auto max-w-5xl px-5 pt-4 text-amber-800">{term(message)}</p>}<div onClickCapture={event=>{const link=(event.target as HTMLElement).closest('a[href]');const href=link?.getAttribute('href');if(href?.startsWith('/')&&!href.startsWith('/api/')){event.preventDefault();event.stopPropagation();navigate(href);}}}>{isCRMRoute(path)&&!canAccessCRM(state.actor.role)?<p role="alert" className="mx-auto max-w-5xl p-5 text-sm text-red-700">{term('CRM access is limited to Indoor Sales and company leadership.')}</p>:path==='/dashboard'?(outdoor?<OutdoorMobileWorkspace/>:<SalesDashboard/>):path==='/project-log'&&outdoor?<OutdoorProjectLog/>:path==='/projects'&&outdoor?<OutdoorProjects/>:/^\/projects\/[^/]+\/follow-ups$/.test(path)?<FollowUpWorkspace key={path} projectId={path.split('/')[2]}/>:path.startsWith('/quotation/')?<QuotationWorkspace key={path} projectId={path.split('/')[2]}/>:projectId?<InitialMeasurements key={projectId} projectId={projectId} role={state.actor.role} actor={state.actor}/>:path==='/projects'||path==='/mini-crm'?<ProjectWorkspace key={`${requestedPath}:${navigationVersion}`} followUps={path==='/mini-crm'}/>:<OutdoorIntake key={path} onRegistered={projectId=>navigate('/initial-measurements/'+projectId,true)}/>}</div></>:<p className="p-8">{term("Loading saved workspace…")}</p>}</div></MobileOutdoorProvider>;
+ return <MobileOutdoorProvider value={mobileOutdoor}><div className="min-h-dvh bg-slate-50 text-slate-900">{loaded&&!outdoor&&<header className="border-b border-slate-200 bg-white px-5 py-5"><div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-4"><span className="text-xl font-semibold">{term("Alumex · Device workspace")}</span><a href={onlineWorkspaceUrl('/intake')} className="text-sm text-blue-600">{term("Open online system")}</a><div className="flex items-center gap-3"><NotificationCenter compact onNavigate={navigate}/><LanguageSwitcher/></div></div></header>}<OfflineStatus quiet={!loaded||outdoor}/><SalesReminders/>{storageError&&<div role="alert" className="mx-auto my-5 max-w-5xl rounded-md border border-red-200 bg-red-50 p-5 text-sm text-red-800"><p className="font-semibold">{term('Unable to load saved workspace.')}</p><p className="mt-2">{errorMessage(storageError)}</p><div className="mt-3 flex flex-wrap items-center gap-3"><button type="button" onClick={()=>{setStorageError('');setLoaded(false);setStorageRetry(value=>value+1);}} className="min-h-11 rounded-md border border-red-300 bg-white px-4 font-semibold">{t('common.retry')}</button><a href={onlineWorkspaceUrl(onlinePath)} className="inline-flex min-h-11 items-center px-2 font-semibold text-blue-700 underline">{term('Open online system')}</a></div></div>}{loaded&&!state&&storageError?null:loaded&&!state?<div className="mx-auto max-w-xl p-8"><h1 className="text-xl font-semibold">{term("Sign in online to prepare this device")}</h1><p className="mt-3 text-sm text-slate-600">{term("Offline work is available after an employee signs in and the device downloads its workspace.")}</p><a href="/login" className="mt-5 inline-block text-blue-600">{term("Sign in")}</a></div>:state?<>{outdoor?<OutdoorWorkspaceNav state={state} path={path} onNavigate={navigate}/>:<nav className="mx-auto flex max-w-5xl flex-wrap gap-2 px-5 pt-5">{[['/dashboard',mobileOutdoor?'Measurement assignments':'Dashboard'],['/intake','New project'],['/projects','Projects'],['/mini-crm','Follow-ups']].filter(([href])=>mobileOutdoor?isMobileWorkspaceRoute(href):href!=='/mini-crm'||canAccessCRM(state.actor.role)).map(([href,label])=><button key={href} onClick={()=>navigate(href)} className={`min-h-11 rounded-md px-4 text-sm font-semibold ${path===href?'bg-blue-600 text-white':'border border-slate-300 bg-white text-slate-700'}`}>{term(label)}</button>)}<span className="w-full py-2 text-xs text-slate-500">{term('Signed in as {name}. Saved changes sync when the app is open and connected. Don’t clear site data while changes are waiting to sync.',{name:state.actor.name==='Employee'?term('Employee'):state.actor.name})}</span></nav>}<SyncConflicts state={state}/>{message&&<p role="alert" className="mx-auto max-w-5xl px-5 pt-4 text-amber-800">{term(message)}</p>}<div onClickCapture={event=>{if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;const link=(event.target as Element).closest('a[href]');const href=link?.getAttribute('href');if(!link||link.hasAttribute('download')||link.getAttribute('target')&&link.getAttribute('target')!=='_self')return;if(href?.startsWith('/')&&offlineWorkspaceDestination(href)&&!href.startsWith('/api/')&&!new URL(href,location.origin).searchParams.has('__alumex_online')){event.preventDefault();event.stopPropagation();navigate(href);}}}>{commercialDenied?<p role="alert" className="mx-auto max-w-5xl p-5 text-sm text-red-700">{term('Measurements submitted. Indoor Sales will prepare the quotation.')}</p>:!savedRoute?<section role="alert" className="mx-auto my-5 max-w-xl space-y-4 rounded-lg border border-slate-200 bg-white p-5"><h1 className="text-lg font-semibold">{term('Open online system')}</h1>{/^\/contract\//.test(path)&&<p className="text-sm text-slate-600">{term('Contract approval and signing require an internet connection. Your saved work stays on this laptop.')}</p>}<a href={onlineWorkspaceUrl(onlinePath)} className="inline-flex min-h-11 items-center rounded-md bg-blue-600 px-4 text-sm font-semibold text-white">{term('Open online system')}</a></section>:isCRMRoute(path)&&!canAccessCRM(state.actor.role)?<p role="alert" className="mx-auto max-w-5xl p-5 text-sm text-red-700">{term('CRM access is limited to Indoor Sales and company leadership.')}</p>:path==='/dashboard'?(outdoor?<OutdoorMobileWorkspace/>:<SalesDashboard/>):path==='/project-log'&&outdoor?<OutdoorProjectLog/>:path==='/projects'&&outdoor?<OutdoorProjects/>:/^\/projects\/[^/]+\/follow-ups$/.test(path)?<FollowUpWorkspace key={path} projectId={path.split('/')[2]}/>:path.startsWith('/quotation/')?<QuotationWorkspace key={path} projectId={path.split('/')[2]}/>:projectId?<InitialMeasurements key={projectId} projectId={projectId} role={state.actor.role} actor={state.actor}/>:path==='/projects'||path==='/mini-crm'?<ProjectWorkspace key={`${requestedPath}:${navigationVersion}`} followUps={path==='/mini-crm'}/>:<OutdoorIntake key={path} onRegistered={projectId=>navigate('/initial-measurements/'+projectId,true)}/>}</div></>:<p className="p-8">{term("Loading saved workspace…")}</p>}</div></MobileOutdoorProvider>;
 }

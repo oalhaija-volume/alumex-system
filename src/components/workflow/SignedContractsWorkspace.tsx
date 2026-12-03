@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { effectiveProjectBranch, hasGlobalProjectAccess } from '@/lib/auth/projectBranchAccess';
 import { applyClientNameUpdate, canRenameClient, type ClientNameUpdate } from '@/lib/clients/name';
@@ -15,9 +16,9 @@ const pageSize = 25;
 export function SignedContractsWorkspace() {
   const { term, formatDateTime, formatNumber, formatCurrency } = useI18n();
   const { data, setData, error, setError, loading, reload } = useResource<SignedContractsData>('/api/signed-contracts');
-  const [branch, setBranch] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [branch, setBranch] = useNavigationState('signedContracts.branch','');
+  const [search, setSearch] = useNavigationState('signedContracts.search','');
+  const [page, setPage] = useNavigationState('signedContracts.page',1);
   const [refreshing, setRefreshing] = useState(false);
   // Each employee starts in their own branch. Leadership can select any branch.
   const globalAccess = hasGlobalProjectAccess(data?.actor.role);

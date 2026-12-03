@@ -20,7 +20,7 @@ function loadModule(path, dependencies) {
     if(name.startsWith('.'))return loadModule(new URL(`${name}.ts`,new URL(path,import.meta.url)),dependencies);
     if(name==='@/lib/measurements/completion')return loadModule('../src/lib/measurements/completion.ts',{});if(name==='@/lib/measurements/measurementDelay')return loadModule('../src/lib/measurements/measurementDelay.ts',{'@/lib/auth/permissions':loadModule('../src/lib/auth/permissions.ts',{})});
     if(name==='@/lib/intake/projectBranch')return loadModule('../src/lib/intake/projectBranch.ts',{});if(name==='@/lib/intake/buildingType')return loadModule('../src/lib/intake/buildingType.ts',{});
-    if(name==='@/lib/intake/readinessNote')return loadModule('../src/lib/intake/readinessNote.ts',{});if(name==='@/lib/intake/legacyOutdoorSales')return loadModule('../src/lib/intake/legacyOutdoorSales.ts',{});
+    if(name==='@/lib/intake/readinessNote')return loadModule('../src/lib/intake/readinessNote.ts',{});if(name==='@/lib/intake/legacyOutdoorSales')return loadModule('../src/lib/intake/legacyOutdoorSales.ts',{});if(name==='@/lib/intake/projectDate')return loadModule('../src/lib/intake/projectDate.ts',{});if(name==='@/lib/workflow/projectDate')return loadModule('../src/lib/workflow/projectDate.ts',{});
     if (name === '@/lib/supabase/admin' && dependencies[name]?.createAdminClient) {
       return {createAdminClient: () => {
         const admin = dependencies[name].createAdminClient();

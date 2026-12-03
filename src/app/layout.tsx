@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Script from "next/script";
 import { I18nProvider } from "@/components/i18n/I18nProvider";
 import { ThemeProvider } from "@/components/theme/ThemeProvider";
+import { NavigationHistory } from "@/components/navigation/NavigationHistory";
 import { localeInitScript } from "@/lib/i18n";
 import { themeInitScript } from "@/lib/theme";
 import enMessages from "../../messages/en.json";
@@ -64,7 +65,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: themeInitScript }}
         />
         <I18nProvider>
-          <ThemeProvider>{children}</ThemeProvider>
+          <ThemeProvider><NavigationHistory>{children}</NavigationHistory></ThemeProvider>
         </I18nProvider>
       </body>
     </html>

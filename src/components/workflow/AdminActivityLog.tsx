@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import Link from 'next/link';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { notifyWorkspaceChanged } from '@/lib/workflow/workspaceEvents';
@@ -28,11 +29,11 @@ const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visi
 
 export function AdminActivityLog() {
   const { t, term, formatDateTime, formatNumber } = useI18n();
-  const [search, setSearch] = useState('');
-  const [query, setQuery] = useState('');
-  const [action, setAction] = useState('');
-  const [archived, setArchived] = useState(false);
-  const [page, setPage] = useState(0);
+  const [search, setSearch] = useNavigationState('activity.search','');
+  const [query, setQuery] = useNavigationState('activity.query','');
+  const [action, setAction] = useNavigationState('activity.action','');
+  const [archived, setArchived] = useNavigationState('activity.archived',false);
+  const [page, setPage] = useNavigationState('activity.page',0);
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [restoreError, setRestoreError] = useState('');
@@ -41,7 +42,7 @@ export function AdminActivityLog() {
     if (search === query) return;
     const timer = setTimeout(() => { setQuery(search); setPage(0); }, 300);
     return () => clearTimeout(timer);
-  }, [search, query]);
+  }, [search, query,setQuery,setPage]);
 
   const params = new URLSearchParams({ offset: String(page * pageSize), limit: String(pageSize) });
   if (query.trim()) params.set('q', query.trim());

@@ -1,5 +1,6 @@
 "use client";
 
+import { ProjectRegistrationDate } from './ProjectRegistrationDate';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
@@ -41,7 +42,7 @@ const sections: { id: FollowUpEditorTab; label: string }[] = [
 ];
 
 export function FollowUpProjectDialog({ project, data, initialTab, opener, busy, error, notice, now, canDelete, onUpdate, onDelete, onClose }: Props) {
-  const { term, formatDateTime, direction } = useI18n();
+  const { term, direction } = useI18n();
   const [tab, setTab] = useState<FollowUpEditorTab>(initialTab);
   const [attempted, setAttempted] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -168,7 +169,7 @@ export function FollowUpProjectDialog({ project, data, initialTab, opener, busy,
         <MeasurementDelayNotice project={project} />
         <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">
           <div><dt className="text-slate-500">{term('Measurements by')}</dt><dd className="mt-1 font-medium text-slate-900">{project.assignedOutdoorSales ?? term('Not assigned')}</dd></div>
-          <div><dt className="text-slate-500">{term('Created by')}</dt><dd className="mt-1 font-medium text-slate-900">{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}{project.original_creator_role && <> · {term(project.original_creator_role)}</>}<time dateTime={project.created_at} dir="ltr" className="mt-1 block w-fit max-w-full text-xs font-normal text-slate-500">{formatDateTime(project.created_at)}</time></dd></div>
+          <div><dt className="text-slate-500">{term('Created by')}</dt><dd className="mt-1 font-medium text-slate-900">{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}{project.original_creator_role && <> · {term(project.original_creator_role)}</>}<ProjectRegistrationDate project={project} className="mt-1 block w-fit max-w-full text-xs font-normal text-slate-500"/></dd></div>
           {project.address && <div><dt className="text-slate-500">{term('Address')}</dt><dd dir="auto" className="mt-1 break-words text-slate-900">{project.address}</dd></div>}
           {project.phone && <div><dt className="text-slate-500">{term('Phone')}</dt><dd className="mt-1"><a href={`tel:${project.phone}`} dir="ltr" className={`${focus} inline-flex min-h-11 items-center font-medium text-blue-700`}>{project.phone}</a></dd></div>}
           {project.legacy_outdoor_sales_id && <div><dt className="text-red-800">{term('Original Outdoor Sales owner')}</dt><dd className="mt-1 break-words font-semibold text-red-900"><bdi>{project.legacyOutdoorSalesOwner ?? term('Employee')}</bdi></dd></div>}

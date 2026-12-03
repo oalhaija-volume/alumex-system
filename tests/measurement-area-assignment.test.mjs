@@ -27,14 +27,15 @@ function harness(locale = 'en', values = {}) {
   let cursor = 0;
   const data = { actor, outdoorSales: [ehab, ali], indoorSales: [], projects: [project], ...values };
   const requests = [];
-  const hooks = { ...React, useEffect() {}, useState(initial) {
+  const hooks = { ...React, useEffect() {}, useId: () => 'follow-up-panel', useRef: () => ({ current: null }), useState(initial) {
     const index = cursor++;
-    if (!(index in states)) states[index] = initial === false ? true : initial;
+    if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial === false ? true : initial;
     return [states[index], value => { states[index] = typeof value === 'function' ? value(states[index]) : value; }];
   } };
   const blank = () => null;
   const link = ({ children, ...props }) => React.createElement('a', props, children);
   const dependencies = {
+    './ProjectRegistrationDate': { ProjectRegistrationDate: blank },
     react: hooks, 'react/jsx-runtime': jsxRuntime, 'next/link': link,
     '@/components/i18n/I18nProvider': { useI18n: () => translations(locale) },
     './ui': { button: '', card: '', Notice: blank, Workspace: ({ children }) => children,
@@ -44,6 +45,7 @@ function harness(locale = 'en', values = {}) {
     './FollowUpFields': { FollowUpFields: blank, followUpFormValues: () => ({ note: 'follow-up fixture' }) },
     './ProjectFollowUps': { ProjectFollowUps: blank }, './ReactivateProject': { ReactivateProject: blank },
     './ProjectNameEditor': { ProjectNameEditor: blank }, './ClientNameEditor': { ClientNameEditor: blank },
+    './ClientPhoneEditor': { ClientPhoneEditor: blank },
     './SharedQuotationProjects': { SharedQuotationProjects: blank },
     './useOutdoorSalesProjectFilters': { useOutdoorSalesProjectFilters: () => ({ filteredProjects: data.projects }) },
     './OutdoorSalesProjectFilter': { OutdoorSalesProjectFilter: blank },
@@ -58,15 +60,17 @@ function harness(locale = 'en', values = {}) {
     has(name) { return Object.hasOwn(this.values, name); }
     get(name) { return this.values[name] ?? null; }
   }
-  function load(url, exposeCRM = false) {
-    const key = `${url.href}:${exposeCRM}`;
+  function load(url) {
+    const key = url.href;
     if (cache.has(key)) return cache.get(key);
     const exports = {};
     cache.set(key, exports);
-    const source = readFileSync(url, 'utf8') + (exposeCRM ? '\nexport { CRMProject };\n' : '');
+    const source = readFileSync(url, 'utf8');
     const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS,
       target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText;
     new Function('require', 'exports', 'FormData', code)(name => {
+      if (name === '@/components/navigation/useNavigationState') return { useNavigationState: (_key, initial) => dependencies.react.useState(initial) };
+      if (name === '@/lib/navigation/historyState') return { hasNavigationState: () => false };
       if (name in dependencies) return dependencies[name];
       if (name.startsWith('@/lib/')) return load(new URL(`../src/${name.slice(2)}.ts`, import.meta.url));
       if (name.startsWith('.')) return load(new URL(`${name}.ts`, url));
@@ -74,8 +78,8 @@ function harness(locale = 'en', values = {}) {
     }, exports, FixtureFormData);
     return exports;
   }
-  const renderCRM = row => { cursor = 0; return load(new URL('../src/components/workflow/MiniCRM.tsx', import.meta.url), true)
-    .CRMProject({ project: row, data, now, busy: '', canDelete: false, onUpdate: async () => {}, onDelete: async () => {} }); };
+  const renderCRM = row => { cursor = 0; return load(new URL('../src/components/workflow/FollowUpProjectDialog.tsx', import.meta.url))
+    .FollowUpProjectDialog({ project: row, data, now, initialTab: 'measurements', opener: null, busy: '', error: '', notice: '', canDelete: false, onUpdate: async () => {}, onDelete: async () => {}, onClose() {} }); };
   return { data, requests, renderCRM, renderWorkspace(role = actor.role) {
     cursor = 0; data.actor = { ...actor, role };
     return load(new URL('../src/components/workflow/ProjectWorkspace.tsx', import.meta.url)).ProjectWorkspace({ followUps: true });

@@ -6,6 +6,7 @@ export type DashboardProject = ProjectProgress & {
   project_number: string;
   updated_at: string;
   created_at: string;
+  project_date?: string | null;
   created_by: string | null;
   registeredBy: string;
 };

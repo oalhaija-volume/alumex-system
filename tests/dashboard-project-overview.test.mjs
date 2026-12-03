@@ -13,6 +13,8 @@ function load(path, dependencies = {}) {
   }).outputText;
   const exports = {};
   new Function('require', 'exports', source)(name => {
+      if (name === '@/components/navigation/useNavigationState') return { useNavigationState: (_key, initial) => dependencies.react.useState(initial) };
+      if (name === '@/lib/navigation/historyState') return { hasNavigationState: () => false };
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
     return dependencies[name];
   }, exports);
@@ -73,6 +75,7 @@ function dashboardDependencies(role, locale, rows = projects) {
     './SalesTaskPanel': { SalesTaskPanel: () => null },
     './OutdoorSalesCoverage': { OutdoorSalesCoverage: () => null },
     './ClientNameEditor': { ClientNameEditor: () => null },
+    './ClientPhoneEditor': { ClientPhoneEditor: () => null },
     './ProjectNameEditor': { ProjectNameEditor: () => null },
     './IndoorSalesEditor': { IndoorSalesEditor: () => null },
     './ui': {
@@ -84,6 +87,11 @@ function dashboardDependencies(role, locale, rows = projects) {
       },
     },
   };
+  dependencies['./ProjectRegistrationDate'] = load('../src/components/workflow/ProjectRegistrationDate.tsx', {
+    'react/jsx-runtime': jsxRuntime,
+    '@/components/i18n/I18nProvider': dependencies['@/components/i18n/I18nProvider'],
+    '@/lib/workflow/projectDate': load('../src/lib/workflow/projectDate.ts'),
+  });
   return { dependencies, data, term };
 }
 

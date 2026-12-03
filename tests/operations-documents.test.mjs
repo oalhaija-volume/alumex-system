@@ -13,6 +13,8 @@ function load(path, dependencies = {}) {
   }).outputText;
   const exports = {};
   new Function('require', 'exports', source)(name => {
+      if (name === '@/components/navigation/useNavigationState') return { useNavigationState: (_key, initial) => dependencies.react.useState(initial) };
+      if (name === '@/lib/navigation/historyState') return { hasNavigationState: () => false };
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
     return dependencies[name];
   }, exports);

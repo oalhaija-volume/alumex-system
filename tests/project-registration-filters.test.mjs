@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectCreationMonth, projectRegistrationOptions, matchesProjectRegistration } from '../src/lib/dashboard/projectRegistrationFilters.ts';
+import { typeScriptModules } from './helpers/load-typescript-module.mjs';
+const { projectCreationMonth, projectRegistrationOptions, matchesProjectRegistration } = typeScriptModules()('lib/dashboard/projectRegistrationFilters');
 
 test('creation months use Baghdad time and distinguish years', () => {
   assert.equal(projectCreationMonth('2026-09-30T20:59:59Z'), '2026-09');

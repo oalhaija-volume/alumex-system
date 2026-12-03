@@ -39,6 +39,8 @@ function modules(dependencies = {}) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     }).outputText;
     new Function('require', 'exports', source)(name => {
+      if (name === '@/components/navigation/useNavigationState') return { useNavigationState: (_key, initial) => dependencies.react.useState(initial) };
+      if (name === '@/lib/navigation/historyState') return { hasNavigationState: () => false };
       if (Object.hasOwn(dependencies, name)) return dependencies[name];
       if (name.startsWith('@/')) return load(new URL(`../src/${name.slice(2)}.ts`, import.meta.url));
       if (name.startsWith('.')) return load(new URL(`${name}.${name.includes('components/') ? 'tsx' : 'ts'}`, url));

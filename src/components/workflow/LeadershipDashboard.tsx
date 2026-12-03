@@ -1,4 +1,6 @@
 "use client";
+import { ProjectRegistrationDate } from './ProjectRegistrationDate';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useProjectRegistrationFilters } from './useProjectRegistrationFilters';
 import { useOutdoorSalesProjectFilters } from './useOutdoorSalesProjectFilters';
 import { OutdoorSalesProjectFilter } from './OutdoorSalesProjectFilter';
@@ -10,9 +12,10 @@ import { DashboardProjectFilters } from './DashboardProjectFilters';
 import { matchesProjectSearch } from '@/lib/dashboard/projectSearch';
 import Link from 'next/link';
 import { Noto_Sans_Arabic } from 'next/font/google';
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { canViewProjectOverview, isLeadershipRole } from '@/lib/auth/permissions';
 import type { ClientNameUpdate } from '@/lib/clients/name';
+import type { ClientPhoneUpdate } from '@/lib/clients/phone';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { FieldProject, SalesWorkspaceData } from '@/lib/offline/types';
 import { needsSalesFollowUp, projectLink, projectStage, projectStages, stageDetails, type ProjectStage } from '@/lib/workflow/stages';
@@ -20,6 +23,7 @@ import { ProjectFollowUps } from './ProjectFollowUps';
 import { SalesTaskPanel } from './SalesTaskPanel';
 import { OutdoorSalesCoverage } from './OutdoorSalesCoverage';
 import { ClientNameEditor } from './ClientNameEditor';
+import { ClientPhoneEditor } from './ClientPhoneEditor';
 import { ProjectNameEditor } from './ProjectNameEditor';
 import { IndoorSalesEditor, type SavedIndoorSalesAssignment } from './IndoorSalesEditor';
 import { button, field, Notice, secondary, useResource } from './ui';
@@ -51,6 +55,7 @@ type Scope = 'all' | 'sales' | 'overdue' | 'operations' | 'unscheduled';
 type ProjectEditors = {
   onProjectSaved?: () => Promise<void>;
   onClientNameSaved?: (project: FieldProject, update: ClientNameUpdate) => Promise<void>;
+  onClientPhoneSaved?: (project: FieldProject, update: ClientPhoneUpdate) => Promise<void>;
   onIndoorSalesSaved?: (assignment: SavedIndoorSalesAssignment) => Promise<void>;
 };
 
@@ -80,7 +85,7 @@ function actionFor(project: FieldProject, leadership: boolean) {
   return { href: `/projects/${project.id}/follow-ups`, label: 'Review the project record' };
 }
 
-function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProjectSaved, onClientNameSaved, onIndoorSalesSaved }: {
+function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProjectSaved, onClientNameSaved, onClientPhoneSaved, onIndoorSalesSaved }: {
   project: FieldProject;
   data: SalesWorkspaceData;
   leadership: boolean;
@@ -89,7 +94,7 @@ function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProj
   onDelete?: (project: FieldProject) => Promise<void>;
 } & ProjectEditors) {
   const { term, formatDateTime } = useI18n();
-  const [expanded, setExpanded] = useState<'details' | 'history' | null>(null);
+  const [expanded, setExpanded] = useNavigationState<'details' | 'history' | null>(`leadership.project.${project.id}.expanded`,null);
   const currentStage = projectStage(project);
   const details = stageDetails(project);
   const tone = dashboardTones[dashboardStageTone[currentStage]];
@@ -121,7 +126,7 @@ function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProj
       </div>
       <div className="mt-4 grid gap-3 border-t border-slate-100 pt-3">
         <dl className="grid min-w-0 gap-x-5 gap-y-2 text-sm leading-6 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="min-w-0 break-words"><dt className="inline text-slate-500">{term('Registered on')}: </dt><dd className="inline font-medium text-slate-800"><time dateTime={project.created_at} dir="ltr">{formatDateTime(project.created_at)}</time></dd></div>
+          <div className="min-w-0 break-words"><dt className="inline text-slate-500">{term('Registered on')}: </dt><dd className="inline font-medium text-slate-800"><ProjectRegistrationDate project={project}/></dd></div>
           {broughtInBy && <div className="min-w-0 break-words [overflow-wrap:anywhere]"><dt className="inline text-slate-500">{term('Brought in by')}: </dt><dd className="inline font-medium text-slate-800"><bdi>{broughtInBy.name === 'Employee' ? term('Employee') : broughtInBy.name}</bdi></dd></div>}
           {needsSalesFollowUp(project) && <div className={`min-w-0 break-words ${overdue ? 'rounded bg-rose-50 px-1.5 text-rose-800' : 'text-slate-600'}`}><dt className="inline">{term(overdue ? 'Overdue follow-up' : 'Next follow-up')}: </dt><dd className={`inline font-semibold tabular-nums ${overdue ? '' : 'text-slate-900'}`}>{project.next_follow_up_at ? <time dateTime={project.next_follow_up_at}>{formatDateTime(project.next_follow_up_at)}</time> : term('Follow-up date not set')}</dd></div>}
           <div className="min-w-0 break-words [overflow-wrap:anywhere]"><dt className="inline text-slate-500">{term('Created by')}: </dt><dd className="inline font-medium text-slate-800"><bdi>{project.registeredBy === 'Employee' ? term('Employee') : project.registeredBy}</bdi></dd></div>
@@ -150,8 +155,8 @@ function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProj
           <div className="sm:col-span-2"><dt className="text-slate-500">{term('Address')}</dt><dd className="break-words">{project.address ?? '—'}</dd></div>
         </dl>
         <ProjectDetailNotes key={`${project.id}:${project.updated_at}`} project={project}/>
-        {(onProjectSaved || onClientNameSaved || onIndoorSalesSaved) && <div className="mt-3 grid gap-x-6 border-t border-slate-200 pt-1 sm:grid-cols-2">
-          <div>{onProjectSaved && <ProjectNameEditor project={project} actor={data.actor} onSaved={onProjectSaved}/>}{onClientNameSaved && <ClientNameEditor project={project} actor={data.actor} onSaved={update => onClientNameSaved(project, update)}/>}</div>
+        {(onProjectSaved || onClientNameSaved || onClientPhoneSaved || onIndoorSalesSaved) && <div className="mt-3 grid gap-x-6 border-t border-slate-200 pt-1 sm:grid-cols-2">
+          <div>{onProjectSaved && <ProjectNameEditor project={project} actor={data.actor} onSaved={onProjectSaved}/>}{onClientNameSaved && <ClientNameEditor project={project} actor={data.actor} onSaved={update => onClientNameSaved(project, update)}/>} {onClientPhoneSaved && <ClientPhoneEditor project={project} actor={data.actor} onSaved={update => onClientPhoneSaved(project, update)}/>}</div>
           {onIndoorSalesSaved && <IndoorSalesEditor project={project} data={data} onSaved={onIndoorSalesSaved}/>}
         </div>}
       </div>}
@@ -160,19 +165,19 @@ function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProj
   </article>;
 }
 
-export function LeadershipDashboard({ data, error, now, notice = '', busy = '', onDelete, onProjectSaved, onClientNameSaved, onIndoorSalesSaved, sharedQuotations }: {
+export function LeadershipDashboard({ data, error, now, notice = '', busy = '', onDelete, onProjectSaved, onClientNameSaved, onClientPhoneSaved, onIndoorSalesSaved, sharedQuotations }: {
   data: SalesWorkspaceData; error: string; now: number; notice?: string; busy?: string;
   onDelete?: (project: FieldProject) => Promise<void>;
   sharedQuotations?: ReactNode;
 } & ProjectEditors) {
   const { term, t, formatNumber, locale } = useI18n();
   const leadership = isLeadershipRole(data.actor.role);
-  const [stage, setStage] = useState<ProjectStage | 'all'>('all');
-  const [scope, setScope] = useState<Scope>('all');
-  const [search, setSearch] = useState('');
-  const [coverageOpen,setCoverageOpen]=useState(false);
-  const [tasksOpen,setTasksOpen]=useState(false);
-  const registration = useProjectRegistrationFilters(data.projects);
+  const [stage, setStage] = useNavigationState<ProjectStage | 'all'>('leadership.stage','all');
+  const [scope, setScope] = useNavigationState<Scope>('leadership.scope','all');
+  const [search, setSearch] = useNavigationState('leadership.search','');
+  const [coverageOpen,setCoverageOpen]=useNavigationState('leadership.coverageOpen',false);
+  const [tasksOpen,setTasksOpen]=useNavigationState('leadership.tasksOpen',false);
+  const registration = useProjectRegistrationFilters(data.projects,'leadership.registration');
   const outdoorFilter = useOutdoorSalesProjectFilters(data.projects, data.outdoorSales, registration.filteredProjects);
   const projects = outdoorFilter.filteredProjects;
   const overdue = (project: FieldProject) => needsSalesFollowUp(project) && !!project.next_follow_up_at && Date.parse(project.next_follow_up_at) < now;
@@ -190,7 +195,7 @@ export function LeadershipDashboard({ data, error, now, notice = '', busy = '', 
       && matchesProjectSearch(project, search);
   });
   const filterKey=JSON.stringify([stage,scope,search,registration.month,registration.creator,outdoorFilter.salesperson,outdoorFilter.order]);
-  const [paging,setPaging]=useState({key:filterKey,page:1});
+  const [paging,setPaging]=useNavigationState('leadership.paging',{key:filterKey,page:1});
   const totalPages=Math.max(1,Math.ceil(selected.length/projectListPageSize));
   const page=Math.min(paging.key===filterKey?paging.page:1,totalPages);
   const visible=selected.slice((page-1)*projectListPageSize,page*projectListPageSize);
@@ -246,7 +251,7 @@ export function LeadershipDashboard({ data, error, now, notice = '', busy = '', 
     <section aria-label={term('Projects')} className="mt-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold text-slate-950">{term(stage === 'all' ? 'All projects' : projectStages.find(item => item.id === stage)?.label)} <span className="font-normal text-slate-500">· {formatNumber(selected.length)}</span></h2>{(stage !== 'all' || scope !== 'all' || search || registration.month || registration.creator || outdoorFilter.salesperson) && <button type="button" onClick={reset} className="min-h-11 text-sm font-semibold text-blue-700">{term('Clear filters')}</button>}</div>
       {!selected.length ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center"><p className="text-sm text-slate-600">{term('No projects match this view.')}</p><button type="button" onClick={reset} className="mt-3 min-h-11 text-sm font-semibold text-blue-700">{term('Show all projects')}</button></div> : <div className="grid grid-cols-1 gap-3">
-        {visible.map(project => <ProjectRow key={project.id} project={project} data={data} leadership={leadership} overdue={overdue(project)} busy={busy} onDelete={onDelete} onProjectSaved={onProjectSaved} onClientNameSaved={onClientNameSaved} onIndoorSalesSaved={onIndoorSalesSaved}/>)}
+        {visible.map(project => <ProjectRow key={project.id} project={project} data={data} leadership={leadership} overdue={overdue(project)} busy={busy} onDelete={onDelete} onProjectSaved={onProjectSaved} onClientNameSaved={onClientNameSaved} onClientPhoneSaved={onClientPhoneSaved} onIndoorSalesSaved={onIndoorSalesSaved}/>)}
       </div>}
       {totalPages>1&&<nav aria-label={term('Project pages')} className="mt-5 flex flex-wrap items-center justify-between gap-3"><button type="button" className={secondary} disabled={page<=1} onClick={()=>setPaging({key:filterKey,page:page-1})}>{term('Previous')}</button><p className="text-sm text-slate-600">{term('Page {page} of {pages}',{page:formatNumber(page),pages:formatNumber(totalPages)})}</p><button type="button" className={secondary} disabled={page>=totalPages} onClick={()=>setPaging({key:filterKey,page:page+1})}>{term('Next')}</button></nav>}
     </section>

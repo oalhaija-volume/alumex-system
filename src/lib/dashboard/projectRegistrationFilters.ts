@@ -1,4 +1,7 @@
+import { projectRegistrationDate } from '@/lib/workflow/projectDate';
+
 export type ProjectRegistration = {
+  project_date?: string | null;
   created_at?: string | null;
   created_by?: string | null;
   registeredBy?: string | null;
@@ -20,7 +23,7 @@ export function projectRegistrationOptions(projects: readonly ProjectRegistratio
   const months = new Set<string>();
   const creators = new Map<string, string>();
   for (const project of projects) {
-    const month = projectCreationMonth(project.created_at);
+    const month = projectCreationMonth(projectRegistrationDate(project));
     if (month) months.add(month);
     if (project.created_by) creators.set(project.created_by, project.registeredBy || 'Employee');
   }
@@ -31,5 +34,5 @@ export function projectRegistrationOptions(projects: readonly ProjectRegistratio
 }
 
 export function matchesProjectRegistration(project: ProjectRegistration, month: string, creator: string) {
-  return (!month || projectCreationMonth(project.created_at) === month) && (!creator || project.created_by === creator);
+  return (!month || projectCreationMonth(projectRegistrationDate(project)) === month) && (!creator || project.created_by === creator);
 }

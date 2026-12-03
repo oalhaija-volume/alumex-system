@@ -1,5 +1,6 @@
 'use client';
 import type { ReactNode } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { projectStages } from '@/lib/workflow/stages';
 import { field } from './ui';
@@ -25,6 +26,7 @@ type Props = {
 
 export function DashboardProjectFilters({ search, onSearch, filter, onFilter, onClear, count, total, filterLabel = 'Project stage', options = projectStages, contactSearch = true, collapsible = false, children, registration }: Props) {
   const { term, formatNumber, locale } = useI18n();
+  const [expanded,setExpanded]=useNavigationState('projectFilters.expanded',false);
   const monthLabel = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-IQ' : 'en-GB', { month: 'long', year: 'numeric', calendar: 'gregory', numberingSystem: 'latn', timeZone: 'Asia/Baghdad' });
   const searchControl = <label className="block min-w-0 text-sm font-medium text-slate-700">{term('Find a project')}
     <input type="search" value={search} onChange={event => onSearch(event.target.value)} placeholder={term(contactSearch ? 'Name, project number, phone or address' : 'Project name or number')} className={field} />
@@ -52,7 +54,7 @@ export function DashboardProjectFilters({ search, onSearch, filter, onFilter, on
 
   if (collapsible) return <section aria-label={term('Project filters')} className="mb-5 rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
     {searchControl}
-    <details className="group mt-4 rounded-md border border-slate-200">
+    <details open={expanded} onToggle={event=>setExpanded(event.currentTarget.open)} className="group mt-4 rounded-md border border-slate-200">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-md px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 items-center gap-2">
           <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-4 shrink-0"><path strokeLinecap="round" d="M4 6h16M7 12h10M10 18h4" /></svg>

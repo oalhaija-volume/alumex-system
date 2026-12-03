@@ -1,5 +1,6 @@
 'use client';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useNavigationState } from '@/components/navigation/useNavigationState';
 import {
   outdoorProjectOptions,
   projectOutdoorSalesOrigin,
@@ -13,8 +14,8 @@ export function useOutdoorSalesProjectFilters<T extends OutdoorAttributedProject
   directory?: readonly OutdoorSalesPerson[],
   candidates: readonly T[] = projects,
 ) {
-  const [salesperson, setSalesperson] = useState('');
-  const [order, setOrder] = useState<'newest' | 'oldest'>('newest');
+  const [salesperson, setSalesperson] = useNavigationState('outdoor.salesperson','');
+  const [order, setOrder] = useNavigationState<'newest' | 'oldest'>('outdoor.order','newest');
   const options = useMemo(() => outdoorProjectOptions(projects, directory), [projects, directory]);
   const filteredProjects = useMemo(() => sortProjectsByRegistration(
     candidates.filter(project => !salesperson || projectOutdoorSalesOrigin(project, directory)?.id === salesperson),

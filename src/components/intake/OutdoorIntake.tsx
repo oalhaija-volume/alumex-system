@@ -9,20 +9,21 @@ import { useMobileOutdoor } from "@/components/workflow/MobileOutdoorContext";
 import { fieldFetch,isFieldOnline,isDeviceWorkspace,prepareOffline } from "@/lib/offline/client";
 import { readFieldState } from "@/lib/offline/store";
 import type { FieldState } from "@/lib/offline/types";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/i18n/I18nProvider";
 import { ProjectLocationPicker } from "@/components/projects/ProjectLocationPicker";
 import { canAccessCRM } from '@/lib/auth/permissions';
 import Link from "next/link";
-import { normalizeReadinessNote } from '@/lib/intake/readinessNote';
+import { baghdadToday, normalizeReadinessNote } from '@/lib/intake/readinessNote';
 import { canAssignLegacyOutdoorSales, normalizeLegacyOutdoorSalesId } from '@/lib/intake/legacyOutdoorSales';
+import { canRegisterOldProject, normalizeOldProjectDate } from '@/lib/intake/projectDate';
 
 
 type IntakeEmployeeState = Pick<FieldState, 'actor' | 'outdoorSales'>;
 
 export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { initialEmployeeState?: IntakeEmployeeState | null;onRegistered?:(projectId:string)=>void }) {
   const mobileOutdoor = useMobileOutdoor();
-  const { t, term,errorMessage,formatDateTime } = useI18n();
+  const { t, term,errorMessage,formatDateTime,formatDate } = useI18n();
 
   const [projectBranch,setProjectBranch] = useState<ProjectBranch|''>('');
   const [projectGovernorate,setProjectGovernorate] = useState<ProjectGovernorate|''>('');
@@ -35,9 +36,13 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const [location, setLocation] = useState<{ latitude: number | null; longitude: number | null }>({ latitude: null, longitude: null });
   const [readiness, setReadiness] = useState<"ready" | "not_ready" | "">("");
   const [readinessNote, setReadinessNote] = useState('');
+  const [isOldProject, setIsOldProject] = useState(false);
+  const [originalProjectDate, setOriginalProjectDate] = useState('');
+  const [projectDateError, setProjectDateError] = useState('');
+  const projectDateInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState<{projectId:string;pending:boolean;registeredBy:string;createdAt?:string;legacyOutdoorSalesOwner?:string|null}|null>(null);
+  const [saved, setSaved] = useState<{projectId:string;pending:boolean;registeredBy:string;createdAt?:string;projectDate?:string;legacyOutdoorSalesOwner?:string|null}|null>(null);
   const [offline,setOffline]=useState(false);
   const [cachedEmployeeState,setCachedEmployeeState]=useState<IntakeEmployeeState|null>(null);
   // Refreshed server data must immediately replace the previous account or
@@ -55,6 +60,7 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const allowedProjectBranches = employeeState ? outdoorProjectBranches(employeeState.actor,rotationDate) : [];
   const projectOutdoorSales = employeeState?.outdoorSales?.filter(employee => projectBranch && canAccessProjectBranch({role:'Outdoor Sales',branch:employee.branch},projectBranch)) ?? [];
   const canCreditLegacyProject=canAssignLegacyOutdoorSales(actorRole);
+  const canDateOldProject=canRegisterOldProject(actorRole)&&!isDeviceWorkspace();
   const legacyOwner=legacyProject&&canCreditLegacyProject?projectOutdoorSales.find(employee=>employee.id===legacyOutdoorSalesId):undefined;
   const addressOnly = employeeState?.actor.role === 'Outdoor Sales' && (offline || offlineAddressStarted);
   const needsReadinessNote = employeeState?.actor.role === 'Outdoor Sales' && readiness === 'not_ready';
@@ -120,6 +126,17 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
       if(legacyProject&&canCreditLegacyProject&&!legacyOwner)throw new Error('Choose the Outdoor Sales employee who originally brought this project.');
       creditedOutdoorSalesId=normalizeLegacyOutdoorSalesId(legacyProject&&canCreditLegacyProject?legacyOutdoorSalesId:null,employeeState.actor.role);
     }catch(cause){setError((cause as Error).message);return;}
+    let historicalDate: ReturnType<typeof normalizeOldProjectDate>;
+    try {
+      if (isOldProject && projectDateInput.current?.validity.badInput) throw new Error('Choose a valid original project date.');
+      historicalDate = normalizeOldProjectDate(isOldProject ? { isOldProject: true, projectDate: originalProjectDate } : {}, employeeState.actor.role);
+    } catch (cause) {
+      setProjectDateError((cause as Error).message);
+      setError('');
+      projectDateInput.current?.focus();
+      return;
+    }
+    setProjectDateError('');
     setSaving(true);
     setError("");
     try {
@@ -133,6 +150,7 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
           client: { clientType, clientName: name.trim(), mobile: phone.trim() },
           project: {
             projectName: name.trim(),
+            ...(historicalDate ?? {}),
             ...(creditedOutdoorSalesId?{legacyOutdoorSalesId:creditedOutdoorSalesId}:{}),
             branch,...(branch==='Governorates'?{governorate}:{}),
             ...(employeeState.actor.role==='Outdoor Sales'?{buildingType}:{}),
@@ -149,7 +167,7 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
       if (!response.ok || !result.projectId) throw new Error(result.error || t("intake.errors.save"));
       if ((readiness === 'ready' && !collectsMeasurements) || (readiness === 'not_ready' && !canAccessCRM(employeeState.actor.role))) {
         const registered=(await readFieldState().catch(()=>null))?.projects.find(project=>project.id===result.projectId);
-        setSaved({projectId:result.projectId,pending:!!result.pending,registeredBy:registered?.registeredBy??employeeState.actor.name,createdAt:registered?.created_at,legacyOutdoorSalesOwner:registered?.legacyOutdoorSalesOwner??legacyOwner?.name});
+        setSaved({projectId:result.projectId,pending:!!result.pending,registeredBy:registered?.registeredBy??employeeState.actor.name,createdAt:registered?.created_at,projectDate:historicalDate?.projectDate,legacyOutdoorSalesOwner:registered?.legacyOutdoorSalesOwner??legacyOwner?.name});
         return;
       }
       if(readiness==='ready'&&onRegistered){onRegistered(result.projectId);return;}
@@ -167,10 +185,11 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
       <h1 className="text-xl font-bold text-slate-950">{t("registration.saved")}</h1>
       <p className="text-slate-600">{readiness === 'not_ready' ? term('The project is in the CRM queue. Indoor Sales will follow up until the site is ready for measurements.') : assignedEmployee ? term('The project is assigned to {name} for initial measurements.',{name:assignedEmployee.name}) : term('The project is ready. Outdoor Sales will collect the initial measurements.')}</p>
       <p className="text-sm text-slate-600">{term('Created by')} <bdi>{saved.registeredBy==='Employee'?term('Employee'):saved.registeredBy}</bdi>{saved.createdAt&&<time dateTime={saved.createdAt} dir="ltr" className="mt-1 block w-fit max-w-full">{formatDateTime(saved.createdAt)}</time>}</p>
+      {saved.projectDate&&<p className="text-sm text-slate-700">{term('Old project')} · {term('Project date')}: <time dateTime={saved.projectDate} dir="ltr">{formatDate(saved.projectDate)}</time></p>}
       {saved.legacyOutdoorSalesOwner&&<p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900">{term('Original Outdoor Sales owner')}: <bdi className="font-semibold">{saved.legacyOutdoorSalesOwner}</bdi></p>}
       {saved.pending && <p className="text-sm text-amber-800">{term('Saved on device · Pending sync')}</p>}
       <Link href={!canAccessCRM(employeeState?.actor.role) ? (saved.pending || offline ? "/offline?path=/dashboard" : "/dashboard") : saved.pending || offline ? '/offline?path=/mini-crm' : `/mini-crm#project-${saved.projectId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-700">{term(canAccessCRM(employeeState?.actor.role)?'Open follow-ups':mobileOutdoor?'Measurement assignments':'Dashboard')}</Link>
-      <button type="button" onClick={() => { setProjectBranch(''); setProjectGovernorate(''); setBuildingType(''); setClientType("individual"); setName(""); setPhone(""); setLocation({latitude:null,longitude:null}); setSiteAddress(""); setOfflineAddressStarted(false); setReadiness(""); setReadinessNote(''); setAssignedOutdoorSalesId(''); setLegacyProject(false); setLegacyOutdoorSalesId(''); setSaved(null); }} className="flex min-h-12 w-full items-center justify-center rounded-md bg-blue-600 px-4 font-semibold text-white">{t("registration.another")}</button>
+      <button type="button" onClick={() => { setProjectBranch(''); setProjectGovernorate(''); setBuildingType(''); setClientType("individual"); setName(""); setPhone(""); setLocation({latitude:null,longitude:null}); setSiteAddress(""); setOfflineAddressStarted(false); setReadiness(""); setReadinessNote(''); setIsOldProject(false); setOriginalProjectDate(''); setProjectDateError(''); setAssignedOutdoorSalesId(''); setLegacyProject(false); setLegacyOutdoorSalesId(''); setSaved(null); }} className="flex min-h-12 w-full items-center justify-center rounded-md bg-blue-600 px-4 font-semibold text-white">{t("registration.another")}</button>
     </section>
   );
 
@@ -181,6 +200,19 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
         <p className="mt-2 text-sm leading-6 text-slate-500">{t("registration.description")}</p>
       </header>
       <fieldset disabled={saving} className="min-w-0 space-y-6 rounded-lg bg-white sm:border sm:border-slate-200 sm:p-7">
+        {canDateOldProject&&<section aria-label={term('Project date')} className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+          <label htmlFor="old-project" className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-slate-900">
+            <input id="old-project" type="checkbox" checked={isOldProject} onChange={event=>{setIsOldProject(event.target.checked);setOriginalProjectDate('');setProjectDateError('');setError('');}} aria-controls={isOldProject?'old-project-date-fields':undefined} aria-describedby="old-project-help" className="h-4 w-4 shrink-0 accent-blue-600"/>
+            <span>{term('Old project')}</span>
+          </label>
+          <p id="old-project-help" className="mt-1 text-xs leading-5 text-slate-600">{term('Select this when entering an older project. Choose its original date; the system records when you enter it separately.')}</p>
+          {isOldProject&&<div id="old-project-date-fields" className="mt-4">
+            <label htmlFor="original-project-date" className="block text-sm font-medium text-slate-800">{term('Original project date')} {term('(required)')}</label>
+            <input ref={projectDateInput} id="original-project-date" name="projectDate" type="date" required max={baghdadToday()} value={originalProjectDate} onChange={event=>{setOriginalProjectDate(event.target.value);setProjectDateError('');}} dir="ltr" aria-invalid={!!projectDateError} aria-describedby={`old-project-date-help${projectDateError?' old-project-date-error':''}`} className="mt-2 min-h-12 w-full min-w-0 rounded-md border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-100"/>
+            <p id="old-project-date-help" className="mt-2 text-xs leading-5 text-slate-600">{term('This date is used in project lists and month filters.')}</p>
+            {projectDateError&&<p id="old-project-date-error" role="alert" className="mt-2 text-sm leading-6 text-red-700">{errorMessage(projectDateError)}</p>}
+          </div>}
+        </section>}
         {canCreditLegacyProject&&<section aria-label={term('Pre-system project ownership')} className="rounded-lg border-2 border-red-300 bg-red-50 p-4 text-red-900">
           <h2 className="text-sm font-semibold">{term('Pre-system project ownership')}</h2>
           <label htmlFor="legacy-outdoor-project" className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 text-sm font-medium leading-6">

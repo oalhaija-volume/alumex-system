@@ -1,6 +1,7 @@
 import type { SalesWorkspaceData } from '@/lib/offline/types';
 import { matchesProjectSearch } from '@/lib/dashboard/projectSearch';
 import { projectOutdoorSalesOrigin, type OutdoorSalesPerson } from '@/lib/dashboard/outdoorProjectFilters';
+import { projectRegistrationTimestamp } from '@/lib/workflow/projectDate';
 
 export const projectListPageSize = 25;
 export type ProjectListQuery = { page: number; pageSize: number; q: string; salesperson: string; order: 'newest' | 'oldest'; focus?: string };
@@ -38,7 +39,7 @@ type SearchRow = Parameters<typeof matchesProjectSearch>[0] & Parameters<typeof 
 export function selectProjectListPage<T extends SearchRow>(rows: T[], query: ProjectListQuery, directory: OutdoorSalesPerson[]) {
  const filtered = rows.filter(row => matchesProjectSearch(row, query.q) && (!query.salesperson || projectOutdoorSalesOrigin(row, directory)?.id === query.salesperson));
  filtered.sort((a, b) => {
-  const compared = a.created_at.localeCompare(b.created_at);
+  const compared = projectRegistrationTimestamp(a) - projectRegistrationTimestamp(b);
   return (query.order === 'oldest' ? compared : -compared) || a.id.localeCompare(b.id);
  });
  const totalPages = Math.max(1, Math.ceil(filtered.length / query.pageSize));

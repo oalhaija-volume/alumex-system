@@ -8,6 +8,7 @@ import { normalizeBuildingType } from '@/lib/intake/buildingType';
 import { canCancelProject, normalizeClientCancellation, canDelayMeasurements, canResumeMeasurements, normalizeMeasurementDelay } from '@/lib/measurements/measurementDelay';
 import { normalizeReadinessNote } from '@/lib/intake/readinessNote';
 import { normalizeLegacyOutdoorSalesId } from '@/lib/intake/legacyOutdoorSales';
+import { normalizeOldProjectDate } from '@/lib/intake/projectDate';
 import { canAccessCRM } from '@/lib/auth/permissions';
 import { canAccessProjectBranch, canAccessProjectRow, canOwnProjectFollowUp, effectiveProjectBranch, hasMeasurementRotationException } from '@/lib/auth/projectBranchAccess';
 import { isOutdoorAssignmentMember } from '@/lib/auth/outdoorTeams';
@@ -283,6 +284,7 @@ export async function saveFieldChange(action:FieldChange['action'],projectId:str
   const measurementReports=[...(s.measurementReports??[])];let projects=[...s.projects];const openings=[...s.openings];let p=projects.find(p=>p.id===projectId);
   if(action==='register'){
    const client=payload.client as Record<string,unknown>,project=payload.project as Record<string,unknown>;
+   if(normalizeOldProjectDate(project,s.actor.role))throw new Error('Register old projects through the online system.');
    const branch=normalizeOutdoorProjectBranch(s.actor,project.branch??outdoorSalesBranch(s.actor)??s.actor.branch);
    const governorate=normalizeProjectGovernorate(branch,project.governorate,s.actor);
    const buildingType=normalizeBuildingType(project.buildingType,s.actor.role==='Outdoor Sales');
@@ -416,6 +418,19 @@ export async function fieldFetch(url:string,init?:RequestInit):Promise<Response>
  if(!isOfflineDevice())return fetch(url,init);
  const indoor=isIndoorOnlineUser(activeFieldUser());
  const actor=await readFieldState().catch(error=>{if(indoor)return null;throw error;});
+ // Historical imports must use the versioned server RPC. A queued registration
+ // sent to an older server could otherwise lose its original project date.
+ if(url==='/api/sales-intake'&&init?.method==='POST'){
+  let project:Record<string,unknown>|null=null;
+  let expectedActorId:string|undefined;
+  try{const body=JSON.parse(String(init.body??'{}'));if(typeof body?.registrationActorId==='string')expectedActorId=body.registrationActorId;if(body?.project&&typeof body.project==='object'&&!Array.isArray(body.project))project=body.project;}catch{/* The existing transport validates malformed bodies below. */}
+  if(project&&(Object.hasOwn(project,'isOldProject')||Object.hasOwn(project,'projectDate'))){
+   if(expectedActorId&&((actor&&actor.actor.id!==expectedActorId)||(activeFieldUser()&&activeFieldUser()!==expectedActorId)))return Response.json({error:'Sign in with the employee who opened this registration form.'},{status:409});
+   if(!navigator.onLine)return Response.json({error:'Connect to the internet before registering an old project.'},{status:503});
+   try{const response=await fetch(url,{...init,cache:'no-store'});connection(true);return response;}
+   catch(error){if(init.signal?.aborted)throw error;connection(false);return Response.json({error:'Connect to the internet before registering an old project.'},{status:503});}
+  }
+ }
  if(indoor||actor&&!canUseOfflineWorkspace(actor.actor.role)){
   // Indoor Sales always reads and writes the server. Legacy queued work is
   // handled only by the recovery flow and must never mask current server data.

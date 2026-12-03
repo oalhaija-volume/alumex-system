@@ -17,6 +17,7 @@ function load(path, dependencies = {}) {
 }
 
 const { appRoles } = load('../src/lib/auth/roles.ts');
+const reportRoles = ['Admin', 'Company Owner', 'Sales Director'];
 const permissions = load('../src/lib/auth/permissions.ts');
 const scope = load('../src/lib/systemScope.ts');
 const { navItems } = load('../src/data/ui.ts');
@@ -27,9 +28,9 @@ test('contract sales is discoverable in both active navigation registries', () =
   assert.deepEqual(navItems.filter(item => item.href === '/contract-sales').map(item => item.labelKey), ['nav.contractSales']);
 });
 
-test('only Admin and Company Owner have route permission, including when other roles have page overrides', () => {
+test('only Admin, Company Owner and Sales Director have route permission, including when other roles have page overrides', () => {
   for (const role of [...appRoles, null]) {
-    const allowed = role === 'Admin' || role === 'Company Owner';
+    const allowed = reportRoles.includes(role);
     assert.equal(permissions.canAccessRoute('/contract-sales', role), allowed, String(role));
     assert.equal(permissions.canAccessRouteWithOverrides('/contract-sales', role, [{ route_path: '/contract-sales', can_access: true }]), allowed, `${role} override`);
   }
@@ -49,7 +50,7 @@ test('the server page rejects a denied strict profile check before rendering the
   assert.equal(guardCalls, 1);
 });
 
-for (const role of ['Admin', 'Company Owner']) test(`${role} server page uses the strict guard and the existing authenticated shell`, async () => {
+for (const role of reportRoles) test(`${role} server page uses the strict guard and the existing authenticated shell`, async () => {
   const Shell = () => null, Report = () => null;
   const { default: Page } = load('../src/app/contract-sales/page.tsx', {
     'react/jsx-runtime': jsx,

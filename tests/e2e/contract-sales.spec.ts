@@ -3,8 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
-import type { AppRole } from '../../src/lib/auth/roles';
-import { buildContractSalesData, parseContractSalesQuery, type ContractSalesRecord, type ContractSalesRow } from '../../src/lib/reports/contractSales';
+import { appRoles, type AppRole } from '../../src/lib/auth/roles';
+import { buildContractSalesData, canViewContractSalesRole, parseContractSalesQuery, type ContractSalesRecord, type ContractSalesRow } from '../../src/lib/reports/contractSales';
 
 // Browser plugin unavailable. These fixtures render the actual report and
 // navigation with local production styles. Every API is read-only and mocked;
@@ -33,7 +33,7 @@ test.beforeAll(async () => {
   test.setTimeout(60000);
   mkdirSync(output, { recursive: true });
   writeFileSync(resolve(output, 'entry.tsx'), `import React from 'react';import{createRoot}from'react-dom/client';import{I18nProvider}from'@/components/i18n/I18nProvider';import{RegistrationShell}from'@/components/intake/RegistrationShell';import{ContractSalesWorkspace}from'@/components/workflow/ContractSalesWorkspace';createRoot(document.getElementById('root')!).render(<I18nProvider><RegistrationShell role={window.__qaContractSalesRole} userName="Contract sales QA fixture">{window.__qaContractSalesShellOnly?<h1 className="p-8 text-2xl">Navigation fixture</h1>:<ContractSalesWorkspace/>}</RegistrationShell></I18nProvider>);`);
-  writeFileSync(resolve(output, 'navigation.ts'), 'export function usePathname(){return window.location.pathname;}');
+  writeFileSync(resolve(output, 'navigation.ts'), 'export function usePathname(){return window.location.pathname;}export function useRouter(){return{push(path){window.location.assign(path);},refresh(){}};}');
   writeFileSync(resolve(output, 'loader.cjs'), "const ts=require('typescript');module.exports=function(source){return ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;};");
   const require = createRequire(resolve('package.json'));
   const { webpack } = require('next/dist/compiled/webpack/webpack');
@@ -48,6 +48,7 @@ test.beforeAll(async () => {
 
 async function mount(page: Page, context: BrowserContext, request: APIRequestContext, locale: 'en' | 'ar', options: FixtureOptions = {}) {
   const role = options.role ?? 'Admin';
+  const reportAllowed = canViewContractSalesRole(role) && !options.forbidden;
   const actor = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Contract sales QA fixture', role, branch: 'Karkh' };
   const messages = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8'));
   const term = (key: string) => messages.terms[key] ?? key;
@@ -91,10 +92,10 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
     if (url.pathname === '/api/contract-sales') {
       if (req.method() === 'HEAD') {
         headChecks++;
-        return route.fulfill({ status: options.forbidden ? 403 : 204 });
+        return route.fulfill({ status: reportAllowed ? 204 : 403 });
       }
       loads++; queries.push(url.searchParams);
-      if (options.forbidden) return route.fulfill({ status: 403, json: { error: 'You do not have permission to view contract sales.' } });
+      if (!reportAllowed) return route.fulfill({ status: 403, json: { error: 'You do not have permission to view contract sales.' } });
       if (options.failFirst && loads === 1) return route.fulfill({ status: 500, json: { error: 'Unable to load contract sales.' } });
       try { return route.fulfill({ json: buildContractSalesData(signedRows, parseContractSalesQuery(url.searchParams)) }); }
       catch (error) { return route.fulfill({ status: 400, json: { error: error instanceof Error ? error.message : 'Invalid report query.' } }); }
@@ -103,6 +104,7 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
     if (url.pathname === '/api/offline/quotations') return route.fulfill({ json: { actor, downloadedAt: '2026-12-01T10:00:00Z', complete: true, nextCursor: null, catalog: [], quotations: [] } });
     if (url.pathname === '/api/workspace') return route.fulfill({ json: { actor, projects: [], indoorSales: [], outdoorSales: [] } });
     if (url.pathname === '/api/notifications') return route.fulfill({ json: { userId: actor.id, role, notifications: [], unreadCount: 0 } });
+    if (url.pathname === '/api/catalog/access') return route.fulfill({ json: { canEdit: false } });
     if (url.pathname.startsWith('/api/')) { unexpected.push(req.method() + ' ' + url.pathname); return route.fulfill({ status: 404, json: { error: 'Unexpected API blocked' } }); }
     return route.continue();
   });
@@ -112,7 +114,7 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
   return { term, records, errors, unexpected, queries, loads: () => loads, headChecks: () => headChecks };
 }
 
-for (const locale of ['en', 'ar'] as const) for (const role of ['Admin', 'Company Owner'] as const) test(`${locale}: ${role} sees signed contract sales and both issuing branches`, async ({ page, context, request }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) for (const role of ['Admin', 'Company Owner', 'Sales Director'] as const) test(`${locale}: ${role} sees signed contract sales and both issuing branches`, async ({ page, context, request }, testInfo) => {
   const f = await mount(page, context, request, locale, { role });
   const combined = page.locator('[data-contract-sales-combined]');
   const rasafa = page.locator('[data-contract-sales-branch="Rasafa"]');
@@ -158,12 +160,22 @@ for (const locale of ['en', 'ar'] as const) for (const role of ['Admin', 'Compan
 
 for (const locale of ['en', 'ar'] as const) test(`${locale}: unrelated roles have no contract sales navigation`, async ({ page, context, request }) => {
   test.setTimeout(60000);
-  for (const role of ['CEO', 'Sales Director', 'Indoor Sales', 'Operations Manager'] as const) {
+  for (const role of appRoles.filter(role => !canViewContractSalesRole(role))) {
     await context.unrouteAll({ behavior: 'wait' });
     const f = await mount(page, context, request, locale, { role, shellOnly: true });
     await expect(page.locator('a[href="/contract-sales"]')).toHaveCount(0);
     assert.equal(f.loads(), 0); assert.equal(f.headChecks(), 0); expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
   }
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: a saved report URL cannot disclose sales to a denied role`, async ({ page, context, request }) => {
+  const f = await mount(page, context, request, locale, { role: 'CEO' });
+  await expect(page.locator('section.sales-document').getByRole('alert')).toContainText(f.term('You do not have permission to view contract sales.'));
+  await expect(page.locator('a[href="/contract-sales"]')).toHaveCount(0);
+  await expect(page.locator('[data-contract-sales-row]')).toHaveCount(0);
+  await expect(page.locator('[data-contract-sales-combined]')).toHaveCount(0);
+  expect(f.headChecks()).toBe(0);
+  expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
 });
 
 for (const locale of ['en', 'ar'] as const) test(`${locale}: Baghdad signing dates include both midnight boundaries and list branch preserves both summaries`, async ({ page, context, request }, testInfo) => {

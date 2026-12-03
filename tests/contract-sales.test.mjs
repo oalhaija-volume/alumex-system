@@ -24,6 +24,9 @@ function modules(dependencies = {}, clock = Date) {
 }
 
 const domain = modules()('src/lib/reports/contractSales');
+const { appRoles } = modules()('src/lib/auth/roles');
+const reportRoles = ['Admin', 'Company Owner', 'Sales Director'];
+const deniedReportRoles = [...appRoles.filter(role => !reportRoles.includes(role)), 'Sales User', 'admin', '', null, undefined];
 const all = domain.parseContractSalesQuery(new URLSearchParams());
 const signedAt = '2026-12-01T09:15:00.000Z';
 function row(id, branch = 'Rasafa', patch = {}) {
@@ -44,17 +47,21 @@ function freeze(value) {
   return value;
 }
 
-test('raw access accepts only active Admin and Company Owner profiles', () => {
-  for (const role of ['Admin', 'Company Owner']) {
+test('raw access accepts only active Admin, Company Owner and Sales Director profiles', () => {
+  assert.deepEqual(domain.contractSalesRoles, reportRoles);
+  for (const role of reportRoles) {
     assert.equal(domain.canViewContractSalesRole(role), true);
     assert.equal(domain.canViewContractSales({ role, is_active: true, status: 'Active' }), true);
   }
-  for (const role of ['CEO', 'Sales Director', 'Indoor Sales', 'Sales Manager', 'Sales User', 'admin', '', null, undefined]) {
+  for (const role of deniedReportRoles) {
     assert.equal(domain.canViewContractSalesRole(role), false);
-    assert.equal(domain.canViewContractSales({ role, is_active: true }), false);
+    assert.equal(domain.canViewContractSales({ role, is_active: true, status: 'Active' }), false);
   }
-  for (const profile of [null, undefined, { role: 'Admin' }, { role: 'Admin', is_active: false }, { role: 'Company Owner', is_active: null }, ...['Inactive', 'Disabled', 'active', null, undefined].map(status => ({ role: 'Admin', is_active: true, status }))]) {
-    assert.equal(domain.canViewContractSales(profile), false);
+  for (const profile of [null, undefined]) assert.equal(domain.canViewContractSales(profile), false);
+  for (const role of reportRoles) {
+    for (const profile of [{ role }, { role, is_active: false, status: 'Active' }, { role, is_active: null, status: 'Active' }, ...['Inactive', 'Disabled', 'active', null, undefined].map(status => ({ role, is_active: true, status }))]) {
+      assert.equal(domain.canViewContractSales(profile), false, `${role}: ${JSON.stringify(profile)}`);
+    }
   }
 });
 
@@ -220,23 +227,29 @@ function fixture({
   return { reads, allowedRoles, load, head: () => load('src/app/api/contract-sales/route').HEAD(), get: (query = '') => load('src/app/api/contract-sales/route').GET(new Request(`http://localhost:3003/api/contract-sales${query ? `?${query}` : ''}`)) };
 }
 
-test('API permits only the two raw roles and never relies on normalized/seed-account Admin privilege', async () => {
-  for (const role of ['Admin', 'Company Owner']) {
+test('API permits only the three raw roles and never relies on normalized/seed-account Admin privilege', async () => {
+  for (const role of reportRoles) {
     const x = fixture({ role });
     const response = await x.get();
     assert.equal(response.status, 200);
-    assert.deepEqual(x.allowedRoles, [['Admin', 'Company Owner']]);
+    assert.deepEqual(x.allowedRoles, [reportRoles]);
     assert.equal(response.headers['Cache-Control'], 'private, no-store');
   }
-  for (const role of ['CEO', 'Sales Director', 'Indoor Sales', 'Sales Manager', 'Finance / Accountant', 'Outdoor Sales', 'HR', null]) {
+  for (const role of deniedReportRoles) {
     const x = fixture({ role: 'Admin', profile: { role, is_active: true, status: 'Active' } });
-    assert.equal((await x.get()).status, 403, `Raw ${role} must not inherit normalized Admin access`);
+    const response = await x.get();
+    assert.equal(response.status, 403, `Raw ${role} must not inherit normalized Admin access`);
+    assert.equal(response.headers['Cache-Control'], 'private, no-store');
+    assert.doesNotMatch(JSON.stringify(response.body), /PRIVATE_|1250000|"records"|"combined"/);
     assert.equal(x.reads.length, 0);
   }
 });
 
 test('API fails closed on missing/inactive profiles and authentication errors before any workflow reads', async () => {
-  for (const profile of [null, { role: 'Admin', is_active: false }, { role: 'Company Owner', is_active: true, status: 'Inactive' }, { role: 'Admin', is_active: null }, ...[null, undefined, 'Unknown'].map(status => ({ role: 'Admin', is_active: true, status }))]) {
+  for (const profile of [null, ...reportRoles.flatMap(role => [
+    { role, is_active: false, status: 'Active' }, { role, is_active: null, status: 'Active' },
+    ...['Inactive', null, undefined, 'Unknown'].map(status => ({ role, is_active: true, status })),
+  ])]) {
     const x = fixture({ profile });
     assert.equal((await x.get()).status, 403);
     assert.equal(x.reads.length, 0);
@@ -310,20 +323,26 @@ test('one captured signed-at upper bound holds every database page stable agains
 });
 
 test('HEAD exposes only strict report eligibility without loading any workflow or aggregate data', async () => {
-  for (const role of ['Admin', 'Company Owner']) {
+  for (const role of reportRoles) {
     const x = fixture({ role });
     const response = await x.head();
     assert.equal(response.status, 204);
+    assert.deepEqual(x.allowedRoles, [reportRoles]);
     assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
     assert.equal(await response.text(), '');
     assert.equal(x.reads.length, 0);
   }
-  for (const role of ['CEO', 'Sales Director', 'Indoor Sales', 'Sales Manager', 'Outdoor Sales', 'HR', null]) {
+  for (const role of deniedReportRoles) {
     const x = fixture({ role: 'Admin', profile: { role, is_active: true, status: 'Active' } });
-    assert.equal((await x.head()).status, 403);
+    const response = await x.head();
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+    assert.equal(await response.text(), '');
     assert.equal(x.reads.length, 0);
   }
-  for (const profile of [null, { role: 'Admin', is_active: false, status: 'Active' }, { role: 'Admin', is_active: true }, { role: 'Company Owner', is_active: true, status: 'Inactive' }]) {
+  for (const profile of [null, ...reportRoles.flatMap(role => [
+    { role, is_active: false, status: 'Active' }, { role, is_active: true }, { role, is_active: true, status: 'Inactive' },
+  ])]) {
     const x = fixture({ profile });
     assert.equal((await x.head()).status, 403);
     assert.equal(x.reads.length, 0);

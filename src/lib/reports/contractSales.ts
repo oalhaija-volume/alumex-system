@@ -1,4 +1,4 @@
-export const contractSalesRoles = ['Admin', 'Company Owner'] as const;
+export const contractSalesRoles = ['Admin', 'Company Owner', 'Sales Director'] as const;
 export const contractSalesBranches = ['Rasafa', 'Karkh'] as const;
 export type ContractSalesBranch = typeof contractSalesBranches[number];
 
@@ -54,7 +54,7 @@ export type ContractSalesRow = {
 };
 
 export function canViewContractSalesRole(role: unknown): role is typeof contractSalesRoles[number] {
-  return role === 'Admin' || role === 'Company Owner';
+  return contractSalesRoles.some(value => value === role);
 }
 
 export function canViewContractSales(profile: {

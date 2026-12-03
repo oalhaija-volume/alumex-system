@@ -59,7 +59,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
   const menuLabel = locale === "ar" ? "القائمة الرئيسية" : "Main menu";
 
   useEffect(() => {
-    if (role !== 'Admin' && role !== 'Company Owner') return;
+    if (role !== 'Admin' && role !== 'Company Owner' && role !== 'Sales Director') return;
     const controller = new AbortController();
     void fetch('/api/contract-sales', { method: 'HEAD', cache: 'no-store', signal: controller.signal })
       .then(response => { if (!controller.signal.aborted) setContractSalesGrant({ role, allowed: response.ok }); })

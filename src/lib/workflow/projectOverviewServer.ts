@@ -2,6 +2,7 @@ import 'server-only';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/adminServer';
 import { projectOverviewRoles } from '@/lib/auth/permissions';
+import { canViewSalesPrices } from '@/lib/auth/roles';
 import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
@@ -88,7 +89,7 @@ export async function loadProjectOverview(access: Exclude<Awaited<ReturnType<typ
  const { admin, project, auth } = access;
  const warnings: string[] = [];
  const measurements = legacyFull || section === 'measurements';
- const documents = legacyFull || section === 'quotation' || section === 'contract';
+ const documents = canViewSalesPrices(auth.role) && (legacyFull || section === 'quotation' || section === 'contract');
  const [client, contacts, openings, flow, history, reports, sizeHistory, receipts, attempts, documentRevisions] = await Promise.all([
   optionalRead<ProjectOverviewClient | null>(admin.from('clients').select('id,name:client_name,mobile,alternate_mobile,address,province,city,email,notes,client_type,company_name,whatsapp,preferred_language').eq('id', project.client_id).maybeSingle(), warnings, 'Unable to load client information.', null),
   legacyFull || section === 'overview' ? rows<ProjectOverviewContact>(offset => admin.from('client_contacts').select('*').eq('client_id', project.client_id).or(`project_id.is.null,project_id.eq.${project.id}`).order('is_primary', { ascending: false }).order('id').range(offset, offset + 999), 'Unable to load project contacts.', warnings) : [],
@@ -102,7 +103,7 @@ export async function loadProjectOverview(access: Exclude<Awaited<ReturnType<typ
   measurements ? rows<OpeningSizeHistory>(offset => admin.from('opening_size_history').select('*').eq('project_id', project.id).order('changed_at', { ascending: false }).order('id').range(offset, offset + 999), 'Unable to load size change history.', warnings) : [],
   legacyFull || section === 'follow-ups' ? rows<Receipt>(offset => admin.from('field_sync_receipts').select('operation_id,project_id,actor_id,action,recorded_at,result').eq('project_id', project.id).in('action', ['follow-up', 'ready', 'assign-measurements', 'cancel-project', 'reactivate-project']).order('recorded_at', { ascending: false }).order('operation_id').range(offset, offset + 999), 'Unable to load follow-up history.', warnings) : [],
   measurements ? loadMeasurementAttempts(admin, [project.id]) : { data: null, error: null },
-  legacyFull || section === 'contract' ? loadContractDocumentRevisions(admin, project.id) : [],
+  documents && (legacyFull || section === 'contract') ? loadContractDocumentRevisions(admin, project.id) : [],
  ]);
  if (attempts.error) {
   if (missingTable(attempts.error)) warnings.push('Unable to load visit history.');

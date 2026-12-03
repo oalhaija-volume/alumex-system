@@ -100,7 +100,7 @@ test('the project overview includes only its public document revisions and prese
  const revision = { id: reportId, project_id: projectId, document_revision: 1, source_workflow_revision: 8, source_signed_at: timestamp,
   source_contract: { number: 'PRIVATE_SOURCE_CONTRACT', path: 'PRIVATE_STORAGE_PATH' }, contract: { number: 'CT-FROZEN-R1', quotation: quotation(222), terms: [] },
   format_version: 'billable-opening-schedule-v1', status: 'pending_approval', revision: 1, created_by: actorId, created_at: timestamp, approved_by: null, approved_at: null, signed_at: null, evidence: null };
- const x = fixture({ tables: { contract_document_revisions: [revision, { ...revision, id: otherId, project_id: otherId }] } });
+ const x = fixture({ role: 'Sales Director', tables: { contract_document_revisions: [revision, { ...revision, id: otherId, project_id: otherId }] } });
  const before = structuredClone(x.tables);
  const response = await x.get('?section=contract'); const data = await response.json();
  assert.equal(response.status, 200);
@@ -126,7 +126,7 @@ test('measurement photo reads are scoped to the authorized project and report', 
 });
 
 test('signed upload downloads use only the current authorized workflow and keep its path private', async () => {
- const x = fixture();
+ const x = fixture({ role: 'Sales Director' });
  const response = await x.get('?download=signed');
  assert.equal(response.status, 200); assert.equal(await response.text(), '%PDF-saved-file');
  assert.equal(response.headers.get('Content-Type'), 'application/pdf');
@@ -134,14 +134,14 @@ test('signed upload downloads use only the current authorized workflow and keep 
  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
  assert.deepEqual(x.downloads, [`${projectId}/private-signed-file`]);
  assert.deepEqual(x.reads.map(read => read.table), ['projects', 'sales_workflows']);
- const bad = fixture(); bad.tables.sales_workflows[0].evidence.path = `${otherId}/foreign-signed-file`;
+ const bad = fixture({ role: 'Sales Director' }); bad.tables.sales_workflows[0].evidence.path = `${otherId}/foreign-signed-file`;
  assert.equal((await bad.get('?download=signed')).status, 404); assert.deepEqual(bad.downloads, []);
  for (const path of [`${projectId}/../${otherId}/file`, `${projectId}/%2e%2e%2fforeign`, `${projectId}/..`, `${projectId}/`]) {
-  const unsafe = fixture(); unsafe.tables.sales_workflows[0].evidence.path = path;
+  const unsafe = fixture({ role: 'Sales Director' }); unsafe.tables.sales_workflows[0].evidence.path = path;
   assert.equal((await unsafe.get('?download=signed')).status, 404); assert.deepEqual(unsafe.downloads, []);
  }
  for (const evidence of [null, { method: 'hard_copy', signer: 'Signer' }]) {
-  const empty = fixture(); empty.tables.sales_workflows[0].evidence = evidence;
+  const empty = fixture({ role: 'Sales Director' }); empty.tables.sales_workflows[0].evidence = evidence;
   assert.equal((await empty.get('?download=signed')).status, 404); assert.deepEqual(empty.downloads, []);
  }
 });
@@ -176,7 +176,7 @@ for (const code of ['42P01', 'PGRST205']) test(`known legacy missing tables (${c
  const optional = ['client_contacts', 'sales_workflows', 'quotation_revisions', 'measurement_completion_reports', 'opening_size_history', 'field_sync_receipts'];
  const warnings = new Set();
  for (const section of ['overview', 'measurements', 'follow-ups', 'quotation', 'contract']) {
-  const x = fixture({ errors: Object.fromEntries(optional.map(table => [table, { code, message: 'Missing table' }])) });
+  const x = fixture({ role: 'Sales Director', errors: Object.fromEntries(optional.map(table => [table, { code, message: 'Missing table' }])) });
   const response = await x.get('?section='+section); const data = await response.json();
   assert.equal(response.status, 200);
   assert.equal(data.flow, null); assert.deepEqual(data.history, []); assert.deepEqual(data.measurementReports, []);
@@ -190,7 +190,7 @@ for (const code of ['42P01', 'PGRST205']) test(`known legacy missing tables (${c
 });
 
 for (const table of ['projects', 'openings', 'clients', 'profiles', 'sales_workflows', 'quotation_revisions', 'field_sync_receipts', 'measurement_completion_reports']) test(`${table} database errors are surfaced instead of pretending data is absent`, async () => {
- const x = fixture({ errors: { [table]: { code: '42501', message: 'PRIVATE_DATABASE_ERROR' } } });
+ const x = fixture({ role: 'Sales Director', errors: { [table]: { code: '42501', message: 'PRIVATE_DATABASE_ERROR' } } });
  const section = { openings: 'measurements', sales_workflows: 'contract', quotation_revisions: 'quotation', field_sync_receipts: 'follow-ups', measurement_completion_reports: 'measurements' }[table] ?? 'overview';
  const response = await x.get('?section='+section);
  assert.equal(response.status, 500);

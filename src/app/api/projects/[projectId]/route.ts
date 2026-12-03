@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hasOverviewSignedCopy, loadOverviewOpeningCapture, loadOverviewReportPhoto, loadProjectOverview, overviewHeaders, overviewUuid, projectOverviewAccess, ProjectOverviewLoadError } from '@/lib/workflow/projectOverviewServer';
 import { projectOverviewSections, type ProjectOverviewSection } from '@/lib/workflow/projectOverview';
 import type { SalesFlow } from '@/lib/workflow/types';
+import { canViewSalesPrices } from '@/lib/auth/roles';
 
 export async function GET(request: Request, { params }: { params: Promise<{ projectId: string }> }) {
  const { projectId } = await params;
@@ -9,6 +10,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ proj
  if (access.response) return access.response;
  const headers = { ...overviewHeaders, 'X-Alumex-Actor': access.auth.user.id };
  const query = new URL(request.url).searchParams;
+ if (!canViewSalesPrices(access.auth.role) && ['quotation', 'contract'].includes(query.get('section') ?? '')) {
+  return NextResponse.json({ error: 'You do not have permission to view commercial documents.' }, { status: 403, headers });
+ }
  if (query.has('opening')) {
   const openingId = query.get('opening') ?? '';
   if (!overviewUuid.test(openingId) || query.has('report') || query.has('download')) return NextResponse.json({ error: 'Project not found.' }, { status: 404, headers });
@@ -23,6 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ proj
  }
  if (query.has('download')) {
   if (query.get('download') !== 'signed') return NextResponse.json({ error: 'Signed file not found.' }, { status: 404, headers });
+  if (!canViewSalesPrices(access.auth.role)) return NextResponse.json({ error: 'You do not have permission to view commercial documents.' }, { status: 403, headers });
   const result = await access.admin.from('sales_workflows').select('evidence,signed_at,contract').eq('project_id', projectId).maybeSingle();
   if (result.error && ['42P01', 'PGRST205'].includes(result.error.code)) return NextResponse.json({ error: 'Signed file not found.' }, { status: 404, headers });
   if (result.error) return NextResponse.json({ error: 'Unable to load signed document.' }, { status: 500, headers });

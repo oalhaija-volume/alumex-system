@@ -48,8 +48,8 @@ function fixture({role='Admin',branch='Karkh',projectBranch='Karkh',authStatus=n
  return {row,reads,calls,load,get:()=>route.GET(new Request(`http://localhost:3003/api/projects/${projectId}/contract-revisions`),{params:Promise.resolve({projectId})}),post:body=>route.POST(new Request(`http://localhost:3003/api/projects/${projectId}/contract-revisions`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),{params:Promise.resolve({projectId})})};
 }
 
-test('Branch Manager can read revised documents without original/private storage snapshots',async()=>{
- const x=fixture({role:'Branch Manager'}),before=structuredClone(x.row);
+test('Sales Director can read revised documents without original/private storage snapshots',async()=>{
+ const x=fixture({role:'Sales Director'}),before=structuredClone(x.row);
  const response=await x.get(),data=await response.json();
  assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
  assert.equal(data.documentRevisions[0].contract.number,'CT-ORIGINAL-R1');
@@ -60,6 +60,16 @@ test('Branch Manager can read revised documents without original/private storage
  assert.doesNotMatch(JSON.stringify(data),/PRIVATE_/);
  assert.ok(x.reads.find(read=>read.table==='contract_document_revisions').fields.split(',').every(key=>key!=='source_contract'));
  assert.deepEqual(x.row,before);assert.deepEqual(x.calls,[]);
+});
+
+test('Branch Manager cannot retrieve priced contract revisions in any branch',async()=>{
+ for(const branch of ['Karkh','Rasafa','Najaf',null]){
+  const x=fixture({role:'Branch Manager',branch,projectBranch:branch??'Karkh'}),before=structuredClone(x.row);
+  const response=await x.get();
+  assert.equal(response.status,403);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.deepEqual(x.reads,[]);assert.deepEqual(x.calls,[]);assert.deepEqual(x.row,before);
+  assert.doesNotMatch(JSON.stringify(await response.json()),/1259160|CT-ORIGINAL|PRIVATE_/);
+ }
 });
 
 for(const role of ['Indoor Sales','Sales Manager'])test(`${role} can read same-branch corrected contract revisions without private sources`,async()=>{
@@ -96,7 +106,7 @@ test('only Admin can create revised copies while commercial employees can record
 });
 
 test('foreign-branch readers and approvers are rejected before revision or RPC access',async()=>{
- const reader=fixture({role:'Branch Manager',branch:'Rasafa'});
+ const reader=fixture({role:'CEO',branch:'Rasafa'});
  assert.equal((await reader.get()).status,404);assert.deepEqual(reader.reads.map(read=>read.table),['projects']);
  const writer=fixture({role:'Indoor Sales',branch:'Rasafa'});
  assert.equal((await writer.post({action:'approve',id:revisionId,revision:1,confirmed:true})).status,404);

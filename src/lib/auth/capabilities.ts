@@ -63,7 +63,6 @@ const capabilityRoles: Record<AppCapability, readonly AppRole[]> = {
     "Sales Manager",
     "Indoor Sales",
     "Sales Rep",
-    "Branch Manager",
   ],
   "contracts:manage": [
     "Admin",
@@ -72,7 +71,6 @@ const capabilityRoles: Record<AppCapability, readonly AppRole[]> = {
     "Sales Manager",
     "Indoor Sales",
     "Sales Rep",
-    "Branch Manager",
   ],
   "follow-ups:perform": ["Admin", "CEO", "Company Owner", "Indoor Sales", "Sales Manager", "Sales Director"],
   "audit:view": ["Admin", "Sales Director", "CEO", "Company Owner"],

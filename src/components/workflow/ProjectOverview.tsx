@@ -8,6 +8,7 @@ import { normalizeCurtainWallCapture, normalizeSkylightCapture } from '@/lib/mea
 import { followUpTypeLabel } from '@/lib/workflow/followUps';
 import { stageDetails } from '@/lib/workflow/stages';
 import { applyClientPhoneUpdate, type ClientPhoneUpdate } from '@/lib/clients/phone';
+import { canViewSalesPrices, type AppRole } from '@/lib/auth/roles';
 import type { ProjectOverviewData, ProjectOverviewOpening, ProjectOverviewOpeningCapture } from '@/lib/workflow/projectOverview';
 import { ProjectRecord } from './ProjectRecord';
 import { ClientPhoneEditor } from './ClientPhoneEditor';
@@ -156,9 +157,14 @@ function ProjectMeasurements({ data }: { data: ProjectOverviewData }) {
  </div>;
 }
 
-export function ProjectOverview({ projectId, initialSection = 'overview' }: { projectId: string; initialSection?: Section }) {
+export function ProjectOverview({ projectId, role, initialSection = 'overview' }: { projectId: string; role: AppRole; initialSection?: Section }) {
  const { term, direction } = useI18n();
- const [section, setSection] = useNavigationState<Section>(`projectOverview.${projectId}.section`,initialSection);
+ const showCommercial = canViewSalesPrices(role);
+ const visibleSections = sections.filter(item => showCommercial || (item.id !== 'quotation' && item.id !== 'contract'));
+ const [savedSection, setSection] = useNavigationState<Section>(`projectOverview.${projectId}.section`,initialSection);
+ // An earlier visit or bookmarked contract tab cannot request priced records
+ // after the current user's financial access has been removed.
+ const section = visibleSections.some(item => item.id === savedSection) ? savedSection : 'overview';
  const { data, setData, error, loading, reload } = useResource<ProjectOverviewData>(`/api/projects/${projectId}?section=${section}`);
  const matchingSection = data && (!data.section || data.section === section);
  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -166,11 +172,11 @@ export function ProjectOverview({ projectId, initialSection = 'overview' }: { pr
   <div className="mb-5 flex flex-wrap justify-between gap-3 print:hidden"><Link href="/dashboard" className={`${secondary} inline-flex items-center`}>{term('Back to dashboard')}</Link><button type="button" disabled={loading} onClick={() => void reload()} className={secondary}>{term('Refresh records')}</button></div>
   <Notice error={error}/>
    <nav aria-label={term('Project sections')} className="mb-6 print:hidden"><div role="tablist" aria-label={term('Project sections')} className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-    {sections.map((item, index) => <button key={item.id} ref={node => { tabs.current[index] = node; }} type="button" role="tab" id={`project-tab-${item.id}`} aria-controls={`project-section-${item.id}`} aria-selected={section === item.id} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)} onKeyDown={event => {
+    {visibleSections.map((item, index) => <button key={item.id} ref={node => { tabs.current[index] = node; }} type="button" role="tab" id={`project-tab-${item.id}`} aria-controls={`project-section-${item.id}`} aria-selected={section === item.id} tabIndex={section === item.id ? 0 : -1} onClick={() => setSection(item.id)} onKeyDown={event => {
      const step = event.key === 'ArrowRight' ? (direction === 'rtl' ? -1 : 1) : event.key === 'ArrowLeft' ? (direction === 'rtl' ? 1 : -1) : 0;
      if (!step && event.key !== 'Home' && event.key !== 'End') return;
-     event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? sections.length - 1 : (index + step + sections.length) % sections.length;
-     setSection(sections[next].id); tabs.current[next]?.focus();
+     event.preventDefault(); const next = event.key === 'Home' ? 0 : event.key === 'End' ? visibleSections.length - 1 : (index + step + visibleSections.length) % visibleSections.length;
+     setSection(visibleSections[next].id); tabs.current[next]?.focus();
     }} className={`min-h-11 rounded-md border px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${section === item.id ? 'border-blue-700 bg-blue-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'}`}>{term(item.label)}</button>)}
    </div></nav>
   {!data ? loading && <p role="status">{term('Loading project information…')}</p> : <>
@@ -187,7 +193,7 @@ export function ProjectOverview({ projectId, initialSection = 'overview' }: { pr
     }}/>}
     {section === 'measurements' && <ProjectMeasurements key={projectId} data={data}/>}
     {section === 'follow-ups' && <section className={card}><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-semibold">{term('Follow-up history')}</h2><FollowUpPrintButton history={data.followUps}/></div><FollowUpHistoryTable entries={data.followUps.entries}/></section>}
-    {(section === 'quotation' || section === 'contract') && <Suspense fallback={<p role="status">{term('Loading project information…')}</p>}><ProjectDocuments key={`${projectId}-${section}`} data={data} kind={section} onRevisionUpdated={updated => setData(current => current ? { ...current, documentRevisions: (current.documentRevisions ?? []).map(row => row.id === updated.id ? updated : row) } : current)}/></Suspense>}
+    {showCommercial && (section === 'quotation' || section === 'contract') && <Suspense fallback={<p role="status">{term('Loading project information…')}</p>}><ProjectDocuments key={`${projectId}-${section}`} data={data} kind={section} onRevisionUpdated={updated => setData(current => current ? { ...current, documentRevisions: (current.documentRevisions ?? []).map(row => row.id === updated.id ? updated : row) } : current)}/></Suspense>}
     </>}
    </section>
   </>}

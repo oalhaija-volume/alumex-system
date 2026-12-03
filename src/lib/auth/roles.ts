@@ -63,7 +63,6 @@ export const salesPriceRoles: AppRole[] = [
   "Sales Manager",
   "Indoor Sales",
   "Sales Rep",
-  "Branch Manager",
 ];
 
 export const financeValueRoles: AppRole[] = [

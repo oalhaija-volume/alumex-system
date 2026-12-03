@@ -3,7 +3,7 @@ import { fixture, projectId, timestamp } from './project-overview-fixture.mjs';
 // Synthetic repeated records keep before/after measurements deterministic.
 // No production data, uploads or credentials are used.
 export function performanceFixture() {
- const x=fixture();
+ const x=fixture({role:'Sales Director'});
  const original=x.tables.openings[0];
  x.tables.openings=Array.from({length:30},(_,index)=>({...structuredClone(original),
   id:'cccccccc-cccc-4ccc-8ccc-'+String(index+1).padStart(12,'0'),

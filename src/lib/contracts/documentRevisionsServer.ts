@@ -1,7 +1,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/adminServer';
-import { projectOverviewRoles, quotationRoles, type AppRole } from '@/lib/auth/permissions';
+import { quotationRoles, type AppRole } from '@/lib/auth/permissions';
 import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
@@ -66,7 +66,7 @@ export function contractRevisionWriteAccess(projectId: string, create: boolean) 
 }
 
 export function contractRevisionReadAccess(projectId: string) {
- return contractRevisionAccess(projectId, [...projectOverviewRoles, ...quotationRoles]);
+ return contractRevisionAccess(projectId, quotationRoles);
 }
 
 export function normalizedRevisionEvidence(input: unknown): Json {

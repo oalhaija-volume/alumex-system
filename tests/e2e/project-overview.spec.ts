@@ -9,6 +9,7 @@ import type { QuoteSnapshot } from '../../src/lib/workflow/pricing';
 import type { ContractSnapshot } from '../../src/lib/workflow/types';
 import { buildAgreement2027Snapshot, emptyAgreement2027Fields } from '../../src/lib/contracts/agreement2027';
 import type { ContractDocumentRevision } from '../../src/lib/contracts/documentRevisions';
+import type { AppRole } from '../../src/lib/auth/roles';
 
 // No Browser connector is available. Render the actual project view with local
 // fixtures. Approval/signature requests update only isolated fixture objects;
@@ -120,7 +121,7 @@ function addDocumentRevision(state: ProjectOverviewData, role: string) {
 test.beforeAll(async ({ request }) => {
   mkdirSync(output, { recursive: true });
   const entry = resolve(output, 'entry.tsx'), loader = resolve(output, 'typescript-loader.cjs'), cssLoader = resolve(output, 'css-loader.cjs');
-  writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import {I18nProvider} from '@/components/i18n/I18nProvider';import {CompanyDashboard} from '@/components/workflow/CompanyDashboard';import {ProjectOverview} from '@/components/workflow/ProjectOverview';createRoot(document.getElementById('root')!).render(<I18nProvider>{location.pathname==='/dashboard'?<CompanyDashboard role="Branch Manager"/>:<ProjectOverview projectId="${projectId}"/>}</I18nProvider>);`);
+  writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import {I18nProvider} from '@/components/i18n/I18nProvider';import {CompanyDashboard} from '@/components/workflow/CompanyDashboard';import {ProjectOverview} from '@/components/workflow/ProjectOverview';import type {AppRole} from '@/lib/auth/roles';const role=document.documentElement.dataset.actorRole as AppRole;const initialSection=new URLSearchParams(location.search).get('section')==='contract'?'contract':'overview';createRoot(document.getElementById('root')!).render(<I18nProvider>{location.pathname==='/dashboard'?<CompanyDashboard role={role}/>:<ProjectOverview projectId="${projectId}" role={role} initialSection={initialSection}/>}</I18nProvider>);`);
   writeFileSync(loader, `const ts=require('typescript');module.exports=function(source){return ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;};`);
   writeFileSync(cssLoader, `const postcss=require('postcss');const local=require('next/dist/compiled/postcss-modules-local-by-default');const scope=require('next/dist/compiled/postcss-modules-scope');module.exports=function(source){const done=this.async();postcss([local(),scope({generateScopedName:name=>'qa_project_'+name})]).process(source,{from:this.resourcePath}).then(result=>{const names={};result.root.walkRules(':export',rule=>{rule.walkDecls(decl=>{names[decl.prop]=decl.value;});rule.remove();});done(null,'const style=document.createElement("style");style.textContent='+JSON.stringify(result.root.toString())+';document.head.appendChild(style);export default '+JSON.stringify(names)+';');},done);};`);
   const require = createRequire(resolve('package.json'));
@@ -140,12 +141,13 @@ test.beforeAll(async ({ request }) => {
   styles = [...(await response.text()).matchAll(/<link[^>]*rel="stylesheet"[^>]*>/g)].map(match => match[0]).join('');
 });
 
-async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { empty?: boolean; rejectInitial?: boolean; sourceContract?: boolean; viaDashboard?: boolean; documentRevisionRole?: string; rejectRevisionAction?: boolean; openingCapture?: boolean } = {}) {
+async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; savedSection?: 'quotation' | 'contract'; contractLink?: boolean; empty?: boolean; rejectInitial?: boolean; sourceContract?: boolean; viaDashboard?: boolean; documentRevisionRole?: string; rejectRevisionAction?: boolean; openingCapture?: boolean } = {}) {
   const messages = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8'));
   const terms: Record<string, string> = messages.terms;
   const term = (value: string) => terms[value] ?? value;
   const errorMessage = (value: string) => terms[value] ?? value;
   const state = fixture();
+  state.actor.role = options.role ?? 'Sales Director';
   if (options.documentRevisionRole) addDocumentRevision(state, options.documentRevisionRole);
   if (options.openingCapture) {
     state.openings[0].has_curtain_wall_capture = true;
@@ -162,11 +164,16 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   let reads = 0, dashboardReads = 0, rejectNextRevisionAction = options.rejectRevisionAction ?? false;
   const actions: Record<string, unknown>[] = [];
   const sectionReads: string[] = [], captureReads: string[] = [];
-  const html = `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}<title>Project overview fixture</title></head><body><div id="root"></div><script src="/qa/project-overview.bundle.js"></script></body></html>`;
+  const html = `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}" data-actor-role="${state.actor.role}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}<title>Project overview fixture</title></head><body><div id="root"></div><script src="/qa/project-overview.bundle.js"></script></body></html>`;
   await context.addInitScript(value => {
     localStorage.setItem('alumex_locale', value);
     Reflect.deleteProperty(Navigator.prototype, 'serviceWorker');
   }, locale);
+  if (options.savedSection) await context.addInitScript(({ section, projectId }) => {
+    const url = location.pathname + location.search + location.hash;
+    history.replaceState({ __alumexView: { id: 'saved-commercial-view', url, user: null,
+      values: { [`projectOverview.${projectId}.section`]: section }, revision: 1, x: 0, y: 0 } }, '', url);
+  }, { section: options.savedSection, projectId });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error' && !(options.rejectInitial && /status of 500/.test(message.text()))
@@ -258,13 +265,13 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
     }
     return route.continue();
   });
-  await page.goto(options.viaDashboard ? '/dashboard' : pathname);
+  await page.goto(options.viaDashboard ? '/dashboard' : pathname + (options.contractLink ? '?section=contract' : ''));
   return { term, errorMessage, state, before, errors, unexpected, actions, sectionReads, captureReads, reads: () => reads, dashboardReads: () => dashboardReads };
 }
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager opens project information and commercial documents from the dashboard`, async ({ page, context }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager keeps project progress without financial documents`, async ({ page, context }, testInfo) => {
   if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 375, height: 950 });
-  const state = await mount(page, context, locale, { viaDashboard: true });
+  const state = await mount(page, context, locale, { role: 'Branch Manager', viaDashboard: true });
   await expect(page.getByRole('heading', { name: state.state.project.project_name, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: state.state.project.project_name, exact: true }).getByRole('link')).toHaveAttribute('href', pathname);
   expect(state.reads()).toBe(0);
@@ -275,15 +282,23 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager open
   await expect(page.getByRole('tab', { name: state.term('Project overview'), exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Fixture legal client', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Fixture engineering contact', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: state.term('Quotation'), exact: true }).click();
-  await expect(page.locator('.commercial-document [data-group-subtotal="hinged"]')).toContainText('4.1972');
-  await page.getByRole('tab', { name: state.term('Contract'), exact: true }).click();
-  await expect(page.locator('.commercial-document')).toContainText('CT-SAVED-FIXTURE');
-  await expect(page.locator('.commercial-document')).toContainText('2,700,000');
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(page.getByRole('tab', { name: state.term('Quotation'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: state.term('Contract'), exact: true })).toHaveCount(0);
+  await expect(page.getByText(state.term('Signed · Operations handoff'), { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: state.term('Measurements'), exact: true }).click();
+  await expect(page.getByText('Fixture measurement report note', { exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: state.term('Project overview'), exact: true }).focus();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('tab', { name: state.term('Follow-up history'), exact: true })).toBeFocused();
+  await expect(page.getByText('Fixture showroom follow-up', { exact: true })).toBeVisible();
+  await expect(page.locator('.commercial-document')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('2,700,000');
   await expect(page.getByRole('button', { name: /Generate|Save quotation|Sign contract/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(state.dashboardReads()).toBe(1);
-  expect(state.sectionReads).toEqual(['overview', 'quotation', 'contract']);
+  expect(state.sectionReads).toEqual(['overview', 'measurements', 'follow-ups']);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });
@@ -484,16 +499,16 @@ for (const locale of ['en', 'ar'] as const) for (const method of ['hard_copy', '
   });
 }
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager can review the unsigned revised copy without approval or signing controls`, async ({ page, context }) => {
-  const state = await mount(page, context, locale, { documentRevisionRole: 'Branch Manager' });
-  await page.getByRole('tab', { name: state.term('Contract'), exact: true }).click();
-  await expect(page.getByRole('combobox', { name: state.term('Contract version'), exact: true })).toHaveValue(`document-${documentRevisionId}`);
-  await expect(page.locator('[data-contract-revision-status]')).toHaveAttribute('data-contract-revision-status', 'pending_approval');
-  const review = page.getByRole('region', { name: state.term('Contract revision review'), exact: true });
-  await expect(review.getByRole('checkbox')).toHaveCount(0);
-  await expect(review.getByRole('button')).toHaveCount(0);
-  await expect(review.getByRole('textbox')).toHaveCount(0);
-  await expect(page.locator('.commercial-document')).not.toContainText('Original signed client');
+for (const locale of ['en', 'ar'] as const) for (const savedSection of [undefined, 'quotation', 'contract'] as const) test(`${locale}: Branch Manager cannot restore priced ${savedSection ?? 'deep-linked contract'} records`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { documentRevisionRole: 'Branch Manager', contractLink: true, savedSection });
+  await expect(page.getByRole('tab', { name: state.term('Project overview'), exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByText('Fixture legal client', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('tab')).toHaveCount(3);
+  await expect(page.getByRole('combobox', { name: state.term('Contract version'), exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-contract-revision-status]')).toHaveCount(0);
+  await expect(page.locator('.commercial-document')).toHaveCount(0);
+  await expect(page.getByRole('region', { name: state.term('Contract revision review'), exact: true })).toHaveCount(0);
+  expect(state.sectionReads).toEqual(['overview']);
   expect(state.actions).toEqual([]);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);

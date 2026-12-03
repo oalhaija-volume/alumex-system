@@ -10,5 +10,5 @@ export default async function Page({ params, searchParams }: { params: Promise<{
  const { projectId } = await params;
  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) notFound();
  const requestedSection = (await searchParams)?.section;
- return <RegistrationShell role={auth.role}><ProjectOverview projectId={projectId} initialSection={requestedSection === 'contract' ? 'contract' : 'overview'}/></RegistrationShell>;
+ return <RegistrationShell role={auth.role}><ProjectOverview projectId={projectId} role={auth.role} initialSection={requestedSection === 'contract' ? 'contract' : 'overview'}/></RegistrationShell>;
 }

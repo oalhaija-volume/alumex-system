@@ -6,6 +6,7 @@ const load = typeScriptModules();
 const roles = load('lib/auth/roles');
 const permissions = load('lib/auth/permissions');
 const scope = load('lib/systemScope');
+const offlinePolicy = load('lib/offline/policy');
 const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
 function authorization(role, active = true) {
@@ -39,6 +40,7 @@ for (const role of roles.financeRoles) {
   assert.equal(permissions.canAccessFinance(role), true);
   assert.equal(roles.canViewFinanceValues(role), true);
   assert.equal(roles.canViewSalesPrices(role), false);
+  assert.equal(offlinePolicy.canUseOfflineWorkspace(role), false);
   for (const path of [...scope.activeNavigationHrefs, '/', '/downloads/windows', '/projects/11111111-1111-4111-8111-111111111111']) {
    assert.equal(permissions.canAccessRoute(path, role), path === '/finance', path);
    assert.equal(permissions.canAccessRouteWithOverrides(path, role, [{ route_path: path, can_access: true }]), path === '/finance', path);
@@ -66,6 +68,32 @@ for (const role of roles.financeRoles) {
   assert.equal((await proxy({ url: url.href, nextUrl: url, headers: new Headers() })).kind, 'next');
  });
 }
+
+for (const role of roles.financeRoles) test(`${role} can sign out online despite stale sales-device connection state`, async () => {
+ const calls = [];
+ const modules = typeScriptModules({
+  react: { useState: () => [false, () => {}] },
+  'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+  '@/components/i18n/I18nProvider': { useI18n: () => ({ t: value => value, term: value => value }) },
+  '@/lib/offline/client': {
+   isFieldOnline: () => false,
+   pendingFieldChanges: async () => { throw new Error('Finance must not depend on sales-device drafts.'); },
+   syncFieldChanges: async () => { calls.push('recovery'); },
+  },
+  '@/lib/offline/store': { readFieldState: async () => null, setFieldUser: value => calls.push(value) },
+  '@/lib/offline/quotations': { syncOfflineQuotations: async () => {} },
+ });
+ const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+ Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+ try {
+  const form = modules('components/offline/FieldLogoutButton').FieldLogoutButton({ role, className: '' });
+  await form.props.onSubmit({ preventDefault() {}, currentTarget: { submit: () => calls.push('submitted') } });
+  assert.deepEqual(calls, ['recovery', null, 'submitted']);
+ } finally {
+  if (descriptor) Object.defineProperty(globalThis, 'navigator', descriptor);
+  else Reflect.deleteProperty(globalThis, 'navigator');
+ }
+});
 
 test('Finance page is restricted to Admin and Finance department roles', () => {
  for (const role of [...roles.appRoles, null]) {

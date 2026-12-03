@@ -15,7 +15,7 @@ function load(path, dependencies = {}) {
 const policy = load('src/lib/offline/policy.ts');
 
 test('Admin and Indoor Sales are online-only while supported field roles retain offline work', () => {
-  for (const role of ['Admin', 'Indoor Sales']) assert.equal(policy.canUseOfflineWorkspace(role), false);
+  for (const role of ['Admin', 'Indoor Sales', 'Finance Manager', 'Accountant', 'CFO', 'Finance / Accountant']) assert.equal(policy.canUseOfflineWorkspace(role), false);
   for (const role of ['Outdoor Sales', 'Sales Manager', 'Sales Director', 'Company Owner', 'CEO']) {
     assert.equal(policy.canUseOfflineWorkspace(role), true);
   }

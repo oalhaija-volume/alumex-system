@@ -1,9 +1,9 @@
-// Admin and Indoor Sales work against the current server version. Existing device
+// Admin, Indoor Sales and Finance use the current server version. Existing device
 // records remain available only to the synchronization and recovery flows.
 export const indoorOnlineRequiredMessage = 'This account requires an internet connection. Reconnect to continue.';
 
 export function canUseOfflineWorkspace(role: string | null | undefined): boolean {
-  return role !== 'Admin' && role !== 'Indoor Sales';
+  return !['Admin', 'Indoor Sales', 'Finance Manager', 'Accountant', 'CFO', 'Finance / Accountant', 'Finance'].includes(role ?? '');
 }
 
 const ONLINE_ONLY_USER = 'alumex-online-only-user';

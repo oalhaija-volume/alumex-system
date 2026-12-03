@@ -106,7 +106,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: Indoor Sales opens 
   expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: a project load failure does not deny Indoor Sales access and refresh recovers`, async ({ page, context, request }, info) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: a project load failure does not deny Indoor Sales access and automatic refresh recovers`, async ({ page, context, request }, info) => {
   const f = await mount(page, context, request, locale, true);
   if (info.project.name === 'mobile-chromium') await page.getByRole('button', { name: locale === 'ar' ? 'القائمة الرئيسية' : 'Main menu', exact: true }).click();
   await page.locator('a[href="/mini-crm"]:visible').click();
@@ -119,7 +119,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: a project load fail
   await expect(page.locator('a[href="/finance"]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath(`${locale}-indoor-follow-up-load-error.png`), fullPage: false });
   f.recover();
-  await page.getByRole('button', { name: f.term('Refresh projects'), exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.locator(`#project-${project.id}`)).toContainText(project.project_name);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: f.term('Follow-ups'), exact: true })).toBeVisible();

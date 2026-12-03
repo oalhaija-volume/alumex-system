@@ -34,7 +34,6 @@ export function IndoorOnlineWorkspace({ children, recoveryOnly = false, onlinePa
   const [pending, setPending] = useState(0);
   const [error, setError] = useState('');
   const [syncError, setSyncError] = useState('');
-  const [accountRole, setAccountRole] = useState<AppRole | undefined>(role);
 
   useEffect(() => {
     let mounted = true, connecting = false, recovering = false;
@@ -146,7 +145,6 @@ export function IndoorOnlineWorkspace({ children, recoveryOnly = false, onlinePa
         employee = actor.id;
         verifiedActor = actor;
         recoverAccount = false;
-        setAccountRole(actor.role);
         setIndoorOnlineUser(employee);
         try { setFieldUser(employee); } catch { /* The live system remains usable when storage is blocked. */ }
         setFieldConnectionAvailable(true);
@@ -221,13 +219,8 @@ export function IndoorOnlineWorkspace({ children, recoveryOnly = false, onlinePa
   }, [onlinePath, recoveryOnly, role]);
 
   const requiresConnection = !online || !verified;
-  const refreshLabel = accountRole && salesRoles.includes(accountRole) ? 'Refresh projects' : 'Refresh';
-  const refreshingLabel = accountRole && salesRoles.includes(accountRole) ? 'Refreshing projects…' : 'Refreshing…';
   return <>
     <div className="print:hidden">
-      {!recoveryOnly && !requiresConnection && <div className="mx-auto flex max-w-5xl justify-end px-5 pt-3 sm:px-8">
-        <button type="button" disabled={refreshing} onClick={() => window.dispatchEvent(new Event('field-refresh'))} className="min-h-11 rounded-md px-3 text-sm font-semibold text-blue-700 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">{term(refreshing ? refreshingLabel : refreshLabel)}</button>
-      </div>}
       {(recoveryOnly || requiresConnection) && <section className="mx-auto max-w-5xl px-5 py-8 sm:px-8">
         <h1 className="text-2xl font-semibold text-slate-900">{term('Internet connection required.')}</h1>
         <p className="mt-3 text-sm leading-6 text-slate-600">{term(connectionPrompt)}</p>

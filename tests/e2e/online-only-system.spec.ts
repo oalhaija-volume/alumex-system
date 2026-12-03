@@ -151,6 +151,7 @@ async function fixture(page: Page, context: BrowserContext, request: APIRequestC
 
 async function noOfflineControls(page: Page) {
   await expect(page.locator('a[href^="/offline"]')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^(Refresh projects|Refresh|تحديث المشاريع|تحديث)$/, includeHidden: true })).toHaveCount(0);
   await expect(page.getByText(/Offline saving ready|Device workspace|Saved data ready|Online only|Preparing offline storage|الحفظ دون اتصال|مساحة عمل الجهاز/i)).toHaveCount(0);
 }
 
@@ -159,6 +160,7 @@ for (const locale of ['en', 'ar'] as const) for (const role of roles) test(`${lo
   await page.goto(`${rolePath(role)}?role=${encodeURIComponent(role)}`);
   await expect(page.getByRole('heading', { name: 'Connected workspace fixture', exact: true })).toBeVisible();
   await noOfflineControls(page);
+  if (locale === 'ar' && role === 'Admin' && info.project.name === 'mobile-chromium') await page.screenshot({ path: info.outputPath('ar-Admin-connected-no-refresh-toolbar.png'), fullPage: false });
   expect(f.calls.some(call => call === 'GET /api/auth/session')).toBe(true);
   expect(await page.evaluate(() => Reflect.get(window, '__qaWorkerRegistrations'))).toContain('/sw.js');
   if (role === 'Finance Manager') {
@@ -305,7 +307,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: an old permission r
   await expect.poll(f.heldPermissions).toBeGreaterThanOrEqual(1);
   await expect(page.locator('body')).not.toContainText(privateTitle);
   f.changeBranchAndRevoke();
-  await page.getByRole('button', { name: f.term('Refresh projects'), exact: true }).click();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(f.revokedPermissionReads).toBeGreaterThanOrEqual(1);
   const released = await f.releasePermissions();
   await expect.poll(() => page.evaluate(() => Number(Reflect.get(window, '__qaLegacyResponses')))).toBe(released);

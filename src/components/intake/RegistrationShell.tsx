@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import type { AppRole } from "@/lib/auth/permissions";
+import { isFinanceRole } from "@/lib/auth/roles";
 import { canAccessRoute, canDownloadDesktopApp } from "@/lib/auth/permissions";
 import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 import { useI18n } from "@/components/i18n/I18nProvider";
@@ -29,6 +30,7 @@ const links = [
   ["/mini-crm", "Follow-ups", "المتابعات"],
   ["/catalog", "Price catalog", "دليل الأسعار"],
   ["/hr", "Employees", "الموظفون"],
+  ["/finance", "Finance", "المالية"],
   ["/operations", "Operations", "العمليات"],
   ["/admin/activity-log", "Activity log", "سجل النشاط"],
 ];
@@ -147,7 +149,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
             </div>
           </div>
         )}
-        {!canUseOfflineWorkspace(role)?<IndoorOnlineWorkspace role={role==='Admin'?'Admin':'Indoor Sales'}><SalesReminders/>{children}</IndoorOnlineWorkspace>:<>{role && ["Sales Director","CEO", "Company Owner","Sales Manager","Outdoor Sales"].includes(role) && <><OfflineStatus quiet={role==='Outdoor Sales'}/><SalesReminders/>{role==='Outdoor Sales'&&<OutdoorWorkspaceNav state={fieldState} path={pathname} onNavigate={path=>{if(!isOfflineDevice()||isFieldOnline())router.push(path);else window.location.assign('/offline?path='+encodeURIComponent(path));}}/>} </>}{children}</>}
+        {isFinanceRole(role)?children:!canUseOfflineWorkspace(role)?<IndoorOnlineWorkspace role={role==='Admin'?'Admin':'Indoor Sales'}><SalesReminders/>{children}</IndoorOnlineWorkspace>:<>{role && ["Sales Director","CEO", "Company Owner","Sales Manager","Outdoor Sales"].includes(role) && <><OfflineStatus quiet={role==='Outdoor Sales'}/><SalesReminders/>{role==='Outdoor Sales'&&<OutdoorWorkspaceNav state={fieldState} path={pathname} onNavigate={path=>{if(!isOfflineDevice()||isFieldOnline())router.push(path);else window.location.assign('/offline?path='+encodeURIComponent(path));}}/>} </>}{children}</>}
       </main>
     </div></MobileOutdoorProvider>
   );

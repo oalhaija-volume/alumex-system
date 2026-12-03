@@ -7,7 +7,7 @@ export const projectStages=[
  {id:'quotation-response',label:'Quotation awaiting response',action:'Follow up on the quotation'},
  {id:'contract-preparation',label:'Quotation approved',action:'Prepare the contract'},
  {id:'contract-signature',label:'Contract awaiting signature',action:'Follow up on the signature'},
- {id:'handoff',label:'Signed · Operations handoff',action:'Await Operations acceptance'},
+ {id:'handoff',label:'Signed · Awaiting first payment',action:'Await Finance payment confirmation'},
  {id:'operations',label:'Operations started',action:'Project is with Operations'},
  {id:'client-cancelled',label:'Cancelled by client',action:'Review the project record'},
  {id:'closed',label:'Closed',action:'Review the project record'},

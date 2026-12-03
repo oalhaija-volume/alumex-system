@@ -12,7 +12,7 @@ function load(path, dependencies = {}) {
       jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   const exports = {};
-  new Function('require', 'exports', source)(name => {
+  new Function('require', 'exports', source)(name => {if(name==='@/lib/auth/roles')return {...load('../src/lib/auth/roles.ts',{}),...(dependencies?.[name]??{})};
       if (name === '@/components/navigation/useNavigationState') return { useNavigationState: (_key, initial) => dependencies.react.useState(initial) };
       if (name === '@/lib/navigation/historyState') return { hasNavigationState: () => false };
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
@@ -27,7 +27,7 @@ const otherProjectId = '22222222-2222-4222-8222-222222222222';
 const projects = [projectId, otherProjectId].map((id, index) => ({
   id, project_number: `PRJ-OPERATIONS-${index + 1}`, project_name: `Operations project ${index + 1}`,
   address: 'Baghdad', client: { name: 'Client', mobile: '07700000000' },
-  handoff: { stage: index === 0 ? 'signed' : 'operations', revision: 1, signed_at: '2026-11-20T08:00:00Z' },
+  handoff: { stage: 'operations', revision: 1, signed_at: '2026-11-20T08:00:00Z' },
   openings: [{ id: `opening-${index}`, floor: 'Ground', room: 'Office', width: 100, height: 150,
     quantity: 2, opening_type: 'Window', opening_direction: 'Hinged' }],
 }));
@@ -51,7 +51,7 @@ function fixture(role, locale = 'en') {
         React.createElement('h1', null, title), children),
       useResource: url => {
         assert.equal(url, '/api/operations');
-        return { data: { projects, canAccept: role !== 'Project Manager' }, error: '',
+        return { data: { projects, canAccept: false }, error: '',
           loading: false, setError: () => {}, reload: async () => {} };
       },
     },
@@ -83,7 +83,7 @@ for (const locale of ['en', 'ar']) {
         assert.ok(article.includes(`href="/quotation/${project.id}"`));
         assert.ok(article.includes(term('Open quotation →')));
       }
-      assert.ok(markup.includes(term('Start project work')), 'Document navigation keeps the signed handoff action available');
+      assert.ok(!markup.includes(term('Start project work')), 'Finance confirmation has already completed the Operations handoff');
       assert.ok(markup.includes(term('Work started')), 'Accepted operations projects retain document access');
     });
   }
@@ -97,7 +97,7 @@ for (const role of ['Operations Manager', 'Project Manager']) {
     assert.ok(markup.includes('100 × 150'));
     assert.equal(markup.includes('href="/contract/'), false);
     assert.equal(markup.includes('href="/quotation/'), false);
-    assert.equal(markup.includes(term('Start project work')), role === 'Operations Manager');
+    assert.equal(markup.includes(term('Start project work')), false);
   });
 }
 

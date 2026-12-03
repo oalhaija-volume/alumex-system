@@ -45,9 +45,10 @@ function fixture(role, branch, overrides = {}) {
   const reads = [], writes = [];
   const tables = {
     projects: structuredClone(projectRows),
-    sales_workflows: projectRows.map(project => ({ project_id: project.id, stage: 'signed', revision: 1,
-      signed_at: timestamp, accepted_at: null, contract: { private: 'PRIVATE_CONTRACT' }, quotation: { lines: [], total: 99999 } })),
+    sales_workflows: projectRows.map(project => ({ project_id: project.id, stage: 'operations', revision: 1,
+      signed_at: timestamp, accepted_at: timestamp, contract: { private: 'PRIVATE_CONTRACT' }, quotation: { lines: [], total: 99999 } })),
     contracts: [],
+    finance_first_payments: projectRows.map(project => ({ project_id: project.id })),
     clients: projectRows.map(project => ({ id: project.client_id, client_name: `${project.branch} private client`, mobile: `private-phone-${project.id}` })),
     openings: projectRows.map(project => ({ id: `opening-${project.id}`, project_id: project.id, width: 100, height: 150, quantity: 1 })),
     profiles: [{ id: actorId, full_name: 'Employee', role, branch }],
@@ -104,9 +105,9 @@ const allowedRows = (role, branch) => projectRows.filter(project => globalRoles.
     ? ['Karkh', 'Governorates'].includes(project.branch)
     : project.branch === branch || branch === 'Karkh' && project.branch === 'Governorates'));
 
-const { appRoles } = moduleLoader({})('src/lib/auth/roles');
+const { appRoles, isFinanceRole } = moduleLoader({})('src/lib/auth/roles');
 
-for (const role of appRoles) test(`dashboard service-role response enforces ${role} office isolation`, async () => {
+for (const role of appRoles.filter(role => !isFinanceRole(role))) test(`dashboard service-role response enforces ${role} office isolation`, async () => {
   for (const branch of [...offices, null]) {
     const x = fixture(role, branch), response = await x.get('dashboard');
     assert.equal(response.status, 200);

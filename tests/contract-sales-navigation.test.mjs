@@ -9,7 +9,7 @@ function load(path, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   const exports = {};
-  new Function('require', 'exports', code)(name => {
+  new Function('require', 'exports', code)(name => {if(name==='@/lib/auth/roles' && !(name in dependencies))return load('../src/lib/auth/roles.ts');
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
     return dependencies[name];
   }, exports);

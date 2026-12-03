@@ -190,7 +190,7 @@ for (const role of ['Admin', 'CEO', 'Company Owner', 'Sales Director', 'Sales Ma
   });
 }
 
-test('operations requires both a contract and signed handoff before exposing project details', async () => {
+test('operations excludes unpaid signed contracts and retains completed Finance handoffs', async () => {
   const ids = ['new', 'generated', 'unsigned-signed', 'unsigned-operations', 'sql-null', 'json-null', 'signed', 'operations', 'legacy'];
   const x = fixture({
     projectRows: ids.map(id => project(id)),
@@ -201,12 +201,12 @@ test('operations requires both a contract and signed handoff before exposing pro
       workflow('signed', 'signed'), workflow('operations', 'operations')],
   });
   const response = await x.get('operations');
-  assertProjectIds(response, ['signed', 'operations']);
-  assert.equal(response.body.canAccept, true);
+  assertProjectIds(response, ['operations']);
+  assert.equal(response.body.canAccept, false);
   assert.match(response.headers['Cache-Control'], /no-store/);
   for (const read of x.reads.filter(read => ['projects', 'openings', 'clients'].includes(read.table))) {
     const key = read.table === 'openings' ? 'project_id' : 'id';
-    const allowed = read.table === 'clients' ? ['client-signed', 'client-operations'] : ['signed', 'operations'];
+    const allowed = read.table === 'clients' ? ['client-operations'] : ['operations'];
     if (read.table !== 'projects') assert.ok(read.rows.every(row => allowed.includes(row[key])));
   }
   const serialized = JSON.stringify(response.body);
@@ -226,7 +226,7 @@ test('operations returns work requirements while stripping nested commercial and
   const confidential = { rate: 123456, total: 987654, terms: 'PRIVATE_TERMS', signature: 'PRIVATE_SIGNATURE' };
   const x = fixture({
     projectRows: [project('requirements')],
-    workflowRows: [workflow('requirements', 'signed', {
+    workflowRows: [workflow('requirements', 'operations', {
       evidence: { path: 'PRIVATE_SIGNED_FILE', signer: 'PRIVATE_SIGNER' },
       quotation: {
         ...confidential,
@@ -248,7 +248,7 @@ test('operations returns work requirements while stripping nested commercial and
   const response = await x.get('operations');
   assertProjectIds(response, ['requirements']);
   assert.deepEqual(response.body.projects[0].handoff, {
-    project_id: 'requirements', stage: 'signed', revision: 1, signed_at: timestamp, accepted_at: null,
+    project_id: 'requirements', stage: 'operations', revision: 1, signed_at: timestamp, accepted_at: timestamp,
     specifications: [{ openingId: 'opening-requirements', system: 'Alumex Sliding Window', glass: 'Low-E Glass',
       extras: [{ name: 'Roller shutter', quantity: 2, unit: 'item' }] }],
     additionalItems: [{ name: 'Facade panels', quantity: 12, unit: 'sqm',

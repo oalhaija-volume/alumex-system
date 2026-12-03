@@ -172,7 +172,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
    </section>}
    {!sourceDocument&&<DocumentFooter reference={contract.number}/>}
   </DocumentPaper></div>
-  {flow.signed_at?<p role="status" className="mt-6 rounded-md bg-green-50 p-5 text-green-800 print:hidden">{term('Signed contract saved. The project is now available in Operations.')}</p>:project.additional_openings_state?<p role="status" className="mt-6 rounded-md bg-amber-50 p-4 text-amber-900 print:hidden">{term('Complete the additional measurements and save a quotation revision before continuing.')}</p>:canEditContract&&<section className={`${card} mt-6 print:hidden`}>
+  {flow.signed_at?<p role="status" className="mt-6 rounded-md bg-green-50 p-5 text-green-800 print:hidden">{term(flow.stage==='operations'?'The project is with Operations.':'Signed contract saved. Finance must confirm the first payment before this project moves to Operations.')}</p>:project.additional_openings_state?<p role="status" className="mt-6 rounded-md bg-amber-50 p-4 text-amber-900 print:hidden">{term('Complete the additional measurements and save a quotation revision before continuing.')}</p>:canEditContract&&<section className={`${card} mt-6 print:hidden`}>
    <h2 className="mb-5 text-xl font-semibold">{term('Complete signing')}</h2>
    <fieldset disabled={busy||printing||editingDetails} className="min-w-0">
     <div className="mb-6 flex flex-wrap gap-3">
@@ -186,7 +186,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
      {method==='upload'&&<label className="block cursor-pointer">{term('Signed PDF or image (up to 3 MB)')}<span className={`${field} flex items-center gap-3 focus-within:ring-2 focus-within:ring-blue-600`}><span>{file?.name??term('Choose file')}</span><input type="file" accept="application/pdf,image/png,image/jpeg" onChange={event=>setFile(event.target.files?.[0]??null)} className="sr-only"/></span></label>}
     </div>}
     <label className="my-6 flex items-start gap-3 text-sm leading-6"><input type="checkbox" checked={consent} onChange={event=>setConsent(event.target.checked)} className="mt-1"/>{method==='digital'?term('I confirm that I have read and agree to the contract, including all openings, prices, and terms.'):method==='upload'?term('I confirm this uploaded copy is the complete contract shown above and has been signed by the client.'):term('I confirm the client has signed the complete printed contract shown above.')}</label>
-    <button type="button" disabled={busy||!consent||!signer.trim()||(method==='digital'&&!signature)||(method==='upload'&&!file)} onClick={()=>void sign()} className={button}>{busy?term('Saving signed contract…'):method==='hard_copy'?term('Record hard-copy signature & send to Operations'):term('Save signed contract & send to Operations')}</button>
+    <button type="button" disabled={busy||!consent||!signer.trim()||(method==='digital'&&!signature)||(method==='upload'&&!file)} onClick={()=>void sign()} className={button}>{busy?term('Saving signed contract…'):method==='hard_copy'?term('Record hard-copy signature & send to Finance'):term('Save signed contract & send to Finance')}</button>
    </fieldset>
   </section>}
  </>;

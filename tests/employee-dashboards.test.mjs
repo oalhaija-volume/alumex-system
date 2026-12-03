@@ -8,14 +8,14 @@ function load(path, dependencies = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  new Function('require', 'exports', code)(name => {if(name==='@/lib/intake/outdoorRotationSchedule')return load('../src/lib/intake/outdoorRotationSchedule.ts',{});if(name==='@/lib/auth/outdoorTeams')return load('../src/lib/auth/outdoorTeams.ts',{}); if (name === '@/lib/auth/projectBranchAccess') return load('../src/lib/auth/projectBranchAccess.ts'); assert.ok(name in dependencies, name); return dependencies[name]; }, exports);
+  new Function('require', 'exports', code)(name => {if(name==='@/lib/auth/roles' && !(name in dependencies))return load('../src/lib/auth/roles.ts');if(name==='@/lib/intake/outdoorRotationSchedule')return load('../src/lib/intake/outdoorRotationSchedule.ts',{});if(name==='@/lib/auth/outdoorTeams')return load('../src/lib/auth/outdoorTeams.ts',{}); if (name === '@/lib/auth/projectBranchAccess') return load('../src/lib/auth/projectBranchAccess.ts'); assert.ok(name in dependencies, name); return dependencies[name]; }, exports);
   return exports;
 }
 const roles = load('../src/lib/auth/roles.ts');
 const permissions = load('../src/lib/auth/permissions.ts');
 const response = { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } };
 
-for (const role of roles.appRoles) test(`${role} lands on an authorized dashboard with appropriately scoped status data`, async () => {
+for (const role of roles.appRoles.filter(role => !roles.isFinanceRole(role))) test(`${role} lands on an authorized dashboard with appropriately scoped status data`, async () => {
   assert.equal(permissions.defaultRouteForRole(role), '/dashboard');
   assert.equal(permissions.canAccessRoute('/dashboard', role), true);
   let scoped = false;

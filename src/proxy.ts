@@ -7,7 +7,7 @@ import {
   defaultRouteForRole,
   type AppRole,
 } from "@/lib/auth/permissions";
-import { normalizeAppRole } from "@/lib/auth/roles";
+import { isFinanceRole, normalizeAppRole } from "@/lib/auth/roles";
 import { hasSupabaseConfig } from "@/lib/supabase/config";
 import { createProxyClient } from "@/lib/supabase/proxy";
 
@@ -43,18 +43,32 @@ function measurementProjectIdFromPath(pathname: string) {
     : null;
 }
 
+async function publicWorkspaceResponse(request: NextRequest) {
+  if (!hasSupabaseConfig()) return NextResponse.next();
+  const { supabase, response } = createProxyClient(request);
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    const { data: profile } = await supabase.from('profiles').select('role,is_active,status').eq('id', user.id).single();
+    if (profile?.is_active === true && profile.status !== 'Inactive' && isFinanceRole(normalizeAppRole(profile.role))) {
+      return NextResponse.redirect(new URL('/finance', request.url));
+    }
+  }
+  return response;
+}
+
 export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (pathname === "/mobile-required") return NextResponse.redirect(new URL("/dashboard", request.url));
   // The standalone calculator uses local inputs only and does not need a session.
   // Keep this exact exception ahead of both retired-page and authentication checks.
   if (pathname === "/skylight") {
-    const response = NextResponse.next();
+    const response = await publicWorkspaceResponse(request);
     response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
     return response;
   }
   if (pathname === "/offline" && !supportsOfflineWorkspace(request.headers)) return NextResponse.redirect(new URL('/dashboard', request.url));
-  if (pathname === "/offline" || pathname === "/sw.js") return NextResponse.next();
+  if (pathname === "/offline") return publicWorkspaceResponse(request);
+  if (pathname === "/sw.js") return NextResponse.next();
   // Retired pages cannot expose the old UI, even through saved URLs.
   if (!isActiveSystemRoute(pathname) && !["/login", "/auth/callback", "/auth/logout", "/mobile-required"].includes(pathname)) {
     return NextResponse.redirect(new URL("/intake", request.url));
@@ -143,6 +157,7 @@ export async function proxy(request: NextRequest) {
       : normalizeAppRole(profileData?.role);
 
   if (pathname === "/auth/logout") return response;
+  if (isFinanceRole(role) && pathname !== '/finance') return NextResponse.redirect(new URL('/finance', request.url));
   if (usesMobileWorkspace(role, request.headers) && !isMobileWorkspaceRoute(pathname)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }

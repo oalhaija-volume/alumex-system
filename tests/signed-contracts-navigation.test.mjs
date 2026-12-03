@@ -8,7 +8,7 @@ function load(path) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  new Function('exports', source)(exports);
+  new Function('require', 'exports', source)(name => { assert.equal(name, '@/lib/auth/roles'); return load('../src/lib/auth/roles.ts'); }, exports);
   return exports;
 }
 

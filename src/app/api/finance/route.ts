@@ -1,0 +1,58 @@
+import { NextResponse } from 'next/server';
+import { financePaymentAmount, type FinanceReceiptRow } from '@/lib/finance/types';
+import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, loadFinanceProject, loadFinanceQueue, publicFinanceReceipt } from '@/lib/finance/server';
+
+export async function GET(request: Request) {
+  const access = await financeAccess();
+  if (access.response) return access.response;
+  const headers = { ...financeHeaders, 'X-Alumex-Actor': access.actor.id };
+  const query = new URL(request.url).searchParams;
+  const projectId = query.get('projectId');
+  if ([...query.keys()].some(key => !['projectId', 'download'].includes(key)) || query.getAll('projectId').length > 1
+    || query.getAll('download').length > 1 || (projectId !== null && !financeUuid.test(projectId)) || (query.has('download') && (!projectId || query.get('download') !== 'signed'))) {
+    return NextResponse.json({ error: 'Choose a valid Finance contract.' }, { status: 400, headers });
+  }
+  try {
+    if (projectId && query.has('download')) {
+      const project = await financeProject(access.admin, projectId);
+      const path = financeSignedPath(project);
+      if (!path) return NextResponse.json({ error: 'Signed file not found.' }, { status: 404, headers });
+      const file = await access.admin.storage.from('signed-contracts-private').download(path);
+      if (file.error || !file.data) return NextResponse.json({ error: 'Unable to retrieve the signed contract.' }, { status: 500, headers });
+      return new Response(file.data, { headers: { ...headers, 'Content-Type': file.data.type || 'application/octet-stream',
+        'Content-Disposition': 'attachment; filename="signed-contract"', 'X-Content-Type-Options': 'nosniff' } });
+    }
+    return NextResponse.json(projectId
+      ? await loadFinanceProject(access.admin, access.actor, projectId)
+      : await loadFinanceQueue(access.admin, access.actor), { headers });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof FinanceLoadError ? error.message : 'Unable to load Finance.' }, { status: error instanceof FinanceLoadError ? error.status : 500, headers });
+  }
+}
+
+export async function POST(request: Request) {
+  const access = await financeAccess();
+  if (access.response) return access.response;
+  const headers = { ...financeHeaders, 'X-Alumex-Actor': access.actor.id };
+  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
+  const amount = financePaymentAmount(body?.amount);
+  if (!body || typeof body.projectId !== 'string' || !financeUuid.test(body.projectId) || !Number.isInteger(body.revision) || Number(body.revision) < 1 || body.confirmed !== true || !amount) {
+    return NextResponse.json({ error: 'Enter the first payment amount and confirm that it was received.' }, { status: 400, headers });
+  }
+  // The locked database transaction checks the signed snapshot, receipt and
+  // revision again before recording money and transferring the project.
+  try {
+    const result = await access.admin.rpc('confirm_finance_first_payment', {
+      p_project: body.projectId, p_revision: body.revision as number, p_amount: amount, p_actor: access.actor.id,
+    });
+    if (result.error) {
+      const failure = financeFailure(result.error);
+      return NextResponse.json({ error: failure.error }, { status: failure.status, headers });
+    }
+    const receipt = publicFinanceReceipt(result.data as unknown as FinanceReceiptRow, new Map([[access.actor.id, access.actor.name]]));
+    return NextResponse.json({ ok: true, receipt }, { headers });
+  } catch {
+    // Do not suggest retrying a possibly committed payment confirmation.
+    return NextResponse.json({ error: 'Payment confirmation could not be verified. Refresh Finance to check the saved receipt before trying again.' }, { status: 500, headers });
+  }
+}

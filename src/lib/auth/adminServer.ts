@@ -3,7 +3,7 @@ import { usesMobileWorkspace } from "@/lib/auth/mobileAccess";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import type { AppRole } from "@/lib/auth/permissions";
-import { normalizeAppRole } from "@/lib/auth/roles";
+import { isFinanceRole, normalizeAppRole } from "@/lib/auth/roles";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabaseServiceRoleKey } from "@/lib/supabase/config";
 import type { OutdoorRotationStartBranch } from "@/lib/intake/outdoorRotation";
@@ -47,6 +47,7 @@ function isInactiveProfile(
 
 export async function requireRole(
   allowedRoles: readonly AppRole[],
+  options: { allowFinance?: boolean } = {},
 ): Promise<RoleCheck> {
   const supabase = await createClient();
   const {
@@ -89,7 +90,7 @@ export async function requireRole(
         ? "Admin"
         : normalizeAppRole(profileData?.role);
 
-  if (!role || (role !== "Admin" && !allowedRoles.includes(role))) {
+  if (!role || (isFinanceRole(role) && options.allowFinance !== true) || (role !== "Admin" && !allowedRoles.includes(role))) {
     return {
       ok: false,
       status: 403,

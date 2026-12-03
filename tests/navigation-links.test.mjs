@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
+import { typeScriptModules } from './helpers/load-typescript-module.mjs';
 
 test('notification links preserve new-tab and modified-click behavior while ordinary clicks use the workspace router', () => {
   const navigations = [];
@@ -63,6 +64,7 @@ function shell({ online = false, device = true, role = 'Sales Manager' } = {}) {
     '@/lib/offline/client': { isFieldOnline: () => online },
     '@/lib/offline/policy': { canUseOfflineWorkspace: value => !['Admin', 'Indoor Sales'].includes(value) },
     '@/components/offline/FieldLogoutButton': { FieldLogoutButton: 'Logout' },
+    '@/lib/auth/roles': typeScriptModules()('lib/auth/roles'),
     '@/lib/auth/permissions': { canAccessRoute: () => true, canAccessRouteWithOverrides: () => true, canDownloadDesktopApp: () => false },
     '@/components/i18n/LanguageSwitcher': { LanguageSwitcher: 'LanguageSwitcher' },
     '@/components/i18n/I18nProvider': { useI18n: () => ({ locale: 'en', term: value => value }) },

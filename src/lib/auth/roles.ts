@@ -8,6 +8,9 @@ export type AppRole =
   | "Outdoor Sales"
   | "Sales Rep"
   | "Finance / Accountant"
+  | "Finance Manager"
+  | "Accountant"
+  | "CFO"
   | "Operations Manager"
   | "Procurement Engineer"
   | "Project Manager"
@@ -35,6 +38,9 @@ export const appRoles: AppRole[] = [
   "Outdoor Sales",
   "Sales Rep",
   "Finance / Accountant",
+  "Finance Manager",
+  "Accountant",
+  "CFO",
   "Operations Manager",
   "Procurement Engineer",
   "Project Manager",
@@ -55,6 +61,13 @@ export const appRoles: AppRole[] = [
 
 const recognizedAppRoles: AppRole[] = [...appRoles, "Sales Rep"];
 
+export const financeRoles = ["Finance Manager", "Accountant", "CFO", "Finance / Accountant"] as const;
+export const financeAccessRoles = ["Admin", ...financeRoles] as const;
+
+export function isFinanceRole(role: string | null | undefined): role is typeof financeRoles[number] {
+  return financeRoles.some(value => value === role);
+}
+
 export const salesPriceRoles: AppRole[] = [
   "Admin",
   "Sales Director",
@@ -73,7 +86,7 @@ export const financeValueRoles: AppRole[] = [
   "Sales Manager",
   "Indoor Sales",
   "Sales Rep",
-  "Finance / Accountant",
+  ...financeRoles,
 ];
 
 export function isAppRole(value: unknown): value is AppRole {

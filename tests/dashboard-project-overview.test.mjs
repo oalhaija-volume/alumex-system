@@ -12,7 +12,7 @@ function load(path, dependencies = {}) {
       jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
   }).outputText;
   const exports = {};
-  new Function('require', 'exports', source)(name => {
+  new Function('require', 'exports', source)(name => {if(name==='@/lib/auth/roles' && !(name in dependencies))return load('../src/lib/auth/roles.ts');
       if (name === '@/components/navigation/useNavigationState') return { useNavigationState: (_key, initial) => dependencies.react.useState(initial) };
       if (name === '@/lib/navigation/historyState') return { hasNavigationState: () => false };
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`);
@@ -107,7 +107,7 @@ for (const locale of ['en', 'ar']) for (const role of permissions.leadershipRole
       const heading = article.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/)?.[1];
       assert.ok(heading?.includes(`href="/projects/${project.id}"`));
       assert.ok(article.includes(`href="/projects/${project.id}"`) && article.includes(term('Open project →')));
-      const destination = progress[index][2] === '/operations' ? '/operations' : `${progress[index][2]}${project.id}`;
+      const destination = project.sales_status === 'contract_signed' ? (role === 'Admin' ? `/finance?projectId=${project.id}` : `/contract/${project.id}`) : progress[index][2] === '/operations' ? '/operations' : `${progress[index][2]}${project.id}`;
       assert.ok(article.includes(`href="${destination}" title=`), 'The primary workflow action remains available');
     }
   });

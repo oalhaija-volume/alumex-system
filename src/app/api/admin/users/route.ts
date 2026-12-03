@@ -3,7 +3,7 @@ import { hasGlobalProjectAccess } from '@/lib/auth/projectBranchAccess';
 import { employeeBranches } from '@/lib/intake/projectBranch';
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth/adminServer";
-import { isAppRole } from "@/lib/auth/roles";
+import { financeRoles, isAppRole, isFinanceRole } from "@/lib/auth/roles";
 import {
   authEmailForUsername,
   isValidUsername,
@@ -115,7 +115,7 @@ export async function POST(request: Request) {
   const password = typeof body?.password === "string" ? body.password : "";
   const role = isAppRole(body?.role) ? body.role : null;
 
-  if (!fullName || fullName.length > 150 || !username || password.length < 8 || !role || !["Admin","HR","Sales Director","CEO","Company Owner","Sales Manager","Branch Manager","Indoor Sales","Outdoor Sales","Operations Manager","Project Manager"].includes(role)) {
+  if (!fullName || fullName.length > 150 || !username || password.length < 8 || !role || !["Admin","HR","Sales Director","CEO","Company Owner","Sales Manager","Branch Manager","Indoor Sales","Outdoor Sales","Operations Manager","Project Manager",...financeRoles].includes(role)) {
     return NextResponse.json(
       { error: "Enter employee name, username, role, and a password of at least 8 characters." },
       { status: 400 },
@@ -123,12 +123,16 @@ export async function POST(request: Request) {
   }
 
   const globalRole = hasGlobalProjectAccess(role);
+  const financeRole = isFinanceRole(role);
+  if (roleCheck.role !== "Admin" && financeRole) {
+    return NextResponse.json({ error: "Only Admin can create Finance department accounts." }, { status: 403 });
+  }
   if (roleCheck.role !== "Admin" && globalRole) {
     return NextResponse.json({ error: "Only Admin can create accounts with access to all branches." }, { status: 403 });
   }
   const requestedBranch = body?.branch === "" || body?.branch == null ? null : body.branch;
-  const branch = globalRole ? null : roleCheck.role === "Admin" ? requestedBranch : roleCheck.profile?.branch ?? null;
-  if (!globalRole && !employeeBranches.some(value => value === branch)) {
+  const branch = globalRole || financeRole ? null : roleCheck.role === "Admin" ? requestedBranch : roleCheck.profile?.branch ?? null;
+  if (!globalRole && !financeRole && !employeeBranches.some(value => value === branch)) {
     return NextResponse.json({ error: "Choose Karkh, Rasafa or Najaf." }, { status: 400 });
   }
   if (roleCheck.role !== "Admin" && requestedBranch !== null && requestedBranch !== branch) {
@@ -153,6 +157,10 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient(roleCheck.user.id);
+  if (financeRole) {
+    const readiness = await admin.rpc("finance_workflow_ready", {});
+    if (readiness.error || readiness.data !== true) return NextResponse.json({ error: "Apply the Finance database migrations before adding Finance users." }, { status: 503 });
+  }
   if (role === "Company Owner") {
     const readiness = await admin.rpc("company_owner_ready", {});
     if (readiness.error || readiness.data !== true) return NextResponse.json({error:"Apply the Company Owner database migrations before adding owner accounts."}, {status:503});
@@ -295,13 +303,21 @@ export async function PATCH(request: Request) {
   if (actor.role !== "Admin" && hasGlobalProjectAccess(body.role)) {
     return NextResponse.json({ error: "Only Admin can assign roles with access to all branches." }, { status: 403 });
   }
-  const hasBranch = Object.hasOwn(body, "branch");
-  const branch = hasGlobalProjectAccess(body.role) ? null : body.branch === "" || body.branch == null ? null : body.branch;
+  const financeRole = isFinanceRole(body.role);
+  if (actor.role !== "Admin" && financeRole) {
+    return NextResponse.json({ error: "Only Admin can assign Finance department roles." }, { status: 403 });
+  }
+  const hasBranch = Object.hasOwn(body, "branch") || financeRole;
+  const branch = hasGlobalProjectAccess(body.role) || financeRole ? null : body.branch === "" || body.branch == null ? null : body.branch;
   if (hasBranch && actor.role !== "Admin") {
     return NextResponse.json({ error: "Only Admin can assign employee branches." }, { status: 403 });
   }
-  if (hasBranch && !hasGlobalProjectAccess(body.role) && !employeeBranches.some(value => value === branch)) {
+  if (hasBranch && !hasGlobalProjectAccess(body.role) && !financeRole && !employeeBranches.some(value => value === branch)) {
     return NextResponse.json({ error: "Choose Karkh, Rasafa or Najaf." }, { status: 400 });
+  }
+  if (financeRole) {
+    const readiness = await admin.rpc("finance_workflow_ready", {});
+    if (readiness.error || readiness.data !== true) return NextResponse.json({ error: "Apply the Finance database migrations before assigning Finance roles." }, { status: 503 });
   }
   const args = {
     p_actor: actor.user.id, p_employee: body.id, p_expected_updated_at: body.updatedAt,

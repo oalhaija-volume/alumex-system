@@ -21,6 +21,9 @@ export type Database = {
         | "Outdoor Sales"
         | "Sales Rep"
         | "Finance / Accountant"
+        | "Finance Manager"
+        | "Accountant"
+        | "CFO"
         | "Operations Manager"
         | "Procurement Engineer"
         | "Project Manager"
@@ -92,6 +95,12 @@ export type Database = {
         | "document";
     };
     Tables: {
+      finance_first_payments: {
+        Row: { project_id: string; amount: number; currency: string; confirmed_by: string; confirmed_at: string; contract_number: string; source_workflow_revision: number };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       contract_document_revisions: {
         Row: {
           id:string;project_id:string;document_revision:number;source_workflow_revision:number;
@@ -1538,6 +1547,11 @@ export type Database = {
       };
     };
     Functions: {
+      finance_workflow_ready: { Args: Record<string, never>; Returns: boolean };
+      confirm_finance_first_payment: {
+        Args: { p_project: string; p_revision: number; p_amount: number | string; p_actor: string };
+        Returns: Json;
+      };
       create_contract_document_revision: { Args: {p_project:string;p_source_revision:number;p_actor:string}; Returns: Database['public']['Tables']['contract_document_revisions']['Row'] };
       approve_contract_document_revision: { Args: {p_id:string;p_revision:number;p_actor:string}; Returns: Database['public']['Tables']['contract_document_revisions']['Row'] };
       sign_contract_document_revision: { Args: {p_id:string;p_revision:number;p_evidence:Json;p_actor:string}; Returns: Database['public']['Tables']['contract_document_revisions']['Row'] };

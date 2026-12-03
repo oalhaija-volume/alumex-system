@@ -14,7 +14,7 @@ function loadModule(path, dependencies) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const exports = {};
-  new Function('require', 'exports', 'Date', source)((name) => {if(name==='@/lib/intake/outdoorRotationSchedule')return loadModule('../src/lib/intake/outdoorRotationSchedule.ts',{});if(name==='@/lib/auth/outdoorTeams')return loadModule('../src/lib/auth/outdoorTeams.ts',{});if(name==='@/lib/workflow/projectName')return loadModule('../src/lib/workflow/projectName.ts',{});if(name==='@/lib/measurements/visitHistory')return loadModule('../src/lib/measurements/visitHistory.ts',{});if(name==='@/lib/auth/projectBranchAccess')return loadModule('../src/lib/auth/projectBranchAccess.ts',{});
+  new Function('require', 'exports', 'Date', source)((name) => {if(name==='@/lib/auth/roles')return {...loadModule('../src/lib/auth/roles.ts',{}),...(dependencies?.[name]??{})};if(name==='@/lib/intake/outdoorRotationSchedule')return loadModule('../src/lib/intake/outdoorRotationSchedule.ts',{});if(name==='@/lib/auth/outdoorTeams')return loadModule('../src/lib/auth/outdoorTeams.ts',{});if(name==='@/lib/workflow/projectName')return loadModule('../src/lib/workflow/projectName.ts',{});if(name==='@/lib/measurements/visitHistory')return loadModule('../src/lib/measurements/visitHistory.ts',{});if(name==='@/lib/auth/projectBranchAccess')return loadModule('../src/lib/auth/projectBranchAccess.ts',{});
     if(name==='@/lib/intake/outdoorRotation')return loadModule('../src/lib/intake/outdoorRotation.ts',{});
     if(name==='@/lib/offline/policy')return loadModule('../src/lib/offline/policy.ts',{});
     if(name.startsWith('.'))return loadModule(new URL(`${name}.ts`,new URL(path,import.meta.url)),dependencies);

@@ -285,7 +285,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager keep
   await expect(page.getByRole('tab')).toHaveCount(3);
   await expect(page.getByRole('tab', { name: state.term('Quotation'), exact: true })).toHaveCount(0);
   await expect(page.getByRole('tab', { name: state.term('Contract'), exact: true })).toHaveCount(0);
-  await expect(page.getByText(state.term('Signed · Operations handoff'), { exact: true })).toBeVisible();
+  await expect(page.getByText(state.term('Signed · Awaiting first payment'), { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: state.term('Measurements'), exact: true }).click();
   await expect(page.getByText('Fixture measurement report note', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: state.term('Project overview'), exact: true }).focus();

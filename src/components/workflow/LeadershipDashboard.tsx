@@ -71,7 +71,7 @@ function ProjectDetailNotes({project}:{project:FieldProject}) {
   </>}</>;
 }
 
-function actionFor(project: FieldProject, leadership: boolean) {
+function actionFor(project: FieldProject, leadership: boolean, canReviewFinance: boolean) {
   const stage = projectStage(project);
   if (stage === 'site') return { href: `/mini-crm#project-${project.id}`, label: 'Follow up on site readiness' };
   if (stage === 'measurement-delayed') return { href: projectLink(project), label: 'Open CRM' };
@@ -81,7 +81,8 @@ function actionFor(project: FieldProject, leadership: boolean) {
   if (stage === 'quotation-response') return { href: projectLink(project), label: 'Open quotation' };
   if (stage === 'contract-preparation') return { href: projectLink(project), label: 'Prepare the contract' };
   if (stage === 'contract-signature') return { href: projectLink(project), label: 'Open contract' };
-  if (stage === 'handoff' || stage === 'operations') return leadership ? { href: '/operations', label: 'Open Operations' } : { href: projectLink(project), label: 'Open contract' };
+  if (stage === 'handoff') return canReviewFinance ? { href: `/finance?projectId=${project.id}`, label: 'Review first payment' } : { href: projectLink(project), label: 'Open contract' };
+  if (stage === 'operations') return leadership ? { href: '/operations', label: 'Open Operations' } : { href: projectLink(project), label: 'Open contract' };
   return { href: `/projects/${project.id}/follow-ups`, label: 'Review the project record' };
 }
 
@@ -98,7 +99,7 @@ function ProjectRow({ project, data, leadership, overdue, busy, onDelete, onProj
   const currentStage = projectStage(project);
   const details = stageDetails(project);
   const tone = dashboardTones[dashboardStageTone[currentStage]];
-  const action = actionFor(project, leadership);
+  const action = actionFor(project, leadership, data.actor.role === 'Admin');
   const overview = canViewProjectOverview(data.actor.role) && !project.pending ? `/projects/${project.id}` : null;
   const outdoor = project.assignedOutdoorSales ?? (!project.assigned_outdoor_sales_id && (project.original_creator_role === 'Outdoor Sales' || data.outdoorSales?.some(employee => employee.id === project.created_by)) ? project.registeredBy : null);
   const broughtInBy = projectOutdoorSalesOrigin(project, data.outdoorSales);

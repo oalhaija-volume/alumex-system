@@ -95,6 +95,12 @@ export type Database = {
         | "document";
     };
     Tables: {
+      finance_first_payment_exceptions: {
+        Row: { project_id: string; authorized_by: string; authorized_by_name: string; authorized_by_role: string; recorded_by: string; recorded_at: string; note: string | null; contract_number: string; source_workflow_revision: number };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       finance_first_payments: {
         Row: { project_id: string; amount: number; currency: string; confirmed_by: string; confirmed_at: string; contract_number: string; source_workflow_revision: number };
         Insert: never;
@@ -1547,6 +1553,12 @@ export type Database = {
       };
     };
     Functions: {
+      finance_payment_exceptions_ready: { Args: Record<string, never>; Returns: boolean };
+      release_finance_payment_exception: {
+        Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null };
+        Returns: Json;
+      };
+      accountant_branch_access_ready: { Args: Record<string, never>; Returns: boolean };
       finance_workflow_ready: { Args: Record<string, never>; Returns: boolean };
       confirm_finance_first_payment: {
         Args: { p_project: string; p_revision: number; p_amount: number | string; p_actor: string };

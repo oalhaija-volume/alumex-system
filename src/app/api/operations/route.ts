@@ -39,7 +39,11 @@ export async function POST(request:Request){
  if(project.error||!project.data||!canAccessProjectRow({role:auth.role,branch:auth.profile?.branch},project.data))return NextResponse.json({error:'Project not found.'},{status:404});
  const receipt=await admin.from('finance_first_payments').select('project_id').eq('project_id',body.projectId).maybeSingle();
  if(receipt.error)return NextResponse.json({error:'Unable to verify the Finance payment confirmation.'},{status:['42P01','PGRST205'].includes(receipt.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
- if(!receipt.data)return NextResponse.json({error:'Finance must confirm the first payment before the project can move to Operations.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
+ if(!receipt.data){
+  const exception=await admin.from('finance_first_payment_exceptions').select('project_id').eq('project_id',body.projectId).maybeSingle();
+  if(exception.error)return NextResponse.json({error:'Unable to verify the Finance release.'},{status:['42P01','PGRST205'].includes(exception.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
+  if(!exception.data)return NextResponse.json({error:'Finance must confirm the first payment or record an authorized exception before the project can move to Operations.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
+ }
  const result=await admin.rpc('advance_sales_flow',{p_project:body.projectId,p_action:'accept',p_revision:body.revision,p_payload:{},p_actor:auth.user.id});
  // The RPC returns commercial data internally; the response deliberately does not.
  return result.error?NextResponse.json({error:'Unable to start work. Reload and check the Finance payment confirmation.'},{status:409}):NextResponse.json({ok:true});

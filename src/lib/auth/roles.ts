@@ -68,6 +68,10 @@ export function isFinanceRole(role: string | null | undefined): role is typeof f
   return financeRoles.some(value => value === role);
 }
 
+export function isBranchAccountant(role: string | null | undefined): role is 'Accountant' {
+  return role === 'Accountant';
+}
+
 export const salesPriceRoles: AppRole[] = [
   "Admin",
   "Sales Director",

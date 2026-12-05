@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { useNavigationState } from '@/components/navigation/useNavigationState';
-import { financePaymentAmount, type FinanceProjectData, type FinanceProjectSummary, type FinanceQueueData, type FinanceReceipt } from '@/lib/finance/types';
+import { financePaymentAmount, type FinanceExceptionApprover, type FinancePaymentException, type FinanceProjectData, type FinanceProjectSummary, type FinanceQueueData, type FinanceReceipt } from '@/lib/finance/types';
 import { api, button, card, field, Notice, secondary, useResource, Workspace } from './ui';
 
 const SavedContract = lazy(() => import('@/components/contracts/SavedContractDocument').then(module => ({ default: module.SavedContractDocument })));
@@ -12,8 +12,10 @@ type Status = FinanceProjectSummary['status'] | 'all';
 const statusLabels = {
   awaiting_payment: 'Awaiting first payment',
   received: 'Payment received · Sent to Operations',
+  payment_deferred: 'Payment deferred · Sent to Operations',
   already_in_operations: 'Already in Operations',
 } as const;
+type FinanceConfirmation = { receipt: FinanceReceipt } | { exception: FinancePaymentException };
 
 function Money({ amount, currency }: { amount: number | null; currency: string | null }) {
   const { term, formatNumber, formatCurrency } = useI18n();
@@ -33,14 +35,33 @@ function Receipt({ receipt }: { receipt: FinanceReceipt }) {
   </section>;
 }
 
-function PaymentConfirmation({ project, onSaved }: { project: FinanceProjectSummary; onSaved: (receipt: FinanceReceipt) => void }) {
+function PaymentException({ exception }: { exception: FinancePaymentException }) {
+  const { term, formatDateTime } = useI18n();
+  return <section aria-label={term('Payment exception record')} className="rounded-lg border border-amber-200 bg-amber-50 p-5">
+    <h3 className="font-semibold text-amber-950">{term('Payment deferred by exception')}</h3>
+    <p className="mt-2 text-sm leading-6 text-amber-950">{term('The project has been sent to Operations with its first payment deferred. No payment is recorded as received.')}</p>
+    <dl className="mt-5 grid gap-4 text-sm sm:grid-cols-3">
+      <div><dt className="text-amber-900">{term('Authorized by')}</dt><dd className="mt-1 break-words font-semibold text-amber-950" dir="auto">{exception.authorizedByName}<span className="mt-1 block font-normal">{term(exception.authorizedByRole)}</span></dd></div>
+      <div><dt className="text-amber-900">{term('Recorded by')}</dt><dd className="mt-1 break-words font-medium text-amber-950" dir="auto">{exception.recordedByName || term('Finance employee')}</dd></div>
+      <div><dt className="text-amber-900">{term('Recorded on')}</dt><dd className="mt-1 font-medium text-amber-950"><time dateTime={exception.recordedAt}>{formatDateTime(exception.recordedAt)}</time></dd></div>
+    </dl>
+    {exception.note && <div className="mt-5 border-t border-amber-200 pt-4 text-sm text-amber-950"><h4 className="font-medium">{term('Exception note')}</h4><p className="mt-2 whitespace-pre-wrap break-words leading-6" dir="auto">{exception.note}</p></div>}
+  </section>;
+}
+
+function PaymentConfirmation({ project, approvers, onSaved }: { project: FinanceProjectSummary; approvers: FinanceExceptionApprover[]; onSaved: (result: FinanceConfirmation) => void }) {
   const { term, errorMessage } = useI18n();
   const [amount, setAmount] = useState('');
+  const [exception, setException] = useState(false);
+  const [authorizedBy, setAuthorizedBy] = useState('');
+  const [note, setNote] = useState('');
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [amountError, setAmountError] = useState('');
+  const [approverError, setApproverError] = useState('');
   const [error, setError] = useState('');
   const amountInput = useRef<HTMLInputElement>(null);
+  const approverInput = useRef<HTMLSelectElement>(null);
   const errorSummary = useRef<HTMLDivElement>(null);
   const submitting = useRef(false);
 
@@ -48,32 +69,62 @@ function PaymentConfirmation({ project, onSaved }: { project: FinanceProjectSumm
     event.preventDefault();
     if (submitting.current) return;
     setError('');
-    const value = financePaymentAmount(amount);
-    const invalid = !value ? 'Enter a payment amount greater than zero with no more than two decimal places.'
-      : project.contractTotal === null || Number(value) > project.contractTotal ? 'The first payment cannot exceed the signed contract value.' : '';
-    if (invalid) { setAmountError(invalid); amountInput.current?.focus(); return; }
-    setAmountError('');
-    if (!consent) { setError('Confirm that the first payment has actually been received.'); errorSummary.current?.focus(); return; }
+    let value: string | null = null;
+    if (exception) {
+      if (!approvers.some(approver => approver.id === authorizedBy)) {
+        setApproverError('Choose the person who authorized this payment exception.'); approverInput.current?.focus(); return;
+      }
+      setApproverError('');
+    } else {
+      value = financePaymentAmount(amount);
+      const invalid = !value ? 'Enter a payment amount greater than zero with no more than two decimal places.'
+        : project.contractTotal === null || Number(value) > project.contractTotal ? 'The first payment cannot exceed the signed contract value.' : '';
+      if (invalid) { setAmountError(invalid); amountInput.current?.focus(); return; }
+      setAmountError('');
+    }
+    if (!consent) { setError(exception ? 'Confirm that the selected person authorized this payment exception.' : 'Confirm that the first payment has actually been received.'); errorSummary.current?.focus(); return; }
     submitting.current = true; setBusy(true);
     try {
-      const result = await api<{ ok: true; receipt: FinanceReceipt }>('/api/finance', {
+      const result = await api<({ ok: true } & FinanceConfirmation)>('/api/finance', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId: project.id, revision: project.revision, amount: value, confirmed: true }),
+        body: JSON.stringify({ projectId: project.id, revision: project.revision, ...(exception ? { exception: true, authorizedBy, note: note.trim() || null } : { amount: value }), confirmed: true }),
       });
-      onSaved(result.receipt);
+      onSaved(result);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to confirm the first payment.');
+      setError(cause instanceof Error ? cause.message : exception ? 'Unable to save the payment exception.' : 'Unable to confirm the first payment.');
       requestAnimationFrame(() => errorSummary.current?.focus());
     } finally { submitting.current = false; setBusy(false); }
   }
 
   return <section className="rounded-lg border border-blue-200 bg-blue-50/50 p-5 sm:p-6" aria-label={term('Confirm first payment')}>
-    <h3 className="text-lg font-semibold text-slate-950">{term('Confirm first payment')}</h3>
-    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{term('Enter the amount actually received. Confirmation records your name and time and sends this project to Operations.')}</p>
+    <h3 className="text-lg font-semibold text-slate-950">{term(exception ? 'Record payment exception' : 'Confirm first payment')}</h3>
+    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{term('Enter the amount actually received, even if it is less than 50% of the contract value. To release the project before receiving a payment, record an authorized exception.')}</p>
     <form onSubmit={event => void confirm(event)} className="mt-5 max-w-xl" noValidate>
       <div ref={errorSummary} tabIndex={-1} className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
         <Notice error={error}/>
       </div>
+      <label className="mb-5 flex min-h-12 cursor-pointer items-center gap-3 text-sm font-semibold text-slate-800">
+        <input type="checkbox" name="exception" checked={exception} disabled={busy} aria-describedby={exception ? `finance-exception-hint-${project.id}` : undefined} onChange={event => { setException(event.target.checked); setConsent(false); setAmountError(''); setApproverError(''); setError(''); }} className="h-5 w-5 shrink-0 accent-blue-700"/>
+        <span>{term('Exception')}</span>
+      </label>
+      {exception ? <div>
+        <p id={`finance-exception-hint-${project.id}`} className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">{term('Send this project to Operations with its first payment deferred. No payment will be recorded as received.')}</p>
+        <label htmlFor={`finance-authorizer-${project.id}`} className="block text-sm font-medium text-slate-800">{term('Authorized by')} · {term('Required')}</label>
+        <select ref={approverInput} id={`finance-authorizer-${project.id}`} name="authorizedBy" value={authorizedBy} disabled={busy} required
+          aria-invalid={!!approverError} aria-describedby={`finance-authorizer-hint-${project.id}${approverError ? ` finance-authorizer-error-${project.id}` : ''}`} className={`${field} disabled:bg-slate-100`}
+          onChange={event => { setAuthorizedBy(event.target.value); setConsent(false); setApproverError(''); setError(''); }}>
+          <option value="">{term('Choose who authorized the exception')}</option>
+          {approvers.map(approver => <option key={approver.id} value={approver.id}>{approver.name} · {term(approver.role)}</option>)}
+        </select>
+        <p id={`finance-authorizer-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Choose the Sales Director, CFO or Company Owner who authorized the exception.')}</p>
+        {approverError && <p id={`finance-authorizer-error-${project.id}`} role="alert" className="mt-2 text-sm font-medium text-red-800">{errorMessage(approverError)}</p>}
+        {!approvers.length && <p className="mt-3 text-sm leading-6 text-amber-950">{term('No eligible authorizer is available. Ask Admin to review the leadership accounts.')}</p>}
+        {authorizedBy && <div className="mt-5">
+          <label htmlFor={`finance-exception-note-${project.id}`} className="block text-sm font-medium text-slate-800">{term('Exception note')} · {term('Optional')}</label>
+          <textarea id={`finance-exception-note-${project.id}`} name="note" value={note} onChange={event => setNote(event.target.value)} maxLength={2000} rows={3} disabled={busy} dir="auto" aria-describedby={`finance-exception-note-hint-${project.id}`} className={`${field} resize-y disabled:bg-slate-100`}/>
+          <p id={`finance-exception-note-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Add any details about the authorized payment exception. Maximum 2,000 characters.')}</p>
+        </div>}
+      </div> : <>
       <label htmlFor={`finance-amount-${project.id}`} className="block text-sm font-medium text-slate-800">{term('First payment amount')} · <bdi>{project.currency}</bdi></label>
       <input ref={amountInput} id={`finance-amount-${project.id}`} name="amount" type="text" inputMode="decimal" autoComplete="off"
         required maxLength={18} dir="ltr" value={amount} disabled={busy} placeholder="0.00"
@@ -81,17 +132,18 @@ function PaymentConfirmation({ project, onSaved }: { project: FinanceProjectSumm
         onChange={event => { setAmount(event.target.value); setAmountError(''); setError(''); }} className={`${field} max-w-sm tabular-nums disabled:bg-slate-100`}/>
       <p id={`finance-amount-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Use digits and a decimal point, for example 250000 or 250000.50.')}</p>
       {amountError && <p id={`finance-amount-error-${project.id}`} role="alert" className="mt-2 text-sm font-medium text-red-800">{errorMessage(amountError)}</p>}
+      </>}
       <label className="mt-5 flex min-h-12 cursor-pointer items-start gap-3 rounded-md py-2 text-sm leading-6 text-slate-800">
         <input type="checkbox" name="received" checked={consent} disabled={busy} onChange={event => { setConsent(event.target.checked); setError(''); }} className="mt-1 h-5 w-5 shrink-0 accent-blue-700"/>
-        <span>{term('I confirm that the first payment entered above has actually been received.')}</span>
+        <span>{term(exception ? 'I confirm that the selected person authorized sending this project to Operations with its first payment deferred.' : 'I confirm that the first payment entered above has actually been received.')}</span>
       </label>
-      <button type="submit" disabled={busy || !consent} className={`${button} mt-4 w-full sm:w-auto`}>{term(busy ? 'Confirming payment…' : 'Confirm payment & send to Operations')}</button>
-      <p className="mt-3 text-xs leading-5 text-slate-600">{term('A confirmed first payment cannot be edited or recorded twice.')}</p>
+      <button type="submit" disabled={busy || !consent || (exception && !approvers.length)} className={`${button} mt-4 w-full sm:w-auto`}>{term(exception ? busy ? 'Saving exception…' : 'Save exception & send to Operations' : busy ? 'Confirming payment…' : 'Confirm payment & send to Operations')}</button>
+      <p className="mt-3 text-xs leading-5 text-slate-600">{term(exception ? 'Your name, the authorizer and time are saved. This exception does not record a payment receipt.' : 'A confirmed first payment cannot be edited or recorded twice.')}</p>
     </form>
   </section>;
 }
 
-function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string; onClose: () => void; onConfirmed: (receipt: FinanceReceipt) => void }) {
+function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string; onClose: () => void; onConfirmed: (result: FinanceConfirmation) => void }) {
   const { term, formatDateTime } = useI18n();
   const endpoint = `/api/finance?projectId=${encodeURIComponent(projectId)}`;
   const { data, setData, error, loading, reload } = useResource<FinanceProjectData>(endpoint);
@@ -100,9 +152,11 @@ function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (record?.project.id) heading.current?.focus(); }, [record?.project.id]);
 
-  function saved(receipt: FinanceReceipt) {
-    setData(current => current ? { ...current, receipt, canConfirm: false, project: { ...current.project, receipt, status: 'received', acceptedAt: receipt.confirmedAt, revision: receipt.revision } } : current);
-    onConfirmed(receipt);
+  function saved(result: FinanceConfirmation) {
+    setData(current => current ? 'exception' in result
+      ? { ...current, exception: result.exception, canConfirm: false, project: { ...current.project, exception: result.exception, status: 'payment_deferred', acceptedAt: result.exception.recordedAt, revision: result.exception.revision } }
+      : { ...current, receipt: result.receipt, canConfirm: false, project: { ...current.project, receipt: result.receipt, status: 'received', acceptedAt: result.receipt.confirmedAt, revision: result.receipt.revision } } : current);
+    onConfirmed(result);
   }
 
   return <section id="finance-project-detail" aria-label={term('Finance contract review')} className={`${card} mt-6 scroll-mt-5`}>
@@ -123,9 +177,9 @@ function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string
           <div><dt className="text-slate-500">{term('Signed on')}</dt><dd className="mt-1"><time dateTime={record.project.signedAt}>{formatDateTime(record.project.signedAt)}</time></dd></div>
         </dl>
       </div>
-      {record.receipt ? <Receipt receipt={record.receipt}/> : record.project.status === 'already_in_operations'
+      {record.receipt ? <Receipt receipt={record.receipt}/> : record.exception ? <PaymentException exception={record.exception}/> : record.project.status === 'already_in_operations'
         ? <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-6 text-slate-700"><h3 className="font-semibold">{term('Already in Operations')}</h3><p className="mt-2">{term('This project entered Operations before first-payment confirmation was introduced. No first-payment receipt is recorded here.')}</p></div>
-        : record.canConfirm && record.project.contractTotal !== null && record.project.currency ? <PaymentConfirmation key={`${projectId}:${record.project.revision}`} project={record.project} onSaved={saved}/>
+        : record.canConfirm && record.project.contractTotal !== null && record.project.currency ? <PaymentConfirmation key={`${projectId}:${record.project.revision}`} project={record.project} approvers={record.approvers ?? []} onSaved={saved}/>
           : <p className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">{term('This contract cannot receive a payment confirmation. Refresh the records or ask Admin to review the signed contract.')}</p>}
       <section className="mt-6 border-t border-slate-100 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -154,17 +208,20 @@ export function FinanceWorkspace({ initialProjectId = null }: { initialProjectId
   const currentPage = Math.min(page, pageCount);
   const visible = matches.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
-  function confirmed(receipt: FinanceReceipt) {
-    setData(current => current ? { ...current, projects: current.projects.map(project => project.id === receipt.projectId ? { ...project, receipt, status: 'received', acceptedAt: receipt.confirmedAt, revision: receipt.revision } : project) } : current);
+  function confirmed(result: FinanceConfirmation) {
+    const projectId = 'exception' in result ? result.exception.projectId : result.receipt.projectId;
+    setData(current => current ? { ...current, projects: current.projects.map(project => project.id !== projectId ? project : 'exception' in result
+      ? { ...project, exception: result.exception, status: 'payment_deferred', acceptedAt: result.exception.recordedAt, revision: result.exception.revision }
+      : { ...project, receipt: result.receipt, status: 'received', acceptedAt: result.receipt.confirmedAt, revision: result.receipt.revision }) } : current);
     void reload().catch(() => {});
   }
 
-  return <Workspace title="Finance" description="Review signed contracts and confirm the first payment before releasing projects to Operations." action={<button type="button" className={secondary} disabled={loading} onClick={() => void reload().catch(() => {})}>{term('Refresh records')}</button>}>
+  return <Workspace title="Finance" description="Review signed contracts, record the first payment or an authorized exception, and release projects to Operations." action={<button type="button" className={secondary} disabled={loading} onClick={() => void reload().catch(() => {})}>{term('Refresh records')}</button>}>
     <Notice error={error}/>
     {loading && !report ? <p role="status" className={card}>{term('Loading finance records…')}</p> : report && <>
-      <section aria-label={term('Finance queue summary')} className="mb-6 grid gap-3 sm:grid-cols-3">
-        {(['awaiting_payment', 'received', 'already_in_operations'] as const).map(value => <button key={value} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setPage(1); }} className={`min-h-28 rounded-lg border p-5 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${status === value ? 'border-blue-600 bg-blue-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
-          <span className="block text-sm font-medium text-slate-600">{term(value === 'received' ? 'First payment received' : statusLabels[value])}</span><span className="mt-3 block text-3xl font-semibold tabular-nums text-slate-950">{formatNumber(projects.filter(project => project.status === value).length)}</span>
+      <section aria-label={term('Finance queue summary')} className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {(['awaiting_payment', 'received', 'payment_deferred', 'already_in_operations'] as const).map(value => <button key={value} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setPage(1); }} className={`min-h-28 rounded-lg border p-5 text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${status === value ? 'border-blue-600 bg-blue-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
+          <span className="block text-sm font-medium text-slate-600">{term(value === 'received' ? 'First payment received' : value === 'payment_deferred' ? 'Payment deferred by exception' : statusLabels[value])}</span><span className="mt-3 block text-3xl font-semibold tabular-nums text-slate-950">{formatNumber(projects.filter(project => project.status === value).length)}</span>
         </button>)}
       </section>
       <section className={card} aria-label={term('Finance contract queue')}>
@@ -177,7 +234,7 @@ export function FinanceWorkspace({ initialProjectId = null }: { initialProjectId
         {!matches.length ? <p className="mt-5 rounded-md bg-slate-50 p-5 text-sm leading-6 text-slate-600">{term('No contracts match this payment status and search.')}</p> : <div className="mt-5 divide-y divide-slate-100">{visible.map(project => <article key={project.id} data-finance-project={project.id} className="py-5 first:pt-0 last:pb-0">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0"><p className="break-words text-sm font-semibold text-blue-700"><bdi>{project.contractNumber}</bdi></p><h3 className="mt-1 break-words font-semibold text-slate-950" dir="auto">{project.project_name}</h3><p className="mt-1 break-words text-xs text-slate-500"><bdi>{project.project_number}</bdi> · {term(project.branch || 'Not assigned')}</p></div>
-            <span className={`max-w-full rounded-md px-3 py-1.5 text-xs font-semibold ${project.status === 'awaiting_payment' ? 'bg-amber-50 text-amber-900' : project.status === 'received' ? 'bg-green-50 text-green-900' : 'bg-slate-100 text-slate-700'}`}>{term(statusLabels[project.status])}</span>
+            <span className={`max-w-full rounded-md px-3 py-1.5 text-xs font-semibold ${project.status === 'awaiting_payment' || project.status === 'payment_deferred' ? 'bg-amber-50 text-amber-900' : project.status === 'received' ? 'bg-green-50 text-green-900' : 'bg-slate-100 text-slate-700'}`}>{term(statusLabels[project.status])}</span>
           </div>
           <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
             <dl className="grid min-w-0 gap-x-8 gap-y-3 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">{term('Client name')}</dt><dd className="mt-1 break-words font-medium" dir="auto">{project.clientName || term('Not recorded')}</dd></div><div><dt className="text-slate-500">{term('Signed contract value')}</dt><dd className="mt-1 break-words font-semibold"><Money amount={project.contractTotal} currency={project.currency}/></dd></div></dl>

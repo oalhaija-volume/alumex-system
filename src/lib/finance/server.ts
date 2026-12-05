@@ -1,11 +1,13 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/adminServer';
-import { financeAccessRoles } from '@/lib/auth/roles';
+import { financeAccessRoles, isBranchAccountant } from '@/lib/auth/roles';
+import { employeeBranches } from '@/lib/intake/projectBranch';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
-import type { FinanceActor, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow } from './types';
+import type { FinanceActor, FinanceExceptionApprover, FinancePaymentException, FinancePaymentExceptionRow, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow } from './types';
+import { financeContractBranch, financeExceptionAuthorizerRoles } from './types';
 
 type Admin = ReturnType<typeof createAdminClient>;
 type FinanceRow = {
@@ -40,6 +42,7 @@ export const financeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 const pageSize = 200;
 const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
 const receiptColumns = 'project_id,amount,currency,confirmed_by,confirmed_at,contract_number,source_workflow_revision';
+const exceptionColumns = 'project_id,authorized_by,authorized_by_name,authorized_by_role,recorded_by,recorded_at,note,contract_number,source_workflow_revision';
 const missingDatabaseObject = (error: DatabaseError) => ['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205'].includes(error.code ?? '');
 
 export class FinanceLoadError extends Error {
@@ -50,17 +53,37 @@ export async function financeAccess() {
   const auth = await requireRole(financeAccessRoles, { allowFinance: true });
   if (!auth.ok) return { response: NextResponse.json({ error: auth.error }, { status: auth.status, headers: financeHeaders }) };
   if (!hasSupabaseServiceRoleKey()) return { response: NextResponse.json({ error: 'Finance is unavailable.' }, { status: 503, headers: financeHeaders }) };
-  const actor: FinanceActor = { id: auth.user.id, role: auth.role, name: auth.profile?.full_name ?? auth.profile?.username ?? 'Employee' };
-  return { auth, actor, admin: createAdminClient(auth.user.id) };
+  const branch = employeeBranches.find(value => value === auth.profile?.branch) ?? null;
+  if (isBranchAccountant(auth.role) && !branch) return { response: NextResponse.json({ error: 'Ask Admin to assign your accountant branch before opening Finance.' }, { status: 403, headers: financeHeaders }) };
+  const actor: FinanceActor = { id: auth.user.id, role: auth.role, name: auth.profile?.full_name ?? auth.profile?.username ?? 'Employee', branch };
+  const admin = createAdminClient(auth.user.id);
+  if (isBranchAccountant(actor.role)) {
+    let ready = false;
+    try {
+      const readiness = await admin.rpc('accountant_branch_access_ready', {});
+      ready = !readiness.error && readiness.data === true;
+    } catch { /* An unavailable readiness check must not enable payments. */ }
+    if (!ready) return { response: NextResponse.json({ error: 'The accountant branch database update is required.' }, { status: 503, headers: financeHeaders }) };
+  }
+  return { auth, actor, admin };
 }
 
 function databaseFailure(error: DatabaseError | null, message: string): void {
   if (error) throw new FinanceLoadError(missingDatabaseObject(error) ? 'The Finance database update is required.' : message, missingDatabaseObject(error) ? 503 : 500);
 }
 
-function visible(row: FinanceRow | null): row is FinanceRow {
+function accountantCanRead(actor: FinanceActor, row: FinanceRow): boolean {
+  // The signed contract records the issuing office, which can differ from the
+  // project's territory. Only old snapshots without an office use the project.
+  return !isBranchAccountant(actor.role) || !!actor.branch
+    && employeeBranches.some(branch => branch === actor.branch)
+    && financeContractBranch(row.contract_branch, row.project.branch) === actor.branch;
+}
+
+function visible(row: FinanceRow | null, actor: FinanceActor): row is FinanceRow {
   return !!row?.project && !!row.signed_at && ['signed', 'operations'].includes(row.stage)
-    && !row.project.archived_at && !['cancelled', 'lost', 'closed'].includes(row.project.sales_status);
+    && !row.project.archived_at && !['cancelled', 'lost', 'closed'].includes(row.project.sales_status)
+    && accountantCanRead(actor, row);
 }
 
 function text(value: unknown, fallback = '') { return typeof value === 'string' && value.trim() ? value : fallback; }
@@ -73,6 +96,34 @@ export function publicFinanceReceipt(row: FinanceReceiptRow, names: ReadonlyMap<
     confirmedBy: row.confirmed_by, confirmedByName: names.get(row.confirmed_by) ?? null,
     contractNumber: row.contract_number, revision: row.source_workflow_revision,
   };
+}
+
+export function publicFinanceException(row: FinancePaymentExceptionRow, names: ReadonlyMap<string, string> = new Map()): FinancePaymentException {
+  const role = financeExceptionAuthorizerRoles.find(role => role === row.authorized_by_role);
+  if (!role || !financeUuid.test(row.project_id) || !financeUuid.test(row.authorized_by) || !financeUuid.test(row.recorded_by)
+    || !text(row.authorized_by_name) || !text(row.contract_number) || !Number.isFinite(Date.parse(row.recorded_at))
+    || !Number.isSafeInteger(row.source_workflow_revision) || row.source_workflow_revision < 1) throw new FinanceLoadError('The saved payment exception is invalid.');
+  return {
+    projectId: row.project_id, authorizedBy: row.authorized_by, authorizedByName: row.authorized_by_name,
+    authorizedByRole: role, recordedBy: row.recorded_by, recordedByName: names.get(row.recorded_by) ?? null,
+    recordedAt: row.recorded_at, note: row.note ?? null, contractNumber: row.contract_number, revision: row.source_workflow_revision,
+  };
+}
+
+async function employeeNames(admin: Admin, people: string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (let start = 0; start < people.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('profiles').select('id,full_name,username').in('id', people.slice(start, start + pageSize))
+        .order('id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load Finance employee names.');
+      const page = (result.data ?? []) as { id: string; full_name: string | null; username: string | null }[];
+      for (const person of page) names.set(person.id, person.full_name ?? person.username ?? 'Employee');
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  return names;
 }
 
 async function receiptsFor(admin: Admin, projectIds: string[]): Promise<Map<string, FinanceReceipt>> {
@@ -88,35 +139,59 @@ async function receiptsFor(admin: Admin, projectIds: string[]): Promise<Map<stri
       offset += page.length;
     }
   }
-  const names = new Map<string, string>();
-  const people = [...new Set(rows.map(row => row.confirmed_by))];
-  for (let start = 0; start < people.length; start += pageSize) {
+  const names = await employeeNames(admin, [...new Set(rows.map(row => row.confirmed_by))]);
+  return new Map(rows.map(row => [row.project_id, publicFinanceReceipt(row, names)]));
+}
+
+async function exceptionsFor(admin: Admin, projectIds: string[]): Promise<Map<string, FinancePaymentException>> {
+  const rows: FinancePaymentExceptionRow[] = [];
+  for (let start = 0; start < projectIds.length; start += pageSize) {
     for (let offset = 0; ;) {
-      const result = await admin.from('profiles').select('id,full_name,username').in('id', people.slice(start, start + pageSize))
-        .order('id').range(offset, offset + pageSize - 1);
-      databaseFailure(result.error, 'Unable to load payment confirmation names.');
-      const page = (result.data ?? []) as { id: string; full_name: string | null; username: string | null }[];
-      for (const person of page) names.set(person.id, person.full_name ?? person.username ?? 'Employee');
+      const result = await admin.from('finance_first_payment_exceptions').select(exceptionColumns).in('project_id', projectIds.slice(start, start + pageSize))
+        .order('project_id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load payment exceptions.');
+      const page = (result.data ?? []) as unknown as FinancePaymentExceptionRow[];
+      rows.push(...page);
       if (!page.length) break;
       offset += page.length;
     }
   }
-  return new Map(rows.map(row => [row.project_id, publicFinanceReceipt(row, names)]));
+  const names = await employeeNames(admin, [...new Set(rows.map(row => row.recorded_by))]);
+  return new Map(rows.map(row => [row.project_id, publicFinanceException(row, names)]));
 }
 
-function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null): FinanceProjectSummary {
+async function exceptionApprovers(admin: Admin): Promise<FinanceExceptionApprover[]> {
+  const approvers: FinanceExceptionApprover[] = [];
+  for (let offset = 0; ;) {
+    const result = await admin.from('profiles').select('id,full_name,username,role').in('role', [...financeExceptionAuthorizerRoles])
+      .eq('is_active', true).eq('status', 'Active').order('full_name').order('id').range(offset, offset + pageSize - 1);
+    databaseFailure(result.error, 'Unable to load exception authorizers.');
+    const page = result.data ?? [];
+    for (const person of page) {
+      const role = financeExceptionAuthorizerRoles.find(role => role === person.role);
+      const name = financeContractBranch(person.full_name, null) || financeContractBranch(person.username, null);
+      if (role && name && name.trim()) approvers.push({ id: person.id, name, role });
+    }
+    if (!page.length) break;
+    offset += page.length;
+  }
+  return approvers;
+}
+
+function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null): FinanceProjectSummary {
+  if (receipt && exception) throw new FinanceLoadError('The saved Finance release is invalid.');
   const rawTotal = typeof row.contract_total === 'number' || typeof row.contract_total === 'string' && row.contract_total.trim() !== '' ? Number(row.contract_total) : NaN;
   return {
     id: row.project_id,
     project_number: text(row.contract_project_number, row.project.project_number),
     project_name: text(row.contract_project_name, row.project.project_name),
-    branch: text(row.contract_branch, row.project.branch ?? '') || null,
+    branch: financeContractBranch(row.contract_branch, row.project.branch),
     clientName: text(row.contract_client_name, 'Not recorded'),
     contractNumber: text(row.contract_number),
     contractTotal: Number.isFinite(rawTotal) && rawTotal > 0 && rawTotal <= Number.MAX_SAFE_INTEGER ? rawTotal : null,
     currency: text(row.contract_currency) || null,
     revision: row.revision, signedAt: row.signed_at!, acceptedAt: row.accepted_at,
-    status: receipt ? 'received' : row.stage === 'operations' ? 'already_in_operations' : 'awaiting_payment', receipt,
+    status: receipt ? 'received' : exception ? 'payment_deferred' : row.stage === 'operations' ? 'already_in_operations' : 'awaiting_payment', receipt, exception,
   };
 }
 
@@ -130,12 +205,12 @@ export async function loadFinanceQueue(admin: Admin, actor: FinanceActor): Promi
       .order('signed_at', { ascending: false }).order('project_id').range(offset, offset + pageSize - 1);
     databaseFailure(result.error, 'Unable to load Finance contracts.');
     const page = (result.data ?? []) as unknown as FinanceRow[];
-    for (const row of page) if (visible(row)) records.set(row.project_id, row);
+    for (const row of page) if (visible(row, actor)) records.set(row.project_id, row);
     if (!page.length) break;
     offset += page.length;
   }
-  const receipts = await receiptsFor(admin, [...records.keys()]);
-  return { actor, projects: [...records.values()].map(row => projectSummary(row, receipts.get(row.project_id) ?? null)), canConfirm: true };
+  const [receipts, exceptions] = await Promise.all([receiptsFor(admin, [...records.keys()]), exceptionsFor(admin, [...records.keys()])]);
+  return { actor, projects: [...records.values()].map(row => projectSummary(row, receipts.get(row.project_id) ?? null, exceptions.get(row.project_id) ?? null)), canConfirm: true };
 }
 
 function withoutStoragePaths<T>(value: T): T {
@@ -152,28 +227,39 @@ export function financeSignedPath(row: Pick<FinanceRow, 'project_id' | 'evidence
   return /^[A-Za-z0-9._-]+$/.test(filename) && filename !== '.' && filename !== '..' ? path : null;
 }
 
-export async function financeProject(admin: Admin, projectId: string): Promise<FinanceRow> {
+export async function financeProject(admin: Admin, actor: FinanceActor, projectId: string): Promise<FinanceRow> {
   const result = await admin.from('sales_workflows').select(`${summaryColumns},contract,evidence`).eq('project_id', projectId)
     .is('project.archived_at', null).in('stage', ['signed', 'operations']).not('signed_at', 'is', null)
     .not('contract', 'is', null).neq('contract', 'null').maybeSingle();
   databaseFailure(result.error, 'Unable to load the Finance contract.');
   const row = result.data as unknown as FinanceRow | null;
-  if (!visible(row) || !row.contract || !Array.isArray(row.contract.quotation?.lines)) throw new FinanceLoadError('Finance contract not found.', 404);
+  if (!visible(row, actor) || !row.contract || !Array.isArray(row.contract.quotation?.lines)) throw new FinanceLoadError('Finance contract not found.', 404);
   return row;
 }
 
 export async function loadFinanceProject(admin: Admin, actor: FinanceActor, projectId: string): Promise<FinanceProjectData> {
-  const row = await financeProject(admin, projectId);
-  const receipt = (await receiptsFor(admin, [projectId])).get(projectId) ?? null;
+  const row = await financeProject(admin, actor, projectId);
+  const [receipts, exceptions] = await Promise.all([receiptsFor(admin, [projectId]), exceptionsFor(admin, [projectId])]);
+  const receipt = receipts.get(projectId) ?? null;
+  const exception = exceptions.get(projectId) ?? null;
+  const canConfirm = row.stage === 'signed' && !receipt && !exception;
   return {
-    actor, project: projectSummary(row, receipt), contract: withoutStoragePaths(row.contract!), receipt,
+    actor, project: projectSummary(row, receipt, exception), contract: withoutStoragePaths(row.contract!), receipt, exception,
+    approvers: canConfirm ? await exceptionApprovers(admin) : [],
     signedEvidence: withoutStoragePaths(row.evidence ?? null), signedCopyAvailable: !!financeSignedPath(row),
-    canConfirm: row.stage === 'signed' && !receipt,
+    canConfirm,
   };
 }
 
-export function financeFailure(error: DatabaseError): { status: number; error: string } {
+export function financeFailure(error: DatabaseError, exception = false): { status: number; error: string } {
   if (missingDatabaseObject(error)) return { status: 503, error: 'The Finance database update is required.' };
+  if (exception) {
+    if (['40001', '23505', 'PT409'].includes(error.code ?? '')) return { status: 409, error: 'The contract or Finance release changed. Refresh Finance before continuing.' };
+    if (error.code === '42501') return { status: 403, error: 'You do not have permission to record this exception.' };
+    if (error.code === 'P0002') return { status: 404, error: 'Finance contract not found.' };
+    if (['22023', '23514', 'P0001'].includes(error.code ?? '')) return { status: 400, error: 'Check the exception authorizer and that the signed contract is still awaiting Finance release.' };
+    return { status: 500, error: 'Unable to record the exception. Refresh Finance to check the saved record before trying again.' };
+  }
   if (['40001', '23505', 'PT409'].includes(error.code ?? '')) return { status: 409, error: 'The contract or payment receipt changed. Refresh Finance before continuing.' };
   if (error.code === '42501') return { status: 403, error: 'You do not have permission to confirm this payment.' };
   if (error.code === 'P0002') return { status: 404, error: 'Finance contract not found.' };

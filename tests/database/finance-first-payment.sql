@@ -32,7 +32,7 @@ begin
     insert into auth.users(id,email) values(employee,'finance-fixture-'||role_key||'@example.invalid');
     insert into public.profiles(id,email,full_name,username,role,branch,is_active,status)
     values(employee,'finance-fixture-'||role_key||'@example.invalid','Finance fixture employee','finance.fixture.'||role_key,
-      employee_role::public.app_role,case when employee_role in ('Finance Manager','Accountant','CFO','Finance / Accountant') then null else 'Karkh' end,true,'Active')
+      employee_role::public.app_role,case when employee_role in ('Finance Manager','CFO','Finance / Accountant') then null else 'Karkh' end,true,'Active')
     on conflict(id) do update set role=excluded.role,branch=excluded.branch,is_active=true,status='Active';
   end loop;
   -- A deactivated finance employee cannot confirm, even with a stale session.

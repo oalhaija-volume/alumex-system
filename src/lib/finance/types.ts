@@ -1,6 +1,13 @@
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
 
-export type FinanceActor = { id: string; role: string; name: string };
+export type FinanceActor = { id: string; role: string; name: string; branch?: string | null };
+
+export function financeContractBranch(contractBranch: unknown, projectBranch: string | null): string | null {
+  if (contractBranch === null || contractBranch === undefined) return projectBranch;
+  if (typeof contractBranch !== 'string') return null;
+  // Match PostgreSQL btrim: malformed non-space whitespace stays unsupported.
+  return contractBranch.replace(/^ +| +$/g, '') || projectBranch;
+}
 
 export type FinanceReceipt = {
   projectId: string;
@@ -11,6 +18,35 @@ export type FinanceReceipt = {
   confirmedByName: string | null;
   contractNumber: string;
   revision: number;
+};
+
+export const financeExceptionAuthorizerRoles = ['Sales Director', 'CFO', 'Company Owner'] as const;
+export type FinanceExceptionAuthorizerRole = typeof financeExceptionAuthorizerRoles[number];
+export type FinanceExceptionApprover = { id: string; name: string; role: FinanceExceptionAuthorizerRole };
+
+export type FinancePaymentException = {
+  projectId: string;
+  authorizedBy: string;
+  authorizedByName: string;
+  authorizedByRole: FinanceExceptionAuthorizerRole;
+  recordedBy: string;
+  recordedByName: string | null;
+  recordedAt: string;
+  note: string | null;
+  contractNumber: string;
+  revision: number;
+};
+
+export type FinancePaymentExceptionRow = {
+  project_id: string;
+  authorized_by: string;
+  authorized_by_name: string;
+  authorized_by_role: string;
+  recorded_by: string;
+  recorded_at: string;
+  note: string | null;
+  contract_number: string;
+  source_workflow_revision: number;
 };
 
 export type FinanceProjectSummary = {
@@ -25,8 +61,9 @@ export type FinanceProjectSummary = {
   revision: number;
   signedAt: string;
   acceptedAt: string | null;
-  status: 'awaiting_payment' | 'received' | 'already_in_operations';
+  status: 'awaiting_payment' | 'received' | 'payment_deferred' | 'already_in_operations';
   receipt: FinanceReceipt | null;
+  exception: FinancePaymentException | null;
 };
 
 export type FinanceQueueData = {
@@ -40,6 +77,8 @@ export type FinanceProjectData = {
   project: FinanceProjectSummary;
   contract: ContractSnapshot;
   receipt: FinanceReceipt | null;
+  exception: FinancePaymentException | null;
+  approvers: FinanceExceptionApprover[];
   signedEvidence: SignedEvidence | null;
   signedCopyAvailable: boolean;
   canConfirm: boolean;

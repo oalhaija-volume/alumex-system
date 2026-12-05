@@ -8,7 +8,8 @@ import { normalizeCurtainWallCapture, normalizeSkylightCapture } from '@/lib/mea
 import { followUpTypeLabel } from '@/lib/workflow/followUps';
 import { stageDetails } from '@/lib/workflow/stages';
 import { applyClientPhoneUpdate, type ClientPhoneUpdate } from '@/lib/clients/phone';
-import { canViewSalesPrices, type AppRole } from '@/lib/auth/roles';
+import type { AppRole } from '@/lib/auth/roles';
+import { canViewProjectCommercialDocuments } from '@/lib/auth/permissions';
 import type { ProjectOverviewData, ProjectOverviewOpening, ProjectOverviewOpeningCapture } from '@/lib/workflow/projectOverview';
 import { ProjectRecord } from './ProjectRecord';
 import { ClientPhoneEditor } from './ClientPhoneEditor';
@@ -159,7 +160,7 @@ function ProjectMeasurements({ data }: { data: ProjectOverviewData }) {
 
 export function ProjectOverview({ projectId, role, initialSection = 'overview' }: { projectId: string; role: AppRole; initialSection?: Section }) {
  const { term, direction } = useI18n();
- const showCommercial = canViewSalesPrices(role);
+ const showCommercial = canViewProjectCommercialDocuments(role);
  const visibleSections = sections.filter(item => showCommercial || (item.id !== 'quotation' && item.id !== 'contract'));
  const [savedSection, setSection] = useNavigationState<Section>(`projectOverview.${projectId}.section`,initialSection);
  // An earlier visit or bookmarked contract tab cannot request priced records

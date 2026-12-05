@@ -66,7 +66,7 @@ export function contractRevisionWriteAccess(projectId: string, create: boolean) 
 }
 
 export function contractRevisionReadAccess(projectId: string) {
- return contractRevisionAccess(projectId, quotationRoles);
+ return contractRevisionAccess(projectId, [...quotationRoles, 'Branch Manager']);
 }
 
 export function normalizedRevisionEvidence(input: unknown): Json {

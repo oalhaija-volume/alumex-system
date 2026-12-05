@@ -1,8 +1,7 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/adminServer';
-import { projectOverviewRoles } from '@/lib/auth/permissions';
-import { canViewSalesPrices } from '@/lib/auth/roles';
+import { canViewProjectCommercialDocuments, projectOverviewRoles } from '@/lib/auth/permissions';
 import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
@@ -89,7 +88,7 @@ export async function loadProjectOverview(access: Exclude<Awaited<ReturnType<typ
  const { admin, project, auth } = access;
  const warnings: string[] = [];
  const measurements = legacyFull || section === 'measurements';
- const documents = canViewSalesPrices(auth.role) && (legacyFull || section === 'quotation' || section === 'contract');
+ const documents = canViewProjectCommercialDocuments(auth.role) && (legacyFull || section === 'quotation' || section === 'contract');
  const [client, contacts, openings, flow, history, reports, sizeHistory, receipts, attempts, documentRevisions] = await Promise.all([
   optionalRead<ProjectOverviewClient | null>(admin.from('clients').select('id,name:client_name,mobile,alternate_mobile,address,province,city,email,notes,client_type,company_name,whatsapp,preferred_language').eq('id', project.client_id).maybeSingle(), warnings, 'Unable to load client information.', null),
   legacyFull || section === 'overview' ? rows<ProjectOverviewContact>(offset => admin.from('client_contacts').select('*').eq('client_id', project.client_id).or(`project_id.is.null,project_id.eq.${project.id}`).order('is_primary', { ascending: false }).order('id').range(offset, offset + 999), 'Unable to load project contacts.', warnings) : [],

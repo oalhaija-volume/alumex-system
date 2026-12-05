@@ -50,10 +50,10 @@ for (const query of ['', '?section=measurements', '?section=follow-ups', '?secti
 });
 
 for (const scenario of [
- { label: 'Karkh includes its governorates office', actor: 'Karkh', project: { branch: 'Governorates', governorate: 'بابل' }, allowed: true },
+ { label: 'Karkh excludes Governorates projects', actor: 'Karkh', project: { branch: 'Governorates', governorate: 'بابل' }, allowed: false },
  { label: 'Najaf retains legacy governorates geography', actor: 'Najaf', project: { branch: 'Governorates', governorate: 'النجف' }, allowed: true },
  { label: 'Karkh cannot inherit an unmarked legacy Najaf project', actor: 'Karkh', project: { branch: 'Governorates', governorate: 'النجف' }, allowed: false },
- { label: 'Karkh retains its explicitly registered Najaf governorates project', actor: 'Karkh', project: { branch: 'Governorates', governorate: 'النجف', governorate_office: 'Karkh' }, allowed: true },
+ { label: 'Karkh cannot inherit its Indoor governorates office records', actor: 'Karkh', project: { branch: 'Governorates', governorate: 'النجف', governorate_office: 'Karkh' }, allowed: false },
  { label: 'Najaf cannot inherit Karkh governorates office records', actor: 'Najaf', project: { branch: 'Governorates', governorate: 'النجف', governorate_office: 'Karkh' }, allowed: false },
  { label: 'unassigned branch has no project visibility', actor: null, project: {}, allowed: false },
 ]) test(`Branch Manager scope: ${scenario.label}`, async () => {

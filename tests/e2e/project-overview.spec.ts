@@ -22,7 +22,7 @@ const revisionsEndpoint = `${endpoint}/contract-revisions`;
 const documentRevisionId = '44444444-4444-4444-8444-444444444444';
 const revisionConflict = 'The contract revision changed. Reload and try again.';
 const signatureImage = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6l8AAAAASUVORK5CYII=';
-const output = resolve('.next/cache/qa-project-overview');
+const output = resolve(`.next/cache/qa-project-overview-${process.pid}`);
 const localHeadless = resolve('.next/cache/qa-client-name/chrome-headless-shell-mac-arm64/chrome-headless-shell');
 test.use({ serviceWorkers: 'block', video: 'off', launchOptions: { executablePath: existsSync(localHeadless) ? localHeadless : undefined } });
 let bundle = '', styles = '';
@@ -123,7 +123,7 @@ test.beforeAll(async ({ request }) => {
   const entry = resolve(output, 'entry.tsx'), loader = resolve(output, 'typescript-loader.cjs'), cssLoader = resolve(output, 'css-loader.cjs');
   writeFileSync(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import {I18nProvider} from '@/components/i18n/I18nProvider';import {CompanyDashboard} from '@/components/workflow/CompanyDashboard';import {ProjectOverview} from '@/components/workflow/ProjectOverview';import type {AppRole} from '@/lib/auth/roles';const role=document.documentElement.dataset.actorRole as AppRole;const initialSection=new URLSearchParams(location.search).get('section')==='contract'?'contract':'overview';createRoot(document.getElementById('root')!).render(<I18nProvider>{location.pathname==='/dashboard'?<CompanyDashboard role={role}/>:<ProjectOverview projectId="${projectId}" role={role} initialSection={initialSection}/>}</I18nProvider>);`);
   writeFileSync(loader, `const ts=require('typescript');module.exports=function(source){return ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;};`);
-  writeFileSync(cssLoader, `const postcss=require('postcss');const local=require('next/dist/compiled/postcss-modules-local-by-default');const scope=require('next/dist/compiled/postcss-modules-scope');module.exports=function(source){const done=this.async();postcss([local(),scope({generateScopedName:name=>'qa_project_'+name})]).process(source,{from:this.resourcePath}).then(result=>{const names={};result.root.walkRules(':export',rule=>{rule.walkDecls(decl=>{names[decl.prop]=decl.value;});rule.remove();});done(null,'const style=document.createElement("style");style.textContent='+JSON.stringify(result.root.toString())+';document.head.appendChild(style);export default '+JSON.stringify(names)+';');},done);};`);
+  writeFileSync(cssLoader, `const postcss=require('postcss');const{createHash}=require('node:crypto');const local=require('next/dist/compiled/postcss-modules-local-by-default');const scope=require('next/dist/compiled/postcss-modules-scope');module.exports=function(source){const done=this.async();const salt=createHash('sha256').update(this.resourcePath).digest('hex').slice(0,8);postcss([local(),scope({generateScopedName:name=>'qa_project_'+salt+'_'+name})]).process(source,{from:this.resourcePath}).then(result=>{const names={};result.root.walkRules(':export',rule=>{rule.walkDecls(decl=>{names[decl.prop]=decl.value;});rule.remove();});done(null,'const style=document.createElement("style");style.textContent='+JSON.stringify(result.root.toString())+';document.head.appendChild(style);export default '+JSON.stringify(names)+';');},done);};`);
   const require = createRequire(resolve('package.json'));
   const { webpack } = require('next/dist/compiled/webpack/webpack');
   type Stats = { hasErrors(): boolean; toString(options: { all: boolean; errors: boolean }): string };
@@ -141,13 +141,20 @@ test.beforeAll(async ({ request }) => {
   styles = [...(await response.text()).matchAll(/<link[^>]*rel="stylesheet"[^>]*>/g)].map(match => match[0]).join('');
 });
 
-async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; savedSection?: 'quotation' | 'contract'; contractLink?: boolean; empty?: boolean; rejectInitial?: boolean; sourceContract?: boolean; viaDashboard?: boolean; documentRevisionRole?: string; rejectRevisionAction?: boolean; openingCapture?: boolean } = {}) {
+async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; branch?: 'Karkh' | 'Rasafa'; foreignProject?: boolean; savedSection?: 'quotation' | 'contract'; contractLink?: boolean; empty?: boolean; rejectInitial?: boolean; sourceContract?: boolean; viaDashboard?: boolean; documentRevisionRole?: string; rejectRevisionAction?: boolean; openingCapture?: boolean } = {}) {
   const messages = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8'));
   const terms: Record<string, string> = messages.terms;
   const term = (value: string) => terms[value] ?? value;
   const errorMessage = (value: string) => terms[value] ?? value;
   const state = fixture();
   state.actor.role = options.role ?? 'Sales Director';
+  const branch = options.branch ?? 'Karkh';
+  state.actor.branch = branch;
+  state.project.branch = options.foreignProject ? branch === 'Karkh' ? 'Rasafa' : 'Karkh' : branch;
+  for (const contract of [state.flow?.contract, ...state.history.map(row => row.contract)]) if (contract) {
+    contract.branch = state.project.branch;
+    contract.project.branch = state.project.branch;
+  }
   if (options.documentRevisionRole) addDocumentRevision(state, options.documentRevisionRole);
   if (options.openingCapture) {
     state.openings[0].has_curtain_wall_capture = true;
@@ -163,7 +170,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   const before = structuredClone(state), errors: string[] = [], unexpected: string[] = [];
   let reads = 0, dashboardReads = 0, rejectNextRevisionAction = options.rejectRevisionAction ?? false;
   const actions: Record<string, unknown>[] = [];
-  const sectionReads: string[] = [], captureReads: string[] = [];
+  const sectionReads: string[] = [], captureReads: string[] = [], downloadReads: string[] = [];
   const html = `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}" data-actor-role="${state.actor.role}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}<title>Project overview fixture</title></head><body><div id="root"></div><script src="/qa/project-overview.bundle.js"></script></body></html>`;
   await context.addInitScript(value => {
     localStorage.setItem('alumex_locale', value);
@@ -177,7 +184,8 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.type() === 'error' && !(options.rejectInitial && /status of 500/.test(message.text()))
-      && !(options.documentRevisionRole && /status of 409/.test(message.text()))) errors.push(message.text());
+      && !(options.documentRevisionRole && /status of 409/.test(message.text()))
+      && !(options.foreignProject && /status of 404/.test(message.text()))) errors.push(message.text());
   });
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
@@ -229,8 +237,15 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
     }
     if ([pathname, '/dashboard'].includes(url.pathname) && req.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: html });
     if (url.pathname === '/qa/project-overview.bundle.js') return route.fulfill({ contentType: 'text/javascript', body: bundle });
+    if (url.pathname === endpoint && options.foreignProject) {
+      reads++; sectionReads.push(url.searchParams.get('section') ?? 'overview');
+      return route.fulfill({ status: 404, json: { error: 'Project not found.' } });
+    }
     if (url.pathname === endpoint && url.searchParams.get('report') === reportId) return route.fulfill({ json: { photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6l8AAAAASUVORK5CYII=' } });
-    if (url.pathname === endpoint && url.searchParams.get('download') === 'signed') return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\nFixture signed contract\n%%EOF' });
+    if (url.pathname === endpoint && url.searchParams.get('download') === 'signed') {
+      downloadReads.push(url.pathname + url.search);
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\nFixture signed contract\n%%EOF' });
+    }
     if (url.pathname === endpoint && url.searchParams.has('opening')) {
       const id = url.searchParams.get('opening')!;
       captureReads.push(id);
@@ -266,12 +281,12 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
     return route.continue();
   });
   await page.goto(options.viaDashboard ? '/dashboard' : pathname + (options.contractLink ? '?section=contract' : ''));
-  return { term, errorMessage, state, before, errors, unexpected, actions, sectionReads, captureReads, reads: () => reads, dashboardReads: () => dashboardReads };
+  return { term, errorMessage, state, before, errors, unexpected, actions, sectionReads, captureReads, downloadReads, reads: () => reads, dashboardReads: () => dashboardReads };
 }
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager keeps project progress without financial documents`, async ({ page, context }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) for (const branch of ['Karkh', 'Rasafa'] as const) test(`${locale}: ${branch} Branch Manager reviews its saved quotations and contracts without editing or Finance controls`, async ({ page, context }, testInfo) => {
   if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 375, height: 950 });
-  const state = await mount(page, context, locale, { role: 'Branch Manager', viaDashboard: true });
+  const state = await mount(page, context, locale, { role: 'Branch Manager', branch, viaDashboard: true });
   await expect(page.getByRole('heading', { name: state.state.project.project_name, exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: state.state.project.project_name, exact: true }).getByRole('link')).toHaveAttribute('href', pathname);
   expect(state.reads()).toBe(0);
@@ -282,23 +297,45 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: Branch Manager keep
   await expect(page.getByRole('tab', { name: state.term('Project overview'), exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('Fixture legal client', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('Fixture engineering contact', { exact: true })).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(3);
-  await expect(page.getByRole('tab', { name: state.term('Quotation'), exact: true })).toHaveCount(0);
-  await expect(page.getByRole('tab', { name: state.term('Contract'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('tab')).toHaveCount(5);
   await expect(page.getByText(state.term('Signed · Awaiting first payment'), { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: state.term('Measurements'), exact: true }).click();
   await expect(page.getByText('Fixture measurement report note', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: state.term('Project overview'), exact: true }).focus();
-  await page.keyboard.press('End');
-  await expect(page.getByRole('tab', { name: state.term('Follow-up history'), exact: true })).toBeFocused();
+  await page.getByRole('tab', { name: state.term('Follow-up history'), exact: true }).click();
   await expect(page.getByText('Fixture showroom follow-up', { exact: true })).toBeVisible();
-  await expect(page.locator('.commercial-document')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
-  await expect(page.locator('body')).not.toContainText('2,700,000');
-  await expect(page.getByRole('button', { name: /Generate|Save quotation|Sign contract/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: state.term('Quotation'), exact: true }).click();
+  const paper = page.locator('.commercial-document');
+  await expect(paper).toContainText('1,259,160');
+  await page.getByRole('combobox', { name: state.term('Quotation version'), exact: true }).selectOption('2');
+  await expect(paper).toContainText('600,000');
+  await expect(paper).not.toContainText('1,259,160');
+  await page.getByRole('tab', { name: state.term('Contract'), exact: true }).click();
+  await expect(paper).toContainText('CT-SAVED-FIXTURE');
+  await expect(paper).toContainText('Saved contract client');
+  await expect(paper).toContainText('2,700,000');
+  await expect(paper).not.toContainText('1,259,160');
+  const signed = page.getByRole('link', { name: state.term('Download signed copy'), exact: true });
+  await expect(signed).toHaveAttribute('href', `${endpoint}?download=signed`);
+  const file = await page.evaluate(async path => {
+    const response = await fetch(path); return { status: response.status, type: response.headers.get('Content-Type'), text: await response.text() };
+  }, `${endpoint}?download=signed`);
+  expect(file).toEqual({ status: 200, type: 'application/pdf', text: '%PDF-1.4\nFixture signed contract\n%%EOF' });
+  await page.evaluate(() => { window.print = () => { document.documentElement.dataset.projectPrintCalled = 'true'; }; });
+  await page.getByRole('button', { name: state.term('Print contract'), exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-project-print-called', 'true');
+  await page.screenshot({ path: testInfo.outputPath(`${locale}-${branch}-branch-manager-contract.png`), fullPage: true });
+  await page.getByRole('combobox', { name: state.term('Contract version'), exact: true }).selectOption('2');
+  await expect(paper).toContainText('CT-ARCHIVED-FIXTURE');
+  await expect(paper).toContainText('600,000');
+  for (const label of ['Edit quotation', 'Generate contract', 'Sign contract', 'Save quotation', 'Approve revised contract', 'Save revised contract signature', 'Edit client name', 'Edit project name']) {
+    await expect(page.getByRole('button', { name: state.term(label), exact: true })).toHaveCount(0);
+  }
+  await expect(page.getByRole('link', { name: state.term('Finance'), exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(state.dashboardReads()).toBe(1);
-  expect(state.sectionReads).toEqual(['overview', 'measurements', 'follow-ups']);
+  expect(state.sectionReads).toEqual(['overview', 'measurements', 'follow-ups', 'quotation', 'contract']);
+  expect(state.downloadReads).toEqual([`${endpoint}?download=signed`]);
+  expect(state.state).toEqual(state.before); expect(state.actions).toEqual([]);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
 });
@@ -499,19 +536,52 @@ for (const locale of ['en', 'ar'] as const) for (const method of ['hard_copy', '
   });
 }
 
-for (const locale of ['en', 'ar'] as const) for (const savedSection of [undefined, 'quotation', 'contract'] as const) test(`${locale}: Branch Manager cannot restore priced ${savedSection ?? 'deep-linked contract'} records`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) for (const savedSection of [undefined, 'quotation', 'contract'] as const) test(`${locale}: Branch Manager restores saved ${savedSection ?? 'deep-linked contract'} records with revision review only`, async ({ page, context }, testInfo) => {
   const state = await mount(page, context, locale, { documentRevisionRole: 'Branch Manager', contractLink: true, savedSection });
-  await expect(page.getByRole('tab', { name: state.term('Project overview'), exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByText('Fixture legal client', { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole('tab')).toHaveCount(3);
-  await expect(page.getByRole('combobox', { name: state.term('Contract version'), exact: true })).toHaveCount(0);
-  await expect(page.locator('[data-contract-revision-status]')).toHaveCount(0);
-  await expect(page.locator('.commercial-document')).toHaveCount(0);
-  await expect(page.getByRole('region', { name: state.term('Contract revision review'), exact: true })).toHaveCount(0);
-  expect(state.sectionReads).toEqual(['overview']);
+  const initial = savedSection ?? 'contract';
+  await expect(page.getByRole('tab', { name: state.term(initial === 'contract' ? 'Contract' : 'Quotation'), exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab')).toHaveCount(5);
+  if (initial === 'quotation') {
+    await expect(page.locator('.commercial-document')).toContainText('1,259,160');
+    await page.getByRole('tab', { name: state.term('Contract'), exact: true }).click();
+  }
+  const paper = page.locator('.commercial-document');
+  const version = page.getByRole('combobox', { name: state.term('Contract version'), exact: true });
+  await expect(version).toHaveValue(`document-${documentRevisionId}`);
+  await expect(paper.locator('[data-contract-revision-status]')).toHaveAttribute('data-contract-revision-status', 'pending_approval');
+  await expect(paper).toContainText('CT-SAVED-FIXTURE');
+  await expect(paper).toContainText('Saved contract terms fixture.');
+  const review = page.getByRole('region', { name: state.term('Contract revision review'), exact: true });
+  await expect(review).toBeVisible();
+  await expect(review.getByRole('checkbox')).toHaveCount(0);
+  await expect(review.getByRole('button')).toHaveCount(0);
+  await expect(review.getByRole('textbox')).toHaveCount(0);
+  if (!savedSection) await page.screenshot({ path: testInfo.outputPath(`${locale}-branch-manager-revisions.png`), fullPage: true });
+  await version.selectOption('current');
+  await expect(paper).toContainText('Original signed client');
+  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toBeVisible();
+  await version.selectOption('2');
+  await expect(paper).toContainText('CT-ARCHIVED-FIXTURE');
+  await expect(paper).toContainText('600,000');
+  expect(state.sectionReads).toEqual(initial === 'quotation' ? ['quotation', 'contract'] : ['contract']);
+  expect(state.state).toEqual(state.before);
   expect(state.actions).toEqual([]);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) for (const branch of ['Karkh', 'Rasafa'] as const) test(`${locale}: ${branch} Branch Manager sees a 404 for another branch's commercial deep link`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Branch Manager', branch, foreignProject: true, contractLink: true });
+  await expect(page.getByRole('alert')).toContainText(state.term('Project not found.'));
+  await expect(page.locator('.commercial-document')).toHaveCount(0);
+  await expect(page.getByRole('combobox')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('CT-SAVED-FIXTURE');
+  await expect(page.locator('body')).not.toContainText('2,700,000');
+  await expect(page.locator('body')).not.toContainText('Fixture legal client');
+  expect(state.sectionReads).toEqual(['contract']);
+  expect(state.downloadReads).toEqual([]); expect(state.captureReads).toEqual([]);
+  expect(state.actions).toEqual([]); expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
 for (const locale of ['en', 'ar'] as const) test(`${locale}: a stale approval reports the conflict and refreshes without silently retrying`, async ({ page, context }) => {

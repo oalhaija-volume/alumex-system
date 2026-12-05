@@ -1,5 +1,5 @@
 import type { AppRole } from "@/lib/auth/roles";
-import { financeAccessRoles, isFinanceRole } from "@/lib/auth/roles";
+import { canViewSalesPrices, financeAccessRoles, isFinanceRole } from "@/lib/auth/roles";
 import type { EmployeePageAccess } from "@/lib/auth/pageAccess";
 export type { AppRole };
 export function canAccessFinance(role: string | null | undefined) {
@@ -13,6 +13,9 @@ export function isLeadershipRole(role: string | null | undefined) {
 export const projectOverviewRoles = [...leadershipRoles, 'Branch Manager'] as const;
 export function canViewProjectOverview(role: string | null | undefined) {
  return projectOverviewRoles.some(value => value === role);
+}
+export function canViewProjectCommercialDocuments(role: AppRole | null) {
+ return role === 'Branch Manager' || canViewSalesPrices(role);
 }
 export const quotationRoles = [...leadershipRoles, 'Indoor Sales', 'Sales Manager'] as const;
 export const desktopDownloadRoles = [...leadershipRoles, 'Indoor Sales', 'Sales Manager'] as const;

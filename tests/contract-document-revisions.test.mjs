@@ -62,14 +62,26 @@ test('Sales Director can read revised documents without original/private storage
  assert.deepEqual(x.row,before);assert.deepEqual(x.calls,[]);
 });
 
-test('Branch Manager cannot retrieve priced contract revisions in any branch',async()=>{
- for(const branch of ['Karkh','Rasafa','Najaf',null]){
-  const x=fixture({role:'Branch Manager',branch,projectBranch:branch??'Karkh'}),before=structuredClone(x.row);
-  const response=await x.get();
-  assert.equal(response.status,403);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
-  assert.deepEqual(x.reads,[]);assert.deepEqual(x.calls,[]);assert.deepEqual(x.row,before);
-  assert.doesNotMatch(JSON.stringify(await response.json()),/1259160|CT-ORIGINAL|PRIVATE_/);
+test('Branch Manager reads own-branch saved contract revisions without private source snapshots or writes',async()=>{
+ for(const branch of ['Karkh','Rasafa','Najaf']){
+  const x=fixture({role:'Branch Manager',branch,projectBranch:branch}),before=structuredClone(x.row);
+  const response=await x.get(),data=await response.json();
+  assert.equal(response.status,200);assert.equal(response.headers.get('Cache-Control'),'private, no-store');
+  assert.equal(data.documentRevisions[0].contract.number,'CT-ORIGINAL-R1');
+  assert.equal(data.documentRevisions[0].contract.quotation.total,1259160);
+  assert.equal(data.documentRevisions[0].source_signed_at,timestamp);
+  assert.equal(data.documentRevisions[0].status,'pending_approval');
+  assert.deepEqual(x.reads.map(read=>read.table),['projects','contract_document_revisions']);
+  assert.deepEqual(x.calls,[]);assert.deepEqual(x.row,before);
+  assert.doesNotMatch(JSON.stringify(data),/source_contract|PRIVATE_/);
  }
+});
+
+for(const branch of ['Karkh','Rasafa','Najaf',null])test(`Branch Manager ${branch??'unassigned'} cannot read foreign contract revisions`,async()=>{
+ const x=fixture({role:'Branch Manager',branch,projectBranch:branch==='Karkh'?'Rasafa':'Karkh'}),before=structuredClone(x.row);
+ const response=await x.get();assert.equal(response.status,404);
+ assert.deepEqual(x.reads.map(read=>read.table),['projects']);assert.deepEqual(x.calls,[]);assert.deepEqual(x.row,before);
+ assert.doesNotMatch(JSON.stringify(await response.json()),/1259160|CT-ORIGINAL|PRIVATE_/);
 });
 
 for(const role of ['Indoor Sales','Sales Manager'])test(`${role} can read same-branch corrected contract revisions without private sources`,async()=>{

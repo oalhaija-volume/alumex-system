@@ -108,6 +108,7 @@ export function indoorProjectBranches(branch: string | null | undefined): string
 // null means unrestricted; an empty array deliberately matches no projects.
 export function projectBranchesForActor(actor: ProjectBranchActor): string[] | null {
   if (hasGlobalProjectAccess(actor.role)) return null;
+  if (actor.role === 'Branch Manager') return actor.branch === 'Karkh' || actor.branch === 'Rasafa' || actor.branch === 'Najaf' ? [actor.branch] : [];
   if (actor.role === 'Outdoor Sales' && (actor.branch === 'Karkh' || actor.branch === 'Rasafa')) return ['Karkh', 'Rasafa', 'Governorates'];
   return indoorProjectBranches(actor.branch);
 }

@@ -1559,6 +1559,7 @@ export type Database = {
       };
     };
     Functions: {
+      branch_manager_branch_access_ready: { Args: Record<string, never>; Returns: boolean };
       finance_exception_payments_ready: { Args: Record<string, never>; Returns: boolean };
       release_finance_payment_exception_with_amount: {
         Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null; p_amount: number | string | null };

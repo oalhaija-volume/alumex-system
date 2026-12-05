@@ -29,7 +29,7 @@ const projectBranches = [...offices, 'Governorates', null, undefined];
 const belongsTo = (office, projectBranch, role) => offices.includes(office)
   && (role === 'Outdoor Sales' && office !== 'Najaf'
     ? ['Karkh', 'Rasafa', 'Governorates'].includes(projectBranch)
-    : office === projectBranch || office === 'Karkh' && projectBranch === 'Governorates');
+    : office === projectBranch || role !== 'Branch Manager' && office === 'Karkh' && projectBranch === 'Governorates');
 
 test('only Admin, Sales Director and Company Owner have global project visibility', () => {
   for (const role of appRoles) assert.equal(access.hasGlobalProjectAccess(role), globalRoles.includes(role), role);
@@ -49,7 +49,7 @@ for (const role of appRoles.filter(role => !globalRoles.includes(role))) {
     for (const branch of offices) {
       const actor = { role, branch };
       assert.deepEqual(access.projectBranchesForActor(actor), role === 'Outdoor Sales' && branch !== 'Najaf'
-        ? ['Karkh', 'Rasafa', 'Governorates'] : branch === 'Karkh' ? [branch, 'Governorates'] : [branch]);
+        ? ['Karkh', 'Rasafa', 'Governorates'] : branch === 'Karkh' && role !== 'Branch Manager' ? [branch, 'Governorates'] : [branch]);
       for (const projectBranch of projectBranches) {
         assert.equal(access.canAccessProjectBranch(actor, projectBranch), belongsTo(branch, projectBranch, role), `${branch} employee / ${projectBranch} project`);
       }

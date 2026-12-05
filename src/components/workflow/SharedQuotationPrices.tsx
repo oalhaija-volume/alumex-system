@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { SalesFlow } from '@/lib/workflow/types';
-import { hasPendingSkylightPrices, isUnpricedSkylightPrice, isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
+import { hasPendingSkylightPrices, isUnpricedSkylightPrice, isQuotationProductRateEditable, isSkylightCharge, isCurtainWallArchCharge, isOpeningSubframeCharge, isRollerShutterMotor, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type Charge } from '@/lib/workflow/pricing';
 import { DocumentFooter, DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
 import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 import { api, button, card, field, Notice, Workspace } from './ui';
@@ -26,6 +26,7 @@ type SharedQuotationData = {
 };
 
 type RateRow = { id: string; rate: number; minimum: number; quantity: number; editable: boolean; skylight?: boolean; pricePending?: boolean };
+type ExtraRateRow = RateRow & { chargeId: string; name: string; openingId?: string; additionalItemId?: string };
 
 export function SharedQuotationPrices({ projectId, data, reload, error: resourceError = '' }: {
   projectId: string;
@@ -36,25 +37,30 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
   const { term, formatMoney, formatNumber } = useI18n();
   const { flow, project } = data;
   const quotation = flow?.quotation;
+ const editableCharge=(charge:Charge)=>isQuotationProductRateEditable(data.catalog.find(product=>product.id===charge.id))
+  ||isCurtainWallArchCharge(charge)||isOpeningSubframeCharge(charge)||isRollerShutterMotor(charge);
   const systemRows: RateRow[] = (quotation?.lines ?? []).map(line => {
-    const product = data.catalog.find(item => item.id === line.system.id);
-    const curtain = line.opening.opening_type === 'Curtain Wall' && isQuotationCurtainRateEditable(product);
     const skylight = isSkylightCharge(line.system, line.opening);
     return {
       id: line.opening.id, rate: line.system.rate, quantity: line.system.quantity,
-      minimum: skylight ? 1 : curtain ? quotationCurtainMinimumRate(quotation?.pricingPolicy) : QUOTATION_SYSTEM_RATE_MIN,
-      editable: skylight || isQuotationSystemRateEditable(product) || curtain,
+      minimum: QUOTATION_SYSTEM_RATE_MIN,
+      editable: skylight || editableCharge(line.system),
       skylight,
       pricePending: skylight && line.system.pricePending === true,
     };
   });
   const additionalRows: RateRow[] = (quotation?.additionalItems ?? []).map(item => ({
     id: item.id, rate: item.rate, quantity: item.quantity,
-    minimum: quotationCurtainMinimumRate(quotation?.pricingPolicy),
-    editable: isQuotationCurtainRateEditable(data.catalog.find(product => product.id === item.id)),
+    minimum: QUOTATION_SYSTEM_RATE_MIN,
+    editable: editableCharge(item),
   }));
+  const chargeRows:ExtraRateRow[]=[
+    ...(quotation?.lines??[]).flatMap(line=>[...(line.glass?[line.glass]:[]),...line.extras].map(charge=>({id:JSON.stringify([line.opening.id,null,charge.id]),openingId:line.opening.id,chargeId:charge.id,name:charge.name,rate:charge.rate,quantity:charge.quantity,minimum:QUOTATION_SYSTEM_RATE_MIN,editable:editableCharge(charge)}))),
+    ...(quotation?.additionalItems??[]).flatMap(item=>(item.extras??[]).map(charge=>({id:JSON.stringify([null,item.id,charge.id]),additionalItemId:item.id,chargeId:charge.id,name:charge.name,rate:charge.rate,quantity:charge.quantity,minimum:QUOTATION_SYSTEM_RATE_MIN,editable:editableCharge(charge)}))),
+  ];
   const [systemRates, setSystemRates] = useState<Record<string, string>>(() => Object.fromEntries(systemRows.map(row => [row.id, row.pricePending || row.skylight && isUnpricedSkylightPrice(row.rate) ? '' : String(row.rate)])));
   const [additionalRates, setAdditionalRates] = useState<Record<string, string>>(() => Object.fromEntries(additionalRows.map(row => [row.id, String(row.rate)])));
+  const [chargeRates,setChargeRates]=useState<Record<string,string>>(()=>Object.fromEntries(chargeRows.map(row=>[row.id,String(row.rate)])));
   const [replaceUnsignedContract, setReplaceUnsignedContract] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -64,16 +70,20 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     || !['quotation', 'approved', 'contract'].includes(flow.stage);
   const enteredRate = (row: RateRow, value: string) => row.skylight && isUnpricedSkylightPrice(value) ? null : Number(value);
   const hasChanges = systemRows.some(row => enteredRate(row, systemRates[row.id] ?? '') !== (row.pricePending ? null : row.rate))
-    || additionalRows.some(row => Number(additionalRates[row.id]) !== row.rate);
+    || additionalRows.some(row => Number(additionalRates[row.id]) !== row.rate)
+    || chargeRows.some(row=>Number(chargeRates[row.id])!==row.rate);
   function invalid(row: RateRow, value: string) {
     if (row.skylight && isUnpricedSkylightPrice(value)) return false;
     const rate = Number(value);
-    return value.trim() === '' || !Number.isSafeInteger(rate) || rate <= 0
+    if(value.trim()===''||!Number.isFinite(rate)||rate<=0)return true;
+    if(rate===row.rate)return false;
+    return !Number.isSafeInteger(rate)
       || rate > Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))
       || rate !== row.rate && (!row.editable || rate < row.minimum);
   }
   const invalidRates = systemRows.some(row => invalid(row, systemRates[row.id] ?? ''))
-    || additionalRows.some(row => invalid(row, additionalRates[row.id] ?? ''));
+    || additionalRows.some(row => invalid(row, additionalRates[row.id] ?? ''))
+    || chargeRows.some(row=>invalid(row,chargeRates[row.id]??''));
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -86,6 +96,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
           action: 'save-shared-prices', revision: flow.revision,
           systemRates: systemRows.map(row => ({ openingId: row.id, rate: enteredRate(row, systemRates[row.id] ?? '') })),
           additionalRates: additionalRows.map(row => ({ id: row.id, rate: Number(additionalRates[row.id]) })),
+          chargeRates:chargeRows.map(row=>({...(row.openingId?{openingId:row.openingId}:{additionalItemId:row.additionalItemId}),id:row.chargeId,rate:Number(chargeRates[row.id])})),
           replaceUnsignedContract,
         }),
       });
@@ -100,12 +111,12 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     const inputInvalid = invalid(row, value);
     return <label className="mt-4 block text-sm font-medium text-slate-700">
       {label}
-      <input aria-label={label} type="number" inputMode="numeric" required={!row.skylight} min={row.skylight ? 0 : Math.min(row.minimum, row.rate)} placeholder={row.skylight ? 'TBD' : undefined}
-        max={Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))} step={1}
+      <input aria-label={label} type="number" inputMode="numeric" required={!row.skylight} min={row.skylight ? 0 : Number(value)===row.rate?Math.min(row.minimum,row.rate):row.minimum} placeholder={row.skylight ? 'TBD' : undefined}
+        max={Math.floor(Number.MAX_SAFE_INTEGER / Math.max(row.quantity, 1))} step={Number(value)===row.rate&&!Number.isInteger(row.rate)?'any':1}
         disabled={locked || busy} value={value} aria-invalid={inputInvalid || undefined}
         onChange={event => change(row.skylight && isUnpricedSkylightPrice(event.target.value) ? '' : event.target.value)} className={field} />
       <span className={`mt-2 block text-xs ${inputInvalid ? 'text-red-700' : 'text-slate-500'}`}>
-        {row.skylight ? inputInvalid ? term('Enter a valid skylight unit price greater than zero in whole IQD.') : term('Leave blank to show TBD on the quotation. Enter a unit price in whole IQD when available.') : term('Minimum price: {rate}', { rate: formatMoney(row.minimum) })}
+        {row.skylight ? inputInvalid ? term('Enter a valid skylight unit price greater than zero in whole IQD.') : term('Leave blank to show TBD on the quotation. Enter a unit price in whole IQD when available.') : inputInvalid?term('Enter a price greater than zero in whole IQD.'):term('Enter any positive price in whole IQD. Applies to this quotation only.')}
       </span>
     </label>;
   }
@@ -133,11 +144,13 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
             <p className="mt-2 text-xs text-slate-500"><bdi>{formatNumber(line.opening.width)} × {formatNumber(line.opening.height)}</bdi> {term('cm')} · {term('Quantity')}: {formatNumber(line.opening.quantity ?? 1)}</p>
             <p className="mt-3 break-words text-sm text-slate-700">{term(line.system.name)}</p>
             {rateInput(systemRows[index], systemRates[line.opening.id] ?? '', term(line.opening.opening_type === 'Skylight' ? 'Skylight unit price (IQD)' : 'System price for opening {number}', { number: formatNumber(index + 1) }), value => setSystemRates(rates => ({ ...rates, [line.opening.id]: value })))}
+            {chargeRows.filter(row=>row.openingId===line.opening.id).map(row=><div key={row.id}>{rateInput(row,chargeRates[row.id]??'',term('Unit price for {name}',{name:term(row.name)}),value=>setChargeRates(rates=>({...rates,[row.id]:value})))}</div>)}
           </section>)}
           {(quotation.additionalItems ?? []).map((item, index) => <section key={item.id} data-shared-item-id={item.id} className="min-w-0 rounded-md border border-slate-200 p-4">
             <h3 className="break-words font-semibold text-slate-900">{term(item.name)}</h3>
             <p className="mt-2 text-xs text-slate-500">{term('Quantity')}: {formatNumber(item.quantity)} {term(item.unit)}</p>
             {rateInput(additionalRows[index], additionalRates[item.id] ?? '', term('Unit price for {name}', { name: term(item.name) }), value => setAdditionalRates(rates => ({ ...rates, [item.id]: value })))}
+            {chargeRows.filter(row=>row.additionalItemId===item.id).map(row=><div key={row.id}>{rateInput(row,chargeRates[row.id]??'',term('Unit price for {name}',{name:term(row.name)}),value=>setChargeRates(rates=>({...rates,[row.id]:value})))}</div>)}
           </section>)}
         </div>
         <div className="mt-6 border-t border-slate-200 pt-5">

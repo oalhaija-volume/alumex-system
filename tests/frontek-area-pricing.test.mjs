@@ -116,10 +116,10 @@ for (const quantity of [0, -1, NaN, Infinity, -Infinity, 1000000.000001, '25.25'
  });
 }
 
-test('the documented area limit is accepted while unsafe and zero-IQD totals are rejected', () => {
+test('the documented area limit is accepted, unsafe totals are rejected and tiny positive charges round to one IQD', () => {
  assert.equal(quote([direct(1000000)]).additionalItems[0].quantity, 1000000);
- assert.throws(() => quote([direct()], catalog.map(item => item.id === 'frontek' ? { ...item, unit_price: Number.MAX_SAFE_INTEGER } : item)), /Invalid amount/);
- assert.throws(() => quote([direct(1e-12)]), /Invalid amount/);
+ assert.throws(() => quote([direct()], catalog.map(item => item.id === 'frontek' ? { ...item, unit_price: Number.MAX_SAFE_INTEGER } : item)), /supported limit/);
+ assert.equal(quote([direct(1e-12)]).additionalItems[0].total,1);
 });
 
 test('total area cannot be combined with measurements, including an empty or malformed measurement list', () => {

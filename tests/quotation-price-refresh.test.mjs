@@ -194,7 +194,7 @@ function quotationRateFixture(options={}) {
 }
 const saveBody=systemRate=>({action:'save',revision:4,choices:[{openingId:'opening',systemId:'system',glassId:'glass',extras:[],systemRate}],additionalItems:[{id:'door',quantity:2}]});
 
-for(const rate of [240000,240001,249999,250000,250001,265000,275000,300000,300001,305000,470000])test(`Indoor Sales can save a quotation-only system rate of ${rate} IQD`,async()=>{
+for(const rate of [1,2,50,239998,239999,240000,240001,249999,250000,250001,265000,275000,300000,300001,305000,470000])test(`Indoor Sales can save a quotation-only system rate of ${rate} IQD`,async()=>{
  const x=quotationRateFixture();
  x.unrelated.contract={quotation:quotation()};
  const before=structuredClone({catalog:x.tables.product_price_settings,stored:x.stored,unrelated:x.unrelated,openings:x.tables.openings});
@@ -247,20 +247,51 @@ test('a 470000-IQD rate changes only the selected opening while catalog and save
  assert.deepEqual({catalog:x.tables.product_price_settings,stored:x.stored,unrelated:x.unrelated,openings:x.tables.openings},before,'The mocked save and refresh must not alter existing quotation/contract snapshots or catalog entries');
 });
 
-for(const rate of [0,239998,239999,240000.5,275000.5,'275000',null,true,{},Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER+1])test(`quotation save rejects invalid system rate ${JSON.stringify(rate)} before writing`,async()=>{
+for(const rate of [0,-1,0.5,1.5,240000.5,275000.5,'275000',null,true,{},NaN,Infinity,Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER+1])test(`quotation save rejects an invalid system rate or overflowing amount ${JSON.stringify(rate)} before writing`,async()=>{
  const x=quotationRateFixture(),before=structuredClone(x.tables);
  const result=await x.post(saveBody(rate));
  assert.equal(result.status,400);
- if(typeof rate==='number'&&Number.isSafeInteger(rate)&&rate<240000)assert.match(result.body.error,/at least 240,000 IQD/);
+ if(typeof rate==='number'&&Number.isSafeInteger(rate)&&rate<=0)assert.match(result.body.error,/price greater than zero in whole IQD/);
  assert.equal(x.calls.length,0);
  assert.deepEqual(x.tables,before);
 });
 
-for(const patch of [{name:'Other System'},{unit:'item'},{name:'Lift & Slide',category:'opening_product'},{is_active:false}])test(`quotation save rejects an override on an ineligible catalog product ${JSON.stringify(patch)}`,async()=>{
+for(const patch of [{name:'Other System'},{unit:'item'},{name:'Lift & Slide',category:'opening_product'},{unit_price:0}])test(`Indoor Sales can price an active catalog product at one IQD ${JSON.stringify(patch)}`,async()=>{
  const x=quotationRateFixture();
  Object.assign(x.tables.product_price_settings.find(item=>item.id==='system'),patch);
  const before=structuredClone(x.tables);
- assert.equal((await x.post(saveBody(275000))).status,400);
+ const response=await x.post(saveBody(1));
+ assert.equal(response.status,200);
+ assert.equal(x.calls.length,1);
+ const payload=x.calls[0].args.p_payload;
+ const product=x.tables.product_price_settings.find(item=>item.id==='system');
+ assert.equal(payload.lines[0].system.id,product.id);
+ assert.equal(payload.lines[0].system.name,product.name);
+ assert.equal(payload.lines[0].system.unit,product.unit);
+ assert.equal(payload.lines[0].system.rate,1);
+ assert.equal(payload.lines[0].system.rateSource,'quotation');
+ assert.equal(payload.lines[0].system.quantity,product.unit==='item'?3:4.5);
+ assert.equal(payload.lines[0].system.total,product.unit==='item'?3:5);
+ assert.equal(payload.currency,'IQD');
+ assert.equal(payload.preparedBy,actorId);
+ assert.equal(x.calls[0].args.p_actor,actorId);
+ assert.deepEqual(x.tables,before,'Choosing a low quotation rate must not alter the catalog or saved snapshots');
+});
+
+for(const patch of [{is_active:false},{unit:'kg'},{name:'Skylight'},{name:'Fiber cement'},{category:'glass_option'}])test(`quotation save rejects an override on an unavailable or incompatible catalog product ${JSON.stringify(patch)}`,async()=>{
+ const x=quotationRateFixture();
+ Object.assign(x.tables.product_price_settings.find(item=>item.id==='system'),patch);
+ const before=structuredClone(x.tables);
+ assert.equal((await x.post(saveBody(1))).status,400);
+ assert.equal(x.calls.length,0);
+ assert.deepEqual(x.tables,before);
+});
+
+test('allowing low prices cannot introduce an unknown catalog product',async()=>{
+ const x=quotationRateFixture(),before=structuredClone(x.tables);
+ const body=saveBody(1);
+ body.choices[0].systemId='unknown-product';
+ assert.equal((await x.post(body)).status,400);
  assert.equal(x.calls.length,0);
  assert.deepEqual(x.tables,before);
 });

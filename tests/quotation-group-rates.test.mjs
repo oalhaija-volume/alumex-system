@@ -40,9 +40,9 @@ const additional=[
 
 test('all three bulk groups are always returned with the shared minimum and no empty-group rate',()=>{
  assert.deepEqual(quotationRateGroups([],[],[],catalog),[
-  {id:'sliding',openingIds:[],additionalItemIds:[],count:0,minimum:240000},
-  {id:'hinged',openingIds:[],additionalItemIds:[],count:0,minimum:240000},
-  {id:'curtain-wall',openingIds:[],additionalItemIds:[],count:0,minimum:240000},
+  {id:'sliding',openingIds:[],additionalItemIds:[],count:0,minimum:1},
+  {id:'hinged',openingIds:[],additionalItemIds:[],count:0,minimum:1},
+  {id:'curtain-wall',openingIds:[],additionalItemIds:[],count:0,minimum:1},
  ]);
 });
 
@@ -51,9 +51,9 @@ test('groups use exact opening types and directions, eligible selected products,
  const choices=[selection('small'),selection('large','system',{systemRate:270000}),selection('hinged','hinged'),selection('door'),selection('hinged-door','system',{systemRate:305000}),selection('louver'),selection('special','special'),selection('foreign','other'),selection('retired','inactive'),selection('lowercase'),selection('wall','curtain'),selection('wrong-wall','pushout'),selection('facade','curtain'),selection('skylight','curtain'),selection('excluded')];
  const before=structuredClone({openings,choices,additional,catalog});
  const groups=quotationRateGroups(openings,choices,additional,catalog);
- assert.deepEqual(groups[0],{id:'sliding',openingIds:['small','large','door'],additionalItemIds:[],count:3,minimum:240000});
- assert.deepEqual(groups[1],{id:'hinged',openingIds:['hinged','hinged-door'],additionalItemIds:[],count:2,minimum:240000});
- assert.deepEqual(groups[2],{id:'curtain-wall',openingIds:['wall'],additionalItemIds:['curtain'],count:2,minimum:240000,rate:180000});
+ assert.deepEqual(groups[0],{id:'sliding',openingIds:['small','large','door'],additionalItemIds:[],count:3,minimum:1});
+ assert.deepEqual(groups[1],{id:'hinged',openingIds:['hinged','hinged-door'],additionalItemIds:[],count:2,minimum:1});
+ assert.deepEqual(groups[2],{id:'curtain-wall',openingIds:['wall'],additionalItemIds:['curtain'],count:2,minimum:1,rate:180000});
  assert.deepEqual({openings,choices,additional,catalog},before);
  const common=quotationRateGroups(openings,choices.map(choice=>choice.openingId==='large'?{...choice,systemRate:240000}:choice),additional,catalog);
  assert.equal(common[0].rate,240000,'A historical explicit catalog-equal rate and an implicit catalog rate share the same effective rate');
@@ -90,7 +90,7 @@ test('sliding windows and doors share one rate across selected products and pres
  const before=structuredClone({openings,choices,products,history});
  assert.equal(quotationRateGroups(openings,choices,[],products)[0].rate,undefined,'Different sliding door/window rates show a mixed group');
  const changed=applyQuotationGroupRate('sliding',270000,openings,choices,[],products);
- assert.deepEqual(quotationRateGroups(openings,changed.choices,[],products)[0],{id:'sliding',openingIds:['window','door'],additionalItemIds:[],count:2,minimum:240000,rate:270000});
+ assert.deepEqual(quotationRateGroups(openings,changed.choices,[],products)[0],{id:'sliding',openingIds:['window','door'],additionalItemIds:[],count:2,minimum:1,rate:270000});
  assert.strictEqual(changed.choices[2],choices[2]);
  const quote=priceQuotation(openings,changed.choices,products,'indoor-sales');
  assert.deepEqual(quote.lines.map(line=>line.system.rate),[270000,270000,260000]);
@@ -121,7 +121,7 @@ test('hinged doors and windows share a group rate while keeping dimensions, quan
  assert.deepEqual(doors.choices[1],{...choices[1],systemRate:250000});
  assert.deepEqual(doors.choices[2],{...choices[2],systemRate:250000});
  const groups=quotationRateGroups(openings,doors.choices,[],catalog);
- assert.deepEqual(groups[1],{id:'hinged',openingIds:['window','door-small','door-large'],additionalItemIds:[],count:3,minimum:240000,rate:250000});
+ assert.deepEqual(groups[1],{id:'hinged',openingIds:['window','door-small','door-large'],additionalItemIds:[],count:3,minimum:1,rate:250000});
  const quote=priceQuotation(openings,doors.choices,catalog,'editor');
  assert.equal(quote.total,2385000);
  assert.deepEqual(quote.lines[1].opening,openings[1]);
@@ -144,7 +144,7 @@ test('hinged groups include doors and windows while excluding other operations a
  const openings=definitions.map(([id,type,direction])=>measured(id,type,direction));
  const choices=definitions.map(([id,,,systemId])=>selection(id,systemId));
  const group=quotationRateGroups(openings,choices,[],products)[1];
- assert.deepEqual(group,{id:'hinged',openingIds:['eligible','window'],additionalItemIds:[],count:2,minimum:240000,rate:240000});
+ assert.deepEqual(group,{id:'hinged',openingIds:['eligible','window'],additionalItemIds:[],count:2,minimum:1,rate:240000});
  const changed=applyQuotationGroupRate('hinged',250000,openings,choices,[],products);
  assert.deepEqual(changed.choices[0],{...choices[0],systemRate:250000});
  assert.deepEqual(changed.choices[3],{...choices[3],systemRate:250000});
@@ -157,7 +157,8 @@ test('a door-only quotation saves the group minimum and preserves it through cat
  const before=structuredClone({openings,choices,catalog});
  const groups=quotationRateGroups(openings,choices,[],catalog);
  assert.deepEqual(groups.map(group=>group.count),[0,1,0]);
- assert.throws(()=>applyQuotationGroupRate('hinged',239999,openings,choices,[],catalog),/at least 240,000/);
+ assert.throws(()=>applyQuotationGroupRate('hinged',0,openings,choices,[],catalog),/at least 1/);
+ assert.equal(applyQuotationGroupRate('hinged',1,openings,choices,[],catalog).choices[0].systemRate,1);
  const applied=applyQuotationGroupRate('hinged',240000,openings,choices,[],catalog);
  const quotation=priceQuotation(openings,applied.choices,catalog,'indoor-sales');
  const saved=JSON.parse(JSON.stringify(quotation)),savedBefore=structuredClone(saved);
@@ -177,13 +178,12 @@ test('a door-only quotation saves the group minimum and preserves it through cat
  assert.deepEqual({openings,choices,catalog},before);
 });
 
-test('all bulk groups reject below-minimum rates and accept 240000 whole IQD and higher without coercing values',()=>{
+test('all bulk groups accept any positive whole-IQD price without coercing invalid values',()=>{
  const openings=[measured('window'),measured('hinged','Window','Hinged'),measured('door','Door','Hinged'),measured('wall','Curtain Wall')],choices=[selection('window'),selection('hinged','hinged'),selection('door'),selection('wall','curtain')];
  for(const group of ['sliding','hinged','curtain-wall'])for(const rate of [0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'270000',null,true,{},[]])assert.throws(()=>applyQuotationGroupRate(group,rate,openings,choices,additional,catalog),/using whole IQD/);
  for(const [group,openingId] of [['sliding','window'],['hinged','hinged'],['hinged','door'],['curtain-wall','wall']]){
   const before=structuredClone({openings,choices,additional,catalog});
-  for(const rate of [239000,239999])assert.throws(()=>applyQuotationGroupRate(group,rate,openings,choices,additional,catalog),/at least 240,000/);
-  for(const rate of [240000,240001,249999,250000,250001,265000]){
+  for(const rate of [1,2,239000,239999,240000,240001,249999,250000,250001,265000]){
    const accepted=applyQuotationGroupRate(group,rate,openings,choices,additional,catalog);
    assert.equal(accepted.choices.find(choice=>choice.openingId===openingId).systemRate,rate);
    if(group==='curtain-wall')assert.equal(accepted.additionalItems[0].unitRate,rate);
@@ -194,21 +194,16 @@ test('all bulk groups reject below-minimum rates and accept 240000 whole IQD and
  assert.throws(()=>applyQuotationGroupRate('hinged-door',270000,openings,choices,additional,catalog),/valid quotation rate group/);
 });
 
-test('direct quotation pricing enforces the shared minimum on every measured group and standalone Curtain Wall',()=>{
+test('direct quotation pricing accepts low positive rates for every measured group and standalone Curtain Wall',()=>{
  for(const [opening,choice] of [[measured('sliding'),selection('sliding')],[measured('hinged','Window','Hinged'),selection('hinged','hinged')],[measured('door','Door','Hinged'),selection('door')],[measured('wall','Curtain Wall'),selection('wall','curtain')]]){
-  for(const rate of [239000,239999])assert.throws(()=>priceQuotation([opening],[{...choice,systemRate:rate}],catalog,'author'),/at least 240,000/);
-  for(const rate of [240000,240001,249999,250000,250001,265000]){
+  for(const rate of [1,2,239000,239999,240000,240001,249999,250000,250001,265000]){
    const quote=priceQuotation([opening],[{...choice,systemRate:rate}],catalog,'author');
    assert.equal(quote.lines[0].system.rate,rate);
    assert.equal(quote.lines[0].system.rateSource,'quotation');
    assert.equal(repriceQuotation(quote,catalog,'refresher').lines[0].system.rate,rate);
   }
  }
- for(const rate of [1,180000,239000,239999]){
-  assert.throws(()=>priceQuotation([measured('wall','Curtain Wall')],[selection('wall','curtain',{systemRate:rate})],catalog,'author'),/at least 240,000/);
-  assert.throws(()=>priceQuotation([],[],catalog,'author',[{...additional[0],unitRate:rate}]),/at least 240,000/);
- }
- for(const rate of [240000,240001,249999,250000,250001,265000]){
+ for(const rate of [1,2,180000,239000,239999,240000,240001,249999,250000,250001,265000]){
   const standalone=priceQuotation([],[],catalog,'author',[{...additional[0],unitRate:rate}]);
   assert.equal(standalone.additionalItems[0].rate,rate);
   assert.equal(standalone.additionalItems[0].rateSource,'quotation');
@@ -306,36 +301,40 @@ test('lower catalog defaults and reading historical Curtain Wall overrides keep 
  assert.equal(restored[0].unitRate,190000);
  const groups=quotationRateGroups(openings,[selection('wall','curtain',{systemRate:saved.lines[0].system.rate})],restored,catalog);
  assert.equal(groups[2].rate,190000,'Reading a saved below-minimum rate must not silently raise it');
- assert.equal(groups[2].minimum,240000);
+ assert.equal(groups[2].minimum,1);
  assert.equal(JSON.stringify(saved),serialized,'Saved quotation reads must not rewrite historical rates, totals or override markers');
- assert.throws(()=>repriceQuotation(saved,catalog,'editor'),/at least 240,000/,'A new repricing operation must validate historical explicit rates');
+ assert.equal(repriceQuotation(saved,catalog,'editor').lines[0].system.rate,190000,'Repricing retains any positive historical quotation-specific rate');
  assert.equal(JSON.stringify(saved),serialized);
 });
 
-test('repricing validates the minimum independently for measured and standalone Curtain Wall overrides',()=>{
+test('repricing rejects malformed measured and standalone Curtain Wall override rates',()=>{
  const measuredQuote=priceQuotation([measured('wall','Curtain Wall')],[selection('wall','curtain',{systemRate:265000})],catalog,'author');
  const standaloneQuote=priceQuotation([],[],catalog,'author',[{...additional[0],unitRate:265000}]);
- for(const [quote,select] of [[measuredQuote,quote=>quote.lines[0].system],[standaloneQuote,quote=>quote.additionalItems[0]]])for(const rate of [239000,239999]){
+ for(const [quote,select] of [[measuredQuote,quote=>quote.lines[0].system],[standaloneQuote,quote=>quote.additionalItems[0]]])for(const rate of [0,-1,1.5,Infinity]){
   select(quote).rate=rate;
   const before=structuredClone(quote);
-  assert.throws(()=>repriceQuotation(quote,catalog,'editor'),/at least 240,000/);
+  assert.throws(()=>repriceQuotation(quote,catalog,'editor'),/greater than zero|whole IQD|Invalid/);
   assert.deepEqual(quote,before,'Rejected repricing must leave the saved quotation unchanged');
  }
 });
 
-test('only main Curtain Wall services accept standalone unit-rate overrides and malformed rates are rejected',()=>{
- for(const item of additional.slice(1).concat({id:'standalone',quantity:1}))assert.throws(()=>priceQuotation([],[],catalog,'author',[{...item,unitRate:270000}]),/only for active Curtain Wall/);
+test('all selected standalone products and auxiliary charges accept quotation-specific rates while malformed rates fail',()=>{
+ for(const item of additional.slice(1).concat({id:'standalone',quantity:1})){
+  const quote=priceQuotation([],[],catalog,'author',[{...item,unitRate:1}]);
+  assert.equal(quote.additionalItems[0].rate,1);
+  assert.equal(quote.additionalItems[0].rateSource,'quotation');
+ }
  for(const rate of [0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1,'190000',null,true,{},[]]){
-  assert.throws(()=>priceQuotation([],[],catalog,'author',[{...additional[0],unitRate:rate}]),/Curtain Wall rate.*whole IQD/);
-  assert.throws(()=>priceQuotation([measured('wall','Curtain Wall')],[selection('wall','curtain',{systemRate:rate})],catalog,'author'),/Curtain Wall rate.*whole IQD/);
+  assert.throws(()=>priceQuotation([],[],catalog,'author',[{...additional[0],unitRate:rate}]),/greater than zero|whole IQD/);
+  assert.throws(()=>priceQuotation([measured('wall','Curtain Wall')],[selection('wall','curtain',{systemRate:rate})],catalog,'author'),/greater than zero|whole IQD/);
  }
  const {quote}=bulkQuotation();
  for(const select of [q=>q.lines[0].glass,q=>q.lines[0].extras[0],q=>q.additionalItems[1],q=>q.additionalItems[0].extras[0]]){
-  const forged=structuredClone(quote);select(forged).rateSource='quotation';
-  assert.throws(()=>repriceQuotation(forged,catalog,'editor'),/only be applied/);
+  const marked=structuredClone(quote);select(marked).rateSource='quotation';select(marked).rate=1;
+  const refreshed=repriceQuotation(marked,catalog,'editor');
+  assert.equal(select(refreshed).rate,1);
+  assert.equal(select(refreshed).rateSource,'quotation');
  }
- for(const patch of [{name:'Curtain Wall Pushout'},{name:'Cladding'},{is_active:false},{unit_price:0}]){
-  const changed=catalog.map(item=>item.id==='curtain'?{...item,...patch}:item);
-  assert.throws(()=>repriceQuotation(quote,changed,'editor'));
- }
+ const unavailable=catalog.map(item=>item.id==='curtain'?{...item,is_active:false}:item);
+ assert.throws(()=>repriceQuotation(quote,unavailable,'editor'));
 });

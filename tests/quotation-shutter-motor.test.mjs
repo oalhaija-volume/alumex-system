@@ -191,7 +191,7 @@ for(const [name,mutate] of [
  ['incorrect synthetic ID',item=>item.id='forged'],
  ['sqm motor unit',item=>item.unit='sqm'],
  ['multiplied motor quantity',item=>item.quantity=9],
- ['system-rate marker on motor',item=>item.rateSource='quotation'],
+ ['unknown rate marker on motor',item=>item.rateSource='unknown'],
 ])test(`catalog refresh rejects ${name} without altering the snapshot`,()=>{
  const saved=quote();mutate(motor(saved));const before=structuredClone(saved);
  assert.throws(()=>repriceQuotation(saved,catalog,'refreshing-sales'),/Review the roller shutter motor/);

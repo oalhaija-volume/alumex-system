@@ -32,6 +32,9 @@ const catalog = [
   { id: 'alumex', name: 'Alumex System', category: 'aluminum_system', unit: 'sqm', unit_price: 260000, is_active: true },
   { id: 'curtain', name: 'Curtain Wall', category: 'facade_service', unit: 'sqm', unit_price: 250000, is_active: true },
   { id: 'photocell', name: 'Photocell Door', category: 'standalone_product', unit: 'item', unit_price: 1000000, is_active: true },
+  { id: 'glass', name: 'Saint Gobain Glass', category: 'glass_option', unit: 'sqm', unit_price: 30000, is_active: true },
+  { id: 'tilt', name: 'Tilt & Turn', category: 'addon', unit: 'item', unit_price: 15000, is_active: true },
+  { id: 'pushout', name: 'Curtain Wall Pushout', category: 'standalone_product', unit: 'item', unit_price: 10000, is_active: true },
 ];
 const charge = (id, name, rate, quantity, fields = {}) => ({ id, name, unit: 'sqm', rate, quantity, total: Math.round(rate * quantity), ...fields });
 
@@ -73,6 +76,21 @@ function prices(saved = snapshot()) {
     systemRates: saved.lines.map(line => ({ openingId: line.opening.id, rate: line.system.rate })),
     additionalRates: (saved.additionalItems ?? []).map(item => ({ id: item.id, rate: item.rate })),
   };
+}
+function chargePrices(saved = snapshot()) {
+  return [
+    ...saved.lines.flatMap(line => [...(line.glass ? [line.glass] : []), ...line.extras].map(charge => ({ openingId: line.opening.id, id: charge.id, rate: charge.rate }))),
+    ...(saved.additionalItems ?? []).flatMap(item => (item.extras ?? []).map(charge => ({ additionalItemId: item.id, id: charge.id, rate: charge.rate }))),
+  ];
+}
+function legacyFractionalSnapshot() {
+  const saved = snapshot();
+  for (const item of [saved.lines[0].system, saved.lines[0].glass, saved.lines[0].extras[0], saved.additionalItems[0], saved.additionalItems[0].extras[0]]) {
+    item.rate += 0.5;
+    item.total = Math.round(item.rate * item.quantity);
+  }
+  saved.lines[0].total = saved.lines[0].system.total + saved.lines[0].glass.total + saved.lines[0].extras[0].total;
+  return applyQuotationDiscount(saved);
 }
 function edited(saved = snapshot()) {
   const input = prices(saved);
@@ -126,17 +144,19 @@ test('forged quotation metadata in request fields cannot replace saved specifica
   assert.equal(result.preparedBy, employeeId);
 });
 
-test('shared edits enforce the ordinary system minimum and saved Curtain Wall exception only', () => {
+test('shared edits accept any positive whole-IQD rate regardless of previous business floors or saved exceptions', () => {
   const saved = snapshot();
-  const tooLow = edited(saved); tooLow.systemRates[0].rate = 239999;
-  assert.throws(() => reviseSharedQuotationPrices(saved, tooLow, catalog, employeeId), /240,000/);
-  const curtain = prices(saved); curtain.systemRates[1].rate = 210000; curtain.additionalRates[0].rate = 210000;
-  assert.equal(reviseSharedQuotationPrices(saved, curtain, catalog, employeeId).lines[1].system.rate, 210000);
-  curtain.systemRates[1].rate = 209999;
-  assert.throws(() => reviseSharedQuotationPrices(saved, curtain, catalog, employeeId), /210,000/);
+  for (const rate of [1,2,100,209999,239999]) {
+    const input = prices(saved);
+    input.systemRates.forEach(row => { row.rate = rate; });
+    input.additionalRates.forEach(row => { row.rate = rate; });
+    const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
+    assert.ok(result.lines.every(line => line.system.rate === rate));
+    assert.ok(result.additionalItems.every(item => item.rate === rate));
+  }
   const normal = snapshot(); delete normal.pricingPolicy;
-  const normalPrices = prices(normal); normalPrices.systemRates[1].rate = 220000;
-  assert.throws(() => reviseSharedQuotationPrices(normal, normalPrices, catalog, employeeId), /240,000/);
+  const normalPrices = prices(normal); normalPrices.systemRates[1].rate = 1;
+  assert.equal(reviseSharedQuotationPrices(normal, normalPrices, catalog, employeeId).lines[1].system.rate, 1);
 });
 
 for (const [name, alter] of [
@@ -161,11 +181,13 @@ for (const [name, alter] of [
   assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId));
 });
 
-test('noneditable, removed, inactive, missing and unit-mismatched products cannot receive new prices', () => {
+test('all available product types can receive new prices while removed, inactive, missing and unit-mismatched products cannot', () => {
   const saved = snapshot();
   const input = prices(saved); input.additionalRates[1].rate = 1000001;
-  assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /does not allow/);
-  for (const product of [null, { ...catalog[0], is_active: false }, { ...catalog[0], unit: 'item' }, { ...catalog[0], name: 'Reynaers System' }, { ...catalog[0], name: 'Another system' }]) {
+  assert.equal(reviseSharedQuotationPrices(saved, input, catalog, employeeId).additionalItems[1].rate, 1000001);
+  const renamed = catalog.map(product => product.id === 'alumex' ? { ...product, name: 'Another system' } : product);
+  assert.equal(reviseSharedQuotationPrices(saved, edited(saved), renamed, employeeId).lines[0].system.name, saved.lines[0].system.name);
+  for (const product of [null, { ...catalog[0], is_active: false }, { ...catalog[0], unit: 'item' }, { ...catalog[0], name: 'Reynaers System' }]) {
     const entries = [product, ...catalog.slice(1)].filter(Boolean);
     assert.throws(() => reviseSharedQuotationPrices(saved, edited(saved), entries, employeeId), /does not allow/);
   }
@@ -184,7 +206,126 @@ test('fractional saved quantities retain exact rounding and overflowing totals f
   assert.equal(result.lines[0].system.quantity, 0.5236);
   assert.equal(result.lines[0].system.total, Math.round(0.5236 * 270000));
   const huge = edited(); huge.systemRates[0].rate = Number.MAX_SAFE_INTEGER;
-  assert.throws(() => reviseSharedQuotationPrices(snapshot(), huge, catalog, employeeId), /Invalid quotation amount/);
+  assert.throws(() => reviseSharedQuotationPrices(snapshot(), huge, catalog, employeeId), /Invalid quotation amount|supported limit/);
+});
+
+test('shared edits price systems, glass, extras, facade products and nested extras at one IQD without changing specifications', () => {
+  const saved = freeze(snapshot()), before = structuredClone(saved);
+  const input = { ...prices(saved), chargeRates: chargePrices(saved) };
+  for (const rows of [input.systemRates, input.additionalRates, input.chargeRates]) rows.forEach(row => { row.rate = 1; row.total = 999999; row.quantity = 500; row.name = 'Forged product'; });
+  const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
+  assert.equal(result.total, 19);
+  assert.equal(result.lines[0].system.total, 3);
+  assert.equal(result.lines[0].glass.total, 3);
+  assert.equal(result.lines[0].extras[0].total, 2);
+  assert.equal(result.additionalItems[0].total, 3);
+  assert.equal(result.additionalItems[0].extras[0].total, 1);
+  assert.equal(result.additionalItems[1].total, 1);
+  for (const [index, line] of result.lines.entries()) {
+    assert.deepEqual(line.opening, before.lines[index].opening);
+    assert.equal(line.system.name, before.lines[index].system.name);
+    assert.equal(line.glass?.quantity, before.lines[index].glass?.quantity);
+    assert.deepEqual(line.extras.map(extra => [extra.id, extra.name, extra.quantity]), before.lines[index].extras.map(extra => [extra.id, extra.name, extra.quantity]));
+  }
+  assert.deepEqual(result.additionalItems[0].measurements, before.additionalItems[0].measurements);
+  assert.deepEqual(saved, before);
+});
+
+test('one-IQD shared prices remain valid for fractional quantities and keep their saved quantities', () => {
+  const saved = snapshot();
+  saved.lines[0].system.quantity = 0.01;
+  saved.lines[0].glass.quantity = 0.001;
+  const input = { ...prices(saved), chargeRates: chargePrices(saved) };
+  input.systemRates[0].rate = 1;
+  input.chargeRates[0].rate = 1;
+  const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
+  assert.equal(result.lines[0].system.quantity, 0.01);
+  assert.equal(result.lines[0].system.total, 1);
+  assert.equal(result.lines[0].glass.quantity, 0.001);
+  assert.equal(result.lines[0].glass.total, 1);
+});
+
+for (const [name, alter] of [
+  ['missing row', rows => rows.pop()],
+  ['extra row', rows => rows.push({ openingId: 'window', id: 'unselected', rate: 1 })],
+  ['foreign parent', rows => { rows[0].openingId = 'other'; }],
+  ['foreign charge', rows => { rows[0].id = 'other'; }],
+  ['duplicate charge', rows => { rows[1] = { ...rows[0] }; }],
+  ['mixed parent types', rows => { rows[0].additionalItemId = 'curtain'; }],
+  ['missing parent', rows => { delete rows[0].openingId; }],
+  ['zero rate', rows => { rows[0].rate = 0; }],
+  ['negative rate', rows => { rows[0].rate = -1; }],
+  ['fractional rate', rows => { rows[0].rate = 1.5; }],
+  ['string rate', rows => { rows[0].rate = '1'; }],
+  ['unsafe rate', rows => { rows[0].rate = Number.MAX_SAFE_INTEGER+1; }],
+]) test(`shared auxiliary prices reject ${name}`, () => {
+  const saved = snapshot(), input = { ...edited(saved), chargeRates: chargePrices(saved) };
+  alter(input.chargeRates);
+  assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId));
+});
+
+test('auxiliary price identities are scoped to their saved parent and optional old-client requests preserve them', () => {
+  const saved = snapshot();
+  saved.additionalItems[0].extras = [structuredClone(saved.lines[0].glass)];
+  const input = { ...prices(saved), chargeRates: chargePrices(saved) };
+  input.chargeRates.find(row => row.openingId === 'window' && row.id === 'glass').rate = 1;
+  input.chargeRates.find(row => row.additionalItemId === 'curtain' && row.id === 'glass').rate = 2;
+  const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
+  assert.equal(result.lines[0].glass.rate, 1);
+  assert.equal(result.additionalItems[0].extras[0].rate, 2);
+  const legacy = reviseSharedQuotationPrices(saved, edited(saved), catalog, employeeId);
+  assert.deepEqual(legacy.lines[0].glass, saved.lines[0].glass);
+  assert.deepEqual(legacy.lines[0].extras, saved.lines[0].extras);
+  assert.deepEqual(legacy.additionalItems[0].extras, saved.additionalItems[0].extras);
+});
+
+test('saved generated arch, subframe and shutter motor charges support negotiated prices without changing their identity', () => {
+  const saved = snapshot();
+  saved.lines[0].extras.push(
+    charge('curtain-wall-arch', 'Curtain Wall Arch', 150000, 1, { unit: 'item' }),
+    charge('opening-subframe:window', 'Subframe', 50000, 0.1, { unit: 'meter' }),
+    charge('roller-shutter-motor:shutter', 'Roller shutter motor', 100000, 2, { unit: 'item', motorFor: 'shutter' }),
+  );
+  const input = { ...prices(saved), chargeRates: chargePrices(saved) };
+  input.chargeRates.forEach(row => { if (['curtain-wall-arch', 'opening-subframe:window', 'roller-shutter-motor:shutter'].includes(row.id)) row.rate = 1; });
+  const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
+  const generated = result.lines[0].extras.slice(-3);
+  assert.deepEqual(generated.map(item => [item.id, item.unit, item.quantity, item.rate, item.total]), [
+    ['curtain-wall-arch', 'item', 1, 1, 1],
+    ['opening-subframe:window', 'meter', 0.1, 1, 1],
+    ['roller-shutter-motor:shutter', 'item', 2, 1, 2],
+  ]);
+  assert.equal(generated[2].motorFor, 'shutter');
+  assert.ok(generated.every(item => item.rateSource === 'quotation'));
+});
+
+test('unchanged historical decimal rates survive complete shared requests while another nested charge is edited', () => {
+  const saved = freeze(legacyFractionalSnapshot()), before = structuredClone(saved);
+  const input = { ...prices(saved), chargeRates: chargePrices(saved) };
+  input.chargeRates.find(row => row.additionalItemId === 'curtain').rate = 1;
+  const result = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
+  assert.deepEqual(result.lines, before.lines);
+  assert.equal(result.additionalItems[0].rate, before.additionalItems[0].rate);
+  assert.equal(result.additionalItems[0].total, before.additionalItems[0].total);
+  assert.equal(result.additionalItems[0].extras[0].rate, 1);
+  assert.equal(result.additionalItems[0].extras[0].total, 1);
+  assert.equal(result.total, before.total - before.additionalItems[0].extras[0].total + 1);
+  assert.deepEqual(saved, before);
+});
+
+test('legacy decimal exceptions come from saved values and never authorize a new fractional request rate', () => {
+  const saved = legacyFractionalSnapshot();
+  for (const select of [
+    input => input.systemRates[0],
+    input => input.additionalRates[0],
+    input => input.chargeRates[0],
+    input => input.chargeRates[1],
+    input => input.chargeRates[2],
+  ]) {
+    const input = { ...prices(saved), chargeRates: chargePrices(saved) };
+    const row = select(input); row.rate += 1; row.originalRate = row.rate;
+    assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /valid prices/);
+  }
 });
 
 test('saved discounts follow the existing paused-discount behavior without mutating the historical snapshot', () => {
@@ -411,6 +552,39 @@ test('shared save derives its whole payload from saved state and rechecks grant 
   assert.deepEqual(saved.p_payload.lines.map(line => line.opening), x.flow.quotation.lines.map(line => line.opening));
   const revoked = fixture({ mutationError: { code: '42501', message: 'Project is not available to this employee' } });
   assert.equal((await revoked.post({ action: 'save-shared-prices', revision: 1, ...edited() })).status, 403, 'Database permission denial after the initial read is propagated');
+});
+
+test('shared save forwards auxiliary prices and derives glass and extra amounts without accepting forged identity fields', async () => {
+  const x = fixture(), input = prices(x.flow.quotation), chargeRates = chargePrices(x.flow.quotation);
+  chargeRates.forEach(row => { row.rate = 1; row.total = 9000000; row.quantity = 2000; row.name = 'Forged charge'; });
+  const before = structuredClone(x.flow.quotation);
+  const result = await x.post({ action: 'save-shared-prices', revision: 1, ...input, chargeRates });
+  assert.equal(result.status, 200);
+  const quotation = x.calls.find(call => call.name === 'advance_sales_flow').args.p_payload;
+  assert.equal(quotation.lines[0].glass.rate, 1);
+  assert.equal(quotation.lines[0].glass.total, 3);
+  assert.equal(quotation.lines[0].glass.quantity, 3);
+  assert.equal(quotation.lines[0].glass.name, before.lines[0].glass.name);
+  assert.equal(quotation.lines[0].extras[0].rate, 1);
+  assert.equal(quotation.lines[0].extras[0].total, 2);
+  assert.equal(quotation.additionalItems[0].extras[0].rate, 1);
+  assert.equal(quotation.additionalItems[0].extras[0].total, 1);
+  assert.deepEqual(quotation.lines.map(line => line.opening), before.lines.map(line => line.opening));
+  assert.deepEqual(x.flow.quotation, before);
+});
+
+test('shared API retains legacy decimal system, glass and facade rates while saving a nested one-IQD price', async () => {
+  const saved = legacyFractionalSnapshot(), before = structuredClone(saved);
+  const x = fixture({ flowChanges: { quotation: saved } });
+  const chargeRates = chargePrices(saved);
+  chargeRates.find(row => row.additionalItemId === 'curtain').rate = 1;
+  const result = await x.post({ action: 'save-shared-prices', revision: 1, ...prices(saved), chargeRates });
+  assert.equal(result.status, 200);
+  const quotation = x.calls.find(call => call.name === 'advance_sales_flow').args.p_payload;
+  assert.deepEqual(quotation.lines, before.lines);
+  assert.equal(quotation.additionalItems[0].rate, before.additionalItems[0].rate);
+  assert.equal(quotation.additionalItems[0].extras[0].rate, 1);
+  assert.deepEqual(x.flow.quotation, before);
 });
 
 test('shared save preserves revision, signed-workflow and additional-measurement locks', async () => {

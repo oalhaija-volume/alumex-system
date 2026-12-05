@@ -124,7 +124,7 @@ export function projectOfflineQuotation(data: OfflineQuotationData, body: Record
   let quotation: QuoteSnapshot;
   let openings = data.openings;
   if (body.action === 'save-shared-prices') {
-    quotation = reviseSharedQuotationPrices(data.flow!.quotation, { systemRates: body.systemRates, additionalRates: body.additionalRates }, projectQuotationCatalog({id:data.project.id??'',project_number:data.project.project_number},data.catalog), actor);
+    quotation = reviseSharedQuotationPrices(data.flow!.quotation, { systemRates: body.systemRates, additionalRates: body.additionalRates, chargeRates: body.chargeRates }, projectQuotationCatalog({id:data.project.id??'',project_number:data.project.project_number},data.catalog), actor);
   } else {
     if (!Array.isArray(body.choices)) throw new Error('Select a system for every opening.');
     const changes = normalizeOpeningSizeChanges(data.openings, body.openingSizeChanges ?? []);

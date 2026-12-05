@@ -498,20 +498,32 @@ test('price-preview and confirmed refresh create gross revisions while preservin
  assert.deepEqual(x.tables,before);
 });
 
-test('gross saves accept the 240000-IQD manual minimum and rates below the previous minimum',async()=>{
- for(const rate of [240000,240001,249999,250000]){
+test('gross saves accept rates from one IQD without adding discounts or rewriting historical prices',async()=>{
+ for(const rate of [1,2,50,239998,239999,240000,240001,249999,250000]){
   const accepted=fixture({discountPercent:5});
+  const before=structuredClone(accepted.tables);
   assert.equal((await accepted.post({...saveBody,choices:[{...choice,systemRate:rate}]})).status,200);
   const saved=accepted.calls[0].args.p_payload;
   assert.equal(saved.lines[0].system.rate,rate);
+  assert.equal(saved.lines[0].system.rateSource,'quotation');
   assert.equal(saved.total,1104000+rate*2);
   assert.equal(Object.hasOwn(saved,'discount'),false);
+  assert.equal(saved.currency,'IQD');
+  assert.equal(saved.preparedBy,actorId);
+  assert.deepEqual(accepted.tables,before,'A low-price gross revision must preserve the saved discounted quotation and catalog');
  }
- const rejected=fixture();
- const response=await rejected.post({...saveBody,choices:[{...choice,systemRate:239999}]});
- assert.equal(response.status,400);
- assert.match(response.body.error,/at least 240,000 IQD/);
- assert.equal(rejected.calls.length,0);
+});
+
+test('gross saves reject nonpositive, fractional and unsafe manual prices before any write',async()=>{
+ for(const rate of [0,-1,0.5,1.5,'1',null,{},Number.MAX_SAFE_INTEGER,Number.MAX_SAFE_INTEGER+1]){
+  const rejected=fixture({discountPercent:5});
+  const before=structuredClone(rejected.tables);
+  const response=await rejected.post({...saveBody,choices:[{...choice,systemRate:rate}]});
+  assert.equal(response.status,400,JSON.stringify(rate));
+  if(typeof rate==='number'&&Number.isSafeInteger(rate)&&rate<=0)assert.match(response.body.error,/price greater than zero in whole IQD/);
+  assert.equal(rejected.calls.length,0);
+  assert.deepEqual(rejected.tables,before,'A rejected manual price must preserve historical discounts and charges');
+ }
 });
 
 test('historical discounted quotations remain readable, approvable, contractable and signable',async()=>{

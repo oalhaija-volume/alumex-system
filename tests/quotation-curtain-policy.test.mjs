@@ -36,7 +36,7 @@ const catalog = [
  { id: 'alumex', name: 'Alumex System', category: 'aluminum_system', unit: 'sqm', unit_price: 250000, is_active: true },
 ];
 
-test('an approved saved policy permits 210,000 only on Curtain Wall openings and services', () => {
+test('legacy saved policy metadata does not restrict opening or product prices', () => {
  const snapshot = priceQuotation([wall], [choice], catalog, actorId, [service], 0, policy);
  assert.equal(snapshot.lines[0].system.rate, 210000);
  assert.equal(snapshot.lines[0].system.total, 2520000);
@@ -44,18 +44,18 @@ test('an approved saved policy permits 210,000 only on Curtain Wall openings and
  assert.equal(snapshot.additionalItems[0].total, 2520000);
  assert.equal(snapshot.total, 5040000);
  assert.deepEqual(snapshot.pricingPolicy, policy);
- assert.throws(() => priceQuotation([wall], [choice], catalog, actorId), /240,000/);
- assert.throws(() => priceQuotation([], [], catalog, actorId, [service]), /240,000/);
- assert.throws(() => priceQuotation([wall], [{ ...choice, systemRate: 209999 }], catalog, actorId, [], 0, policy), /210,000/);
+ assert.equal(priceQuotation([wall], [choice], catalog, actorId).lines[0].system.rate,210000);
+ assert.equal(priceQuotation([], [], catalog, actorId, [service]).additionalItems[0].rate,210000);
+ assert.equal(priceQuotation([wall], [{ ...choice, systemRate: 1 }], catalog, actorId, [], 0, policy).lines[0].system.rate,1);
  const window = { ...wall, opening_type: 'Window', opening_direction: 'Sliding' };
- assert.throws(() => priceQuotation([window], [{ ...choice, systemId: 'alumex' }], catalog, actorId, [], 0, policy), /240,000/);
+ assert.equal(priceQuotation([window], [{ ...choice, systemId: 'alumex',systemRate:1 }], catalog, actorId, [], 0, policy).lines[0].system.rate,1);
 });
 
-test('normal quotations keep the original minimum and no policy metadata', () => {
+test('normal quotations need no exception metadata and permit any positive whole IQD rate', () => {
  const normal = priceQuotation([wall], [{ ...choice, systemRate: 240000 }], catalog, actorId);
  assert.equal(Object.hasOwn(normal, 'pricingPolicy'), false);
- assert.equal(quotationCurtainMinimumRate(), 240000);
- assert.equal(quotationCurtainMinimumRate(policy), 210000);
+ assert.equal(quotationCurtainMinimumRate(), 1);
+ assert.equal(quotationCurtainMinimumRate(policy), 1);
  assert.deepEqual(normalizeQuotationPricingPolicy({ ...policy, forgedExtra: true }), policy);
 });
 
@@ -88,17 +88,17 @@ test('size revisions retain the trusted policy and resize the approved special r
  assert.equal(saved.lines[0].opening.width, 300);
 });
 
-test('group validation lowers only the authorized Curtain Wall group minimum', () => {
+test('all editable groups have only the positive-IQD input bound regardless of legacy policy', () => {
  const window = { ...wall, id: 'window', opening_type: 'Window', opening_direction: 'Sliding' };
  const choices = [choice, { openingId: 'window', systemId: 'alumex', extras: [] }];
  const groups = quotationRateGroups([wall, window], choices, [service], catalog, policy);
- assert.deepEqual(groups.map(group => group.minimum), [240000, 240000, 210000]);
+ assert.deepEqual(groups.map(group => group.minimum), [1, 1, 1]);
  const applied = applyQuotationGroupRate('curtain-wall', 210000, [wall, window], choices, [service], catalog, policy);
  assert.equal(applied.choices[0].systemRate, 210000);
  assert.equal(applied.additionalItems[0].unitRate, 210000);
  assert.deepEqual(applied.choices[1], choices[1]);
- assert.throws(() => applyQuotationGroupRate('sliding', 210000, [wall, window], choices, [service], catalog, policy), /240,000/);
- assert.throws(() => applyQuotationGroupRate('curtain-wall', 210000, [wall, window], choices, [service], catalog), /240,000/);
+ assert.equal(applyQuotationGroupRate('sliding', 1, [wall, window], choices, [service], catalog, policy).choices[1].systemRate,1);
+ assert.equal(applyQuotationGroupRate('curtain-wall', 1, [wall, window], choices, [service], catalog).choices[0].systemRate,1);
 });
 
 function routeFixture(savedPolicy) {
@@ -137,14 +137,14 @@ test('quotation save accepts only the policy from the existing server snapshot',
  assert.deepEqual(authorized.calls[0].args.p_payload.pricingPolicy, policy);
  assert.equal(authorized.calls[0].args.p_payload.lines[0].system.rate, 210000);
  const lowered = routeFixture(policy);
- assert.equal((await lowered.post({ ...save, pricingPolicy: { curtainWallMinimumRate: 1 }, choices: [{ ...choice, systemRate: 1 }] })).status, 400);
- assert.equal(lowered.calls.length, 0);
+ assert.equal((await lowered.post({ ...save, pricingPolicy: { curtainWallMinimumRate: 1 }, choices: [{ ...choice, systemRate: 1 }] })).status, 200);
+ assert.deepEqual(lowered.calls[0].args.p_payload.pricingPolicy,policy);
 });
 
 test('a client cannot introduce a pricing exception on another quotation', async () => {
  const unauthorized = routeFixture();
- assert.equal((await unauthorized.post({ ...save, pricingPolicy: policy, quotation: { pricingPolicy: policy } })).status, 400);
- assert.equal(unauthorized.calls.length, 0);
+ assert.equal((await unauthorized.post({ ...save, pricingPolicy: policy, quotation: { pricingPolicy: policy } })).status, 200);
+ assert.equal(Object.hasOwn(unauthorized.calls[0].args.p_payload,'pricingPolicy'),false);
  const normal = routeFixture();
  assert.equal((await normal.post({ ...save, pricingPolicy: policy, choices: [{ ...choice, systemRate: 240000 }] })).status, 200);
  assert.equal(Object.hasOwn(normal.calls[0].args.p_payload, 'pricingPolicy'), false);

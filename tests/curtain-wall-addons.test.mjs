@@ -205,7 +205,7 @@ test('price refresh restores the fixed project Arch rate and rejects invalid Arc
  const saved=quote();
  Object.assign(byId(saved.additionalItems)[ARCH_ID],{rate:1,total:3});
  assert.deepEqual(byId(pricing.repriceQuotation(saved,catalog,'refresher').additionalItems)[ARCH_ID],archCharge(3));
- for(const patch of [{quantity:0},{quantity:1.5},{unit:'sqm'},{rateSource:'quotation'},{motorFor:'other'}]){
+ for(const patch of [{quantity:0},{quantity:1.5},{unit:'sqm'},{rateSource:'unknown'},{motorFor:'other'}]){
   const malformed=quote();Object.assign(byId(malformed.additionalItems)[ARCH_ID],patch);
   assert.throws(()=>pricing.repriceQuotation(malformed,catalog,'refresher'));
  }

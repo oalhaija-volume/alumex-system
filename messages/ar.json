@@ -3681,7 +3681,14 @@
     "I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.": "أؤكد أن المبلغ المدخل هو المبلغ المستلم فعلياً، وأن الشخص المحدد وافق على استثناء الدفع هذا.",
     "Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.": "يُحفظ اسمك وصاحب الموافقة والمبلغ والملاحظة. تُسجّل كدفعة المبالغ المستلمة فعلياً فقط.",
     "Enter a valid amount received, or leave it blank when no payment was received.": "أدخل مبلغاً مستلماً صالحاً، أو اترك الحقل فارغاً إذا لم يتم استلام أي دفعة.",
-    "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.": "تحقق من مبلغ الدفعة وصاحب الموافقة على الاستثناء ومن أن العقد الموقّع لا يزال بانتظار التحويل من المالية."
+    "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.": "تحقق من مبلغ الدفعة وصاحب الموافقة على الاستثناء ومن أن العقد الموقّع لا يزال بانتظار التحويل من المالية.",
+    "Curtain Wall Arch unit price": "سعر وحدة قوس الكيرتن",
+    "Enter a price greater than zero in whole IQD.": "أدخل سعراً أكبر من صفر وبالدينار العراقي الصحيح.",
+    "Enter any positive price in whole IQD. Applies to this quotation only.": "يمكن إدخال أي سعر موجب بالدينار العراقي الصحيح. يطبق على عرض السعر هذا فقط.",
+    "Quotation product unit price": "سعر وحدة المنتج في عرض السعر",
+    "Glass unit price": "سعر وحدة الزجاج",
+    "Subframe unit price": "سعر وحدة الإطار الثانوي",
+    "Each pushout is charged separately at the quotation unit price.": "تُسعّر كل فتحة دفع للخارج بشكل مستقل وفق سعر الوحدة في عرض السعر."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

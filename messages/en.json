@@ -3681,7 +3681,14 @@
     "I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.": "I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.",
     "Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.": "Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.",
     "Enter a valid amount received, or leave it blank when no payment was received.": "Enter a valid amount received, or leave it blank when no payment was received.",
-    "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.": "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release."
+    "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.": "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.",
+    "Curtain Wall Arch unit price": "Curtain Wall Arch unit price",
+    "Enter a price greater than zero in whole IQD.": "Enter a price greater than zero in whole IQD.",
+    "Enter any positive price in whole IQD. Applies to this quotation only.": "Enter any positive price in whole IQD. Applies to this quotation only.",
+    "Quotation product unit price": "Quotation product unit price",
+    "Glass unit price": "Glass unit price",
+    "Subframe unit price": "Subframe unit price",
+    "Each pushout is charged separately at the quotation unit price.": "Each pushout is charged separately at the quotation unit price."
   },
   "registration": {
     "title": "New client & project",

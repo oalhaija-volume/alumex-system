@@ -1,4 +1,4 @@
-import { applyQuotationDiscount, isCurtainWallArchCharge, isOpeningSubframeCharge, isRollerShutterMotor, priceQuotation, type AdditionalChoice, type CatalogItem, type Charge, type MeasuredOpening, type OpeningChoice, type QuoteSnapshot, type QuotationPricingPolicy } from './pricing';
+import { applyQuotationDiscount, isCurtainWallArchCharge, isOpeningSubframeCharge, isRollerShutterMotor, priceQuotation, quotationChargeTotal, type AdditionalChoice, type CatalogItem, type Charge, type MeasuredOpening, type OpeningChoice, type QuoteSnapshot, type QuotationPricingPolicy } from './pricing';
 
 export type OpeningSizeChange = {
  openingId:string;
@@ -79,17 +79,27 @@ export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices
   const choice=choices.find(choice=>choice.openingId===line.opening.id);
   if(!saved||!choice)continue;
   const keepRate=(charge:Charge,previous:Charge|undefined,explicit=false):Charge=>{
-   if(!previous||explicit||previous.id!==charge.id||previous.unit!==charge.unit||isCurtainWallArchCharge(charge)||isOpeningSubframeCharge(charge)||isRollerShutterMotor(charge))return charge;
-   if(!Number.isFinite(previous.rate)||previous.rate<=0)throw new Error('Review the saved opening prices before changing its size.');
-   const total=Math.round(previous.rate*charge.quantity);
-   if(!Number.isSafeInteger(total)||total<=0)throw new Error('Invalid quotation amount.');
+   if(!previous||explicit||previous.id!==charge.id||previous.unit!==charge.unit)return charge;
+   if((isCurtainWallArchCharge(charge)||isOpeningSubframeCharge(charge)||isRollerShutterMotor(charge))&&previous.rateSource!=='quotation')return charge;
+   if(!Number.isFinite(previous.rate)||previous.rate<=0)throw new Error('Review the saved opening prices before revising the quotation.');
+   const total=quotationChargeTotal(charge.quantity,previous.rate);
    const retained={...charge,rate:previous.rate,total};
    if(previous.rateSource)retained.rateSource=previous.rateSource;
+   else delete retained.rateSource;
    return retained;
   };
   line.system=keepRate(line.system,saved.system,line.opening.opening_type==='Skylight'||choice.systemRate!==undefined||choice.skylightUnitPrice!==undefined);
-  if(line.glass)line.glass=keepRate(line.glass,saved.glass??undefined);
-  line.extras=line.extras.map(extra=>keepRate(extra,saved.extras.find(previous=>previous.id===extra.id)));
+  if(affected.has(line.opening.id)){
+   if(line.glass)line.glass=keepRate(line.glass,saved.glass??undefined,choice.glassRate!==undefined);
+   line.extras=line.extras.map(extra=>{
+    const selected=choice.extras.find(selected=>selected.id===extra.id);
+    const explicit=isOpeningSubframeCharge(extra)?choice.subframeRate!==undefined
+     :isCurtainWallArchCharge(extra)?choice.curtainWallArchRate!==undefined
+     :isRollerShutterMotor(extra)?choice.extras.some(selected=>selected.id===extra.motorFor&&selected.motorPrice!==undefined)
+     :selected?.unitRate!==undefined;
+    return keepRate(extra,saved.extras.find(previous=>previous.id===extra.id),explicit);
+   });
+  }
   line.total=line.system.total+(line.glass?.total??0)+line.extras.reduce((total,charge)=>total+charge.total,0);
  }
  return applyQuotationDiscount(quotation,discountPercent);

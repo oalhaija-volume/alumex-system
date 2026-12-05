@@ -1,5 +1,5 @@
-import { normalizeCatalogItem } from '@/lib/workflow/catalogRules';
-import { isQuotationCurtainRateEditable, isQuotationSystemRateEditable, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, type AdditionalChoice, type CatalogItem, type MeasuredOpening, type OpeningChoice, type QuotationPricingPolicy } from '@/lib/workflow/pricing';
+import { catalogKind, isAvailable, normalizeCatalogItem } from '@/lib/workflow/catalogRules';
+import { isAlumexSqmSystem, isQuotationCurtainRateEditable, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, type AdditionalChoice, type CatalogItem, type MeasuredOpening, type OpeningChoice, type QuotationPricingPolicy } from '@/lib/workflow/pricing';
 
 export type QuotationRateGroupId='sliding'|'hinged'|'curtain-wall';
 export type QuotationRateGroup={id:QuotationRateGroupId;openingIds:string[];additionalItemIds:string[];count:number;rate?:number;minimum:number};
@@ -13,7 +13,7 @@ export function quotationRateGroups(openings:MeasuredOpening[],choices:OpeningCh
  for(const opening of openings){
   const choice=selections.get(opening.id),product=choice?products.get(choice.systemId):undefined;
   if(!choice||!product)continue;
-  const group=(opening.opening_type==='Window'||opening.opening_type==='Door')&&isQuotationSystemRateEditable(product)
+  const group=(opening.opening_type==='Window'||opening.opening_type==='Door')&&isAlumexSqmSystem(product)&&isAvailable(product)&&catalogKind(product)==='system'
    ?opening.opening_direction==='Sliding'?groups[0]:opening.opening_direction==='Hinged'?groups[1]:undefined
    :opening.opening_type==='Curtain Wall'&&isQuotationCurtainRateEditable(product)?groups[2]:undefined;
   if(!group)continue;

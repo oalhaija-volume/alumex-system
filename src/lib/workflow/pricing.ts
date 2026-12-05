@@ -5,11 +5,11 @@ import { alumexSystemLabel, validateAlumexSystemModel, type AlumexSystemModel } 
 export { alumexSystemLabel, isLouver };
 export type CatalogItem = {id:string;name:string;category:string|null;unit:string;unit_price:number;is_active:boolean};
 export type MeasuredOpening = {has_roller_shutter?:boolean;work_area?:"facade"|"internal"|null;facade_number?:number|null;has_arch?:boolean;id:string;floor:string|null;room:string|null;width:number;height:number;quantity?:number;opening_type:string|null;opening_direction:string|null};
-export type ExtraChoice = {id:string;quantity:number;motorPrice?:number};
+export type ExtraChoice = {id:string;quantity:number;unitRate?:number;motorPrice?:number};
 export type CurtainWallGlassType = 'single'|'double';
-export type OpeningChoice = {openingId:string;systemId:string;systemRate?:number;skylightUnitPrice?:number;systemModel?:AlumexSystemModel;glassId?:string;curtainWallGlassType?:CurtainWallGlassType;extras:ExtraChoice[];hasCurtainWallArch?:boolean;hasSubframe?:boolean};
+export type OpeningChoice = {openingId:string;systemId:string;systemRate?:number;skylightUnitPrice?:number;systemModel?:AlumexSystemModel;glassId?:string;glassRate?:number;curtainWallGlassType?:CurtainWallGlassType;extras:ExtraChoice[];hasCurtainWallArch?:boolean;curtainWallArchRate?:number;hasSubframe?:boolean;subframeRate?:number};
 export type SurfaceMeasurement = {label:string;width:number;height:number;quantity:number};
-export type AdditionalChoice = {id:string;quantity:number;areaInput?:'total';unitRate?:number;curtainWallGlassType?:CurtainWallGlassType;measurements?:SurfaceMeasurement[];extras?:ExtraChoice[];hasCurtainWallArch?:boolean};
+export type AdditionalChoice = {id:string;quantity:number;areaInput?:'total';unitRate?:number;curtainWallGlassType?:CurtainWallGlassType;measurements?:SurfaceMeasurement[];extras?:ExtraChoice[];hasCurtainWallArch?:boolean;curtainWallArchRate?:number};
 export type Charge = {id:string;name:string;unit:string;rate:number;quantity:number;total:number;rateSource?:'quotation';motorFor?:string;pricePending?:true};
 export type StandaloneCharge = Charge & {areaInput?:'total';curtainWallGlassType?:CurtainWallGlassType;measurements?:SurfaceMeasurement[];extras?:Charge[];projectAddon?:true};
 export type QuoteLine = {opening:MeasuredOpening;system:Charge;systemModel?:AlumexSystemModel;glass:Charge|null;curtainWallGlassType?:CurtainWallGlassType;extras:Charge[];area:number;total:number};
@@ -35,18 +35,21 @@ export function applyQuotationDiscount(snapshot:QuoteSnapshot,discountPercent:un
  return quotation;
 }
 export const money = (n:number) => new Intl.NumberFormat('en-IQ',{maximumFractionDigits:0}).format(n)+' IQD';
-export const QUOTATION_SYSTEM_RATE_MIN = 240_000;
-// Exceptions belong to a saved quotation and are supplied by trusted server
-// state. Normal sales requests cannot create or lower this authorization.
+// Quotation prices have no business floor. Whole positive IQD is the only
+// unit-price bound; catalog rates and selling targets remain defaults/advice.
+export const QUOTATION_SYSTEM_RATE_MIN = 1;
+// Retain validation of saved legacy authorization metadata so old snapshots
+// remain readable; these old exception values no longer limit manual prices.
 export function normalizeQuotationPricingPolicy(input:unknown):QuotationPricingPolicy|undefined {
  if(input===undefined)return undefined;
  if(!input||typeof input!=='object'||Array.isArray(input))throw new Error('The saved quotation pricing authorization is invalid.');
  const rate=(input as Record<string,unknown>).curtainWallMinimumRate;
- if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<1||rate>QUOTATION_SYSTEM_RATE_MIN)throw new Error('The saved quotation pricing authorization is invalid.');
+ if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<1||rate>240_000)throw new Error('The saved quotation pricing authorization is invalid.');
  return {curtainWallMinimumRate:rate};
 }
 export function quotationCurtainMinimumRate(policy?:QuotationPricingPolicy) {
- return normalizeQuotationPricingPolicy(policy)?.curtainWallMinimumRate??QUOTATION_SYSTEM_RATE_MIN;
+ normalizeQuotationPricingPolicy(policy);
+ return QUOTATION_SYSTEM_RATE_MIN;
 }
 // Pause new discount choices while retaining calculations for saved documents.
 export const QUOTATION_DISCOUNTS_ENABLED = false;
@@ -68,32 +71,36 @@ export function isSubframe(product:Pick<Charge,'id'|'name'>) {
 }
 // Use the actual dimensions around each physical opening. Window and louver
 // square-metre minimums apply only to their systems, never to this perimeter.
-export function openingSubframeCharge(opening:MeasuredOpening):Charge {
+export function openingSubframeCharge(opening:MeasuredOpening,unitRate?:unknown):Charge {
  if(!supportsOpeningSubframe(opening))throw new Error('Subframes are available only for sliding windows and louvers.');
  const copies=opening.quantity??1;
  if(typeof opening.width!=='number'||!Number.isFinite(opening.width)||opening.width<=0||typeof opening.height!=='number'||!Number.isFinite(opening.height)||opening.height<=0||!Number.isSafeInteger(copies)||copies<1||copies>10000)throw new Error('Complete all opening measurements first.');
  const quantity=Math.round(2*(opening.width+opening.height)/100*copies*1_000_000)/1_000_000;
- const total=Math.round(quantity*OPENING_SUBFRAME_RATE);
+ const total=quotationChargeTotal(quantity,OPENING_SUBFRAME_RATE);
  if(!Number.isFinite(quantity)||quantity<=0||!Number.isSafeInteger(total)||total<=0)throw new Error('Invalid subframe length or total.');
- return {id:`opening-subframe:${opening.id}`,name:'Subframe',unit:'meter',rate:OPENING_SUBFRAME_RATE,quantity,total};
+ const charge={id:`opening-subframe:${opening.id}`,name:'Subframe',unit:'meter',rate:OPENING_SUBFRAME_RATE,quantity,total};
+ return unitRate===undefined?charge:quotationChargeRate(charge,unitRate);
 }
-function priceOpeningSubframe(selected:unknown,opening:MeasuredOpening):Charge[] {
+function priceOpeningSubframe(selected:unknown,opening:MeasuredOpening,unitRate?:unknown):Charge[] {
  if(selected!==undefined&&typeof selected!=='boolean')throw new Error('Choose a valid subframe option.');
- return selected?[openingSubframeCharge(opening)]:[];
+ if(unitRate!==undefined&&!selected)throw new Error('Select a subframe before entering its price.');
+ return selected?[openingSubframeCharge(opening,unitRate)]:[];
 }
 const curtainWallArchReview = 'Review the curtain wall arch in Edit quotation before updating prices.';
 export function isCurtainWallArchCharge(charge:Pick<Charge,'id'>) {
  return charge.id===CURTAIN_WALL_ARCH_ID;
 }
-function curtainWallArchCharge(quantity:number):Charge {
+function curtainWallArchCharge(quantity:number,unitRate?:unknown):Charge {
  if(!Number.isSafeInteger(quantity)||quantity<1||quantity>1000000)throw new Error('Enter a whole-number arch quantity between 1 and 1,000,000.');
- return {id:CURTAIN_WALL_ARCH_ID,name:'Curtain Wall Arch',unit:'item',rate:CURTAIN_WALL_ARCH_PRICE,quantity,total:CURTAIN_WALL_ARCH_PRICE*quantity};
+ const charge={id:CURTAIN_WALL_ARCH_ID,name:'Curtain Wall Arch',unit:'item',rate:CURTAIN_WALL_ARCH_PRICE,quantity,total:CURTAIN_WALL_ARCH_PRICE*quantity};
+ return unitRate===undefined?charge:quotationChargeRate(charge,unitRate);
 }
-function priceCurtainWallArch(selected:unknown,curtain:boolean,quantity:number):Charge[] {
+function priceCurtainWallArch(selected:unknown,curtain:boolean,quantity:number,unitRate?:unknown):Charge[] {
  if(selected!==undefined&&typeof selected!=='boolean')throw new Error('Choose a valid curtain wall arch option.');
+ if(unitRate!==undefined&&!selected)throw new Error('Select a curtain wall arch before entering its price.');
  if(!selected)return [];
  if(!curtain)throw new Error('The arch option is available only for curtain walls.');
- return [curtainWallArchCharge(quantity)];
+ return [curtainWallArchCharge(quantity,unitRate)];
 }
 function curtainWallGlassType(selected:unknown,curtain:boolean):CurtainWallGlassType|undefined {
  if(selected===undefined)return undefined;
@@ -106,7 +113,12 @@ export function isAlumexSqmSystem(product:Pick<CatalogItem,'name'|'unit'>|null|u
  return !!product&&product.unit==='sqm'&&/^alumex\b/i.test(product.name.trim());
 }
 export function isQuotationSystemRateEditable(product:CatalogItem|null|undefined) {
- return !!product&&isAvailable(product)&&catalogKind(product)==='system'&&isAlumexSqmSystem(product);
+ if(!isQuotationProductRateEditable(product))return false;
+ const kind=catalogKind(product);
+ return kind==='system'||kind==='opening'||kind==='standalone'&&/door/i.test(product.name);
+}
+export function isQuotationProductRateEditable(product:CatalogItem|null|undefined):product is CatalogItem {
+ return !!product&&isAvailable(product)&&['system','opening','facade','standalone','glass','addon'].includes(catalogKind(product))&&['sqm','item','meter','project'].includes(product.unit);
 }
 export function isQuotationCurtainRateEditable(product:CatalogItem|null|undefined) {
  return !!product&&isAvailable(product)&&catalogKind(product)==='facade'&&product.unit==='sqm'&&isCurtainWall(product);
@@ -167,7 +179,8 @@ export function quotationSellingSuggestion(snapshot:QuoteSnapshot,rawCatalog:Cat
  let openingCount=0,billableArea=0,systemTotal=0,allGreen=true,canApply=true;
  const openingRates:{openingId:string;rate:number}[]=[];
  for(const line of snapshot.lines){
-  if(!['Window','Door'].includes(line.opening.opening_type??'')||line.system.unit!=='sqm'||!isQuotationSystemRateEditable(catalog.find(product=>product.id===line.system.id)))continue;
+  const product=catalog.find(product=>product.id===line.system.id);
+  if(!['Window','Door'].includes(line.opening.opening_type??'')||line.system.unit!=='sqm'||!product||!isAvailable(product)||catalogKind(product)!=='system'||!isAlumexSqmSystem(product))continue;
   const area=measuredOpeningArea(line.opening);
   const minimum=openingMinimumSellingRate(area,line.opening);
   const requiredRate=Math.ceil(minimum*100/(100-discountPercent));
@@ -214,16 +227,23 @@ export function additionalOptions(catalog:CatalogItem[]):CatalogItem[] {
 // never multiply a pushout count by repeated walls for a second time.
 export function quotationAdditionalChoices(snapshot:Pick<QuoteSnapshot,'lines'|'additionalItems'>):AdditionalChoice[] {
  const items:AdditionalChoice[]=[];
- const projectAddon=(charge:Charge)=>isCurtainWallArchCharge(charge)||isCurtainWallArch(charge)||isPushout(charge);
+ const arch=(charge:Charge)=>isCurtainWallArchCharge(charge)||isCurtainWallArch(charge);
+ // Legacy fixed/catalog add-ons migrate to project counts. Explicitly priced
+ // add-ons keep their placement so different agreed rates cannot be merged.
+ const projectAddon=(charge:Charge)=>(arch(charge)||isPushout(charge))&&charge.rateSource!=='quotation';
+ const quotedArch=(charge:Charge)=>arch(charge)&&charge.rateSource==='quotation';
  const addProjectAddon=(charge:Charge)=>{
   const id=isCurtainWallArchCharge(charge)||isCurtainWallArch(charge)?CURTAIN_WALL_ARCH_ID:charge.id;
   const existing=items.find(item=>item.id===id);
   if(existing)existing.quantity+=charge.quantity;
-  else items.push({id,quantity:charge.quantity});
+  else items.push({id,quantity:charge.quantity,...(charge.rateSource==='quotation'?{unitRate:charge.rate}:{})});
  };
  for(const item of snapshot.additionalItems??[]){
   if(projectAddon(item))addProjectAddon(item);
-  else items.push({id:item.id,quantity:item.quantity,...(item.areaInput!==undefined?{areaInput:item.areaInput}:{}),...(item.rateSource==='quotation'&&item.unit==='sqm'&&isCurtainWall(item)?{unitRate:item.rate}:{}),...(item.curtainWallGlassType!==undefined?{curtainWallGlassType:item.curtainWallGlassType}:{}),...(item.measurements?{measurements:item.measurements.map(surface=>({...surface}))}:{}),extras:(item.extras??[]).filter(extra=>!projectAddon(extra)).map(extra=>({id:extra.id,quantity:extra.quantity}))});
+  else {
+   const savedArch=item.extras?.find(quotedArch);
+   items.push({id:item.id,quantity:item.quantity,...(item.areaInput!==undefined?{areaInput:item.areaInput}:{}),...(item.rateSource==='quotation'?{unitRate:item.rate}:{}),...(item.curtainWallGlassType!==undefined?{curtainWallGlassType:item.curtainWallGlassType}:{}),...(savedArch?{hasCurtainWallArch:true,curtainWallArchRate:savedArch.rate}:{}),...(item.measurements?{measurements:item.measurements.map(surface=>({...surface}))}:{}),extras:(item.extras??[]).filter(extra=>!projectAddon(extra)&&!quotedArch(extra)).map(extra=>({id:extra.id,quantity:extra.quantity,...(extra.rateSource==='quotation'?{unitRate:extra.rate}:{})}))});
+  }
  }
  for(const extra of [...snapshot.lines.flatMap(line=>line.extras),...(snapshot.additionalItems??[]).flatMap(item=>item.extras??[])]){
   if(projectAddon(extra))addProjectAddon(extra);
@@ -231,22 +251,42 @@ export function quotationAdditionalChoices(snapshot:Pick<QuoteSnapshot,'lines'|'
  return items;
 }
 export function facadeAddonOptions(product:CatalogItem,catalog:CatalogItem[]) { return catalog.filter(p=>compatibleAddon(p,null,product)); }
-function catalogCharge(id:string,quantity:number,catalog:CatalogItem[]):Charge {
+function catalogCharge(id:string,quantity:number,catalog:CatalogItem[],unitRate?:unknown):Charge {
  const item=catalog.find(p=>p.id===id && isAvailable(p));
- if(!item || !Number.isFinite(Number(item.unit_price)) || Number(item.unit_price)<=0)throw new Error(`Set a catalog price for ${item?.name ?? 'the selected product'} before quoting.`);
+ if(!item)throw new Error('Choose an active product from the catalog.');
  if(!['sqm','item','meter','project'].includes(item.unit))throw new Error(`Unsupported unit for ${item.name}.`);
  if(!Number.isFinite(quantity) || quantity<=0 || quantity>1000000 || item.unit==='item'&&!Number.isInteger(quantity))throw new Error('Enter a valid quantity, area or length. Use whole numbers for items.');
- const total=Math.round(quantity*Number(item.unit_price));
- if(!Number.isSafeInteger(total)||total<=0)throw new Error(`Invalid amount for ${item.name}.`);
+ if(unitRate!==undefined){
+  if(!isQuotationProductRateEditable(item))throw new Error('Choose an active product with a supported quotation unit.');
+  return quotationChargeRate({id:item.id,name:item.name,unit:item.unit,rate:0,quantity,total:0},unitRate);
+ }
+ if(!Number.isFinite(Number(item.unit_price)) || Number(item.unit_price)<=0)throw new Error(`Set a catalog price for ${item.name} before quoting.`);
+ const total=quotationChargeTotal(quantity,Number(item.unit_price));
  return {id:item.id,name:item.name,unit:item.unit,rate:Number(item.unit_price),quantity,total};
 }
-function quotationSystemCharge(charge:Charge,product:CatalogItem|undefined,rate:unknown,policy?:QuotationPricingPolicy):Charge {
- const curtain=isQuotationCurtainRateEditable(product);
- if(!isQuotationSystemRateEditable(product)&&!curtain)throw new Error('Quotation-specific rates are available only for active Alumex systems or Curtain Wall priced per m².');
- const minimum=curtain?quotationCurtainMinimumRate(policy):QUOTATION_SYSTEM_RATE_MIN;
- if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<minimum)throw new Error(`Enter ${curtain?'a Curtain Wall':'an Alumex system'} rate of at least ${minimum.toLocaleString('en-US')} IQD, using whole IQD.`);
- const total=Math.round(charge.quantity*rate);
- if(!Number.isSafeInteger(total)||total<=0)throw new Error(`Invalid amount for ${charge.name}.`);
+export function quotationChargeTotal(quantity:number,rate:number):number {
+ if(!Number.isFinite(quantity)||quantity<=0||!Number.isFinite(rate)||rate<=0)throw new Error('Enter a valid quantity and a price greater than zero.');
+ // Use the same decimal values that JSON sends to PostgreSQL numeric. Binary
+ // multiplication can put an exact half below its boundary (1.005 × 100),
+ // causing a valid price to disagree with the database's derived total.
+ const decimal=(value:number)=>{
+  const [coefficient,exponent='0']=String(value).toLowerCase().split('e');
+  const [whole,fraction='']=coefficient.split('.');
+  const scale=fraction.length-Number(exponent);
+  const digits=BigInt(whole+fraction);
+  return scale<0?{digits:digits*BigInt(10)**BigInt(-scale),scale:0}:{digits,scale};
+ };
+ const amount=decimal(quantity),unitRate=decimal(rate);
+ const numerator=amount.digits*unitRate.digits;
+ const denominator=BigInt(10)**BigInt(amount.scale+unitRate.scale);
+ const rounded=(numerator+denominator/BigInt(2))/denominator;
+ const total=rounded<BigInt(1)?BigInt(1):rounded;
+ if(total>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('The quotation amount exceeds the supported limit.');
+ return Number(total);
+}
+export function quotationChargeRate<T extends Charge>(charge:T,rate:unknown):T {
+ if(typeof rate!=='number'||!Number.isSafeInteger(rate)||rate<QUOTATION_SYSTEM_RATE_MIN)throw new Error('Enter a price greater than zero in whole IQD.');
+ const total=quotationChargeTotal(charge.quantity,rate);
  return {...charge,rate,total,rateSource:'quotation'};
 }
 export function isRollerShutterMotor<T extends Pick<Charge,'motorFor'>>(charge:T):charge is T & {motorFor:string} {
@@ -291,10 +331,10 @@ export function hasPendingSkylightPrices(snapshot:Pick<QuoteSnapshot,'lines'>):b
 // Louvers use pricing minimums; shutters use the measured area. Keep other
 // saved quantities and the recorded measurements unchanged.
 export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[],actor:string):QuoteSnapshot {
- const pricingPolicy=normalizeQuotationPricingPolicy(snapshot.pricingPolicy);
+ normalizeQuotationPricingPolicy(snapshot.pricingPolicy);
  const catalog=rawCatalog.map(normalizeCatalogItem);
  const quotation=structuredClone(snapshot);
- const refresh=<T extends Charge>(charge:T,opening?:MeasuredOpening,standaloneCurtain=false):T=>{
+ const refresh=<T extends Charge>(charge:T,opening?:MeasuredOpening):T=>{
   if(isOpeningSubframeCharge(charge))throw new Error(openingSubframeReview);
   if(isCurtainWallArchCharge(charge)||isCurtainWallArch(charge))throw new Error(curtainWallArchReview);
   if(charge.motorFor!==undefined)throw new Error('Review the roller shutter motor in Edit quotation before updating prices.');
@@ -307,17 +347,13 @@ export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[]
    if(!Number.isFinite(Number(opening.width))||Number(opening.width)<=0||!Number.isFinite(Number(opening.height))||Number(opening.height)<=0||!Number.isInteger(opening.quantity??1)||(opening.quantity??1)<1||(opening.quantity??1)>10000)throw new Error('Complete all opening measurements first.');
    quantity=(shutter?measuredOpeningArea(opening):billableOpeningArea(opening,item&&isLouver(item)?item:charge))*(opening.quantity??1);
   }
-  let current=catalogCharge(charge.id,quantity,catalog);
-  if(charge.rateSource!==undefined){
-   const curtain=isQuotationCurtainRateEditable(item);
-   if(charge.rateSource!=='quotation'||(!opening&&!(standaloneCurtain&&curtain))||curtain&&opening&&opening.opening_type!=='Curtain Wall')throw new Error('Quotation-specific rates can only be applied to the opening system or standalone Curtain Wall.');
-   current=quotationSystemCharge(current,item,charge.rate,pricingPolicy);
-  }
+  if(charge.rateSource!==undefined&&charge.rateSource!=='quotation')throw new Error('Invalid quotation rate source.');
+  const current=charge.rateSource==='quotation'?catalogCharge(charge.id,quantity,catalog,charge.rate):catalogCharge(charge.id,quantity,catalog);
   return {...charge,...(louver||shutter?{quantity:current.quantity}:{}),rate:current.rate,total:current.total};
  };
  const refreshArch=(charge:Charge,curtain:boolean,quantity:number,extras:Charge[]):Charge=>{
-  if(!curtain||charge.name!=='Curtain Wall Arch'||charge.unit!=='item'||charge.quantity!==quantity||charge.rateSource!==undefined||charge.motorFor!==undefined||extras.filter(isCurtainWallArchCharge).length!==1)throw new Error(curtainWallArchReview);
-  return curtainWallArchCharge(quantity);
+  if(!curtain||charge.name!=='Curtain Wall Arch'||charge.unit!=='item'||charge.quantity!==quantity||charge.rateSource!==undefined&&charge.rateSource!=='quotation'||charge.motorFor!==undefined||extras.filter(isCurtainWallArchCharge).length!==1)throw new Error(curtainWallArchReview);
+  return curtainWallArchCharge(quantity,charge.rateSource==='quotation'?charge.rate:undefined);
  };
  quotation.lines=quotation.lines.map(line=>{
   if(line.opening.opening_type==='Skylight'){
@@ -326,13 +362,15 @@ export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[]
    return {...line,system,total:system.total};
   }
   validateAlumexSystemModel(line.systemModel,line.opening,catalog.find(product=>product.id===line.system.id));
+  if(!systemOptions(line.opening,catalog).some(product=>product.id===line.system.id))throw new Error('Choose a compatible system for this structural type.');
+  if(line.glass&&!glassOptions(line.opening,catalog,line.system.id).some(product=>product.id===line.glass!.id))throw new Error('Choose a compatible glass option.');
   curtainWallGlassType(line.curtainWallGlassType,line.opening.opening_type==='Curtain Wall'&&isCurtainWall(line.system));
   const system=refresh(line.system,line.opening);
   const glass=line.glass?refresh(line.glass):null;
   const extras=line.extras.map(extra=>{
    if(isOpeningSubframeCharge(extra)){
-    const expected=openingSubframeCharge(line.opening);
-    if(extra.id!==expected.id||extra.name!==expected.name||extra.unit!==expected.unit||extra.rate!==expected.rate||extra.quantity!==expected.quantity||extra.total!==expected.total||extra.rateSource!==undefined||extra.motorFor!==undefined||line.extras.filter(isSubframe).length!==1)throw new Error(openingSubframeReview);
+    const expected=openingSubframeCharge(line.opening,extra.rateSource==='quotation'?extra.rate:undefined);
+    if(extra.id!==expected.id||extra.name!==expected.name||extra.unit!==expected.unit||extra.rate!==expected.rate||extra.quantity!==expected.quantity||extra.total!==expected.total||extra.rateSource!==undefined&&extra.rateSource!=='quotation'||extra.motorFor!==undefined||line.extras.filter(isSubframe).length!==1)throw new Error(openingSubframeReview);
     return expected;
    }
    if(supportsOpeningSubframe(line.opening)&&isSubframe(extra))throw new Error(openingSubframeReview);
@@ -342,7 +380,7 @@ export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[]
     return refresh(extra,shutter?line.opening:undefined);
    }
    const shutter=line.extras.find(item=>item.id===extra.motorFor&&item.motorFor===undefined&&isRollerShutter(item));
-   if(!isRollerShutterMotor(extra)||!shutter||extra.id!==`roller-shutter-motor:${extra.motorFor}`||extra.unit!=='item'||extra.rateSource!==undefined||extra.quantity!==(line.opening.quantity??1)||line.extras.filter(item=>item.motorFor===extra.motorFor).length!==1)throw new Error('Review the roller shutter motor in Edit quotation before updating prices.');
+   if(!isRollerShutterMotor(extra)||!shutter||extra.id!==`roller-shutter-motor:${extra.motorFor}`||extra.unit!=='item'||extra.rateSource!==undefined&&extra.rateSource!=='quotation'||extra.quantity!==(line.opening.quantity??1)||line.extras.filter(item=>item.motorFor===extra.motorFor).length!==1)throw new Error('Review the roller shutter motor in Edit quotation before updating prices.');
    const motor=rollerShutterMotorCharge(extra.motorFor,extra.rate,extra.quantity);
    return {...extra,rate:motor.rate,total:motor.total};
   });
@@ -352,10 +390,10 @@ export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[]
   usesTotalFacadeArea(item,catalog.find(product=>product.id===item.id));
   curtainWallGlassType(item.curtainWallGlassType,isCurtainWall(item));
   if(isCurtainWallArchCharge(item)){
-   if(item.name!=='Curtain Wall Arch'||item.unit!=='item'||item.rateSource!==undefined||item.motorFor!==undefined||item.measurements!==undefined||(item.extras?.length??0)>0||quotation.additionalItems!.filter(isCurtainWallArchCharge).length!==1)throw new Error(curtainWallArchReview);
-   return curtainWallArchCharge(item.quantity);
+   if(item.name!=='Curtain Wall Arch'||item.unit!=='item'||item.rateSource!==undefined&&item.rateSource!=='quotation'||item.motorFor!==undefined||item.measurements!==undefined||(item.extras?.length??0)>0||quotation.additionalItems!.filter(isCurtainWallArchCharge).length!==1)throw new Error(curtainWallArchReview);
+   return curtainWallArchCharge(item.quantity,item.rateSource==='quotation'?item.rate:undefined);
   }
-  return {...refresh(item,undefined,true),...(item.extras?{extras:item.extras.map(extra=>isCurtainWallArchCharge(extra)?refreshArch(extra,isCurtainWall(item),1,item.extras!):refresh(extra))}:{})};
+  return {...refresh(item),...(item.extras?{extras:item.extras.map(extra=>isCurtainWallArchCharge(extra)?refreshArch(extra,isCurtainWall(item),1,item.extras!):refresh(extra))}:{})};
  });
  quotation.total=quotation.lines.reduce((sum,line)=>sum+line.total,0)+(quotation.additionalItems??[]).reduce((sum,item)=>sum+item.total+(item.extras??[]).reduce((extraSum,extra)=>extraSum+extra.total,0),0);
  if(!Number.isSafeInteger(quotation.total)||quotation.total<0||quotation.total===0&&!hasPendingSkylightPrices(quotation))throw new Error('Add a measured opening, facade service or standalone product before quoting.');
@@ -383,10 +421,10 @@ export function measuredFacadeArea(measurements:SurfaceMeasurement[]) {
  if(area>1000000)throw new Error('Facade area exceeds the supported limit.');
  return Math.round(area*1000000)/1000000;
 }
-function priceExtras(extras:ExtraChoice[],allowed:CatalogItem[],catalog:CatalogItem[],area:number,excludedIds:string[]=[],openingQuantity=1,measuredArea=area){
+function priceExtras(extras:ExtraChoice[],allowed:CatalogItem[],catalog:CatalogItem[],area:number,excludedIds:string[]=[],openingQuantity=1,measuredArea=area,allowQuotedPushouts=false){
  if(!Array.isArray(extras)||extras.length>30||extras.some(e=>!e||typeof e.id!=='string')||new Set(extras.map(e=>e.id)).size!==extras.length)throw new Error('Each add-on can be selected once per opening or facade service.');
  const products=extras.map(extra=>{
-  const product=allowed.find(p=>p.id===extra.id);
+  const product=allowed.find(p=>p.id===extra.id)??(allowQuotedPushouts&&extra.unitRate!==undefined?catalog.find(p=>p.id===extra.id&&isAvailable(p)&&isPushout(p)):undefined);
   if(!product||excludedIds.includes(extra.id))throw new Error('Choose an add-on compatible with this opening or facade service.');
   return product;
  });
@@ -397,7 +435,7 @@ function priceExtras(extras:ExtraChoice[],allowed:CatalogItem[],catalog:CatalogI
   const shutter=isRollerShutter(product);
   if(!shutter&&extra.motorPrice!==undefined)throw new Error('Motor prices can only be entered for roller shutter add-ons.');
   if(!shutter&&product.unit!=='sqm'&&(!Number.isFinite(extra.quantity)||extra.quantity<=0||(product.unit==='item'&&!Number.isInteger(extra.quantity))))throw new Error('Enter a valid quantity, area or length. Use whole numbers for items.');
-  const charge=catalogCharge(extra.id,shutter?measuredArea:product.unit==='sqm'?area:extra.quantity*openingQuantity,catalog);
+  const charge=catalogCharge(extra.id,shutter?measuredArea:product.unit==='sqm'?area:extra.quantity*openingQuantity,catalog,extra.unitRate);
   return shutter?[charge,rollerShutterMotorCharge(product.id,extra.motorPrice,openingQuantity)]:[charge];
  });
 }
@@ -413,10 +451,10 @@ export function priceQuotation(openings:MeasuredOpening[],choices:OpeningChoice[
   const choice=choices.find(c=>c.openingId===opening.id);
   if(!choice || !Array.isArray(choice.extras))throw new Error('Invalid opening selections.');
   const area=measuredOpeningArea(opening)*quantity;
-  const subframe=priceOpeningSubframe(choice.hasSubframe,opening);
+  const subframe=priceOpeningSubframe(choice.hasSubframe,opening,choice.subframeRate);
   if(supportsOpeningSubframe(opening)&&choice.extras.some(extra=>extra&&catalog.some(product=>product.id===extra.id&&isSubframe(product))))throw new Error('Use With subframe instead of selecting a catalog subframe for this opening.');
   if(opening.opening_type==='Skylight'){
-   if(choice.systemId!==''||choice.systemRate!==undefined||choice.systemModel!==undefined||choice.glassId||choice.curtainWallGlassType!==undefined||choice.extras.length||choice.hasCurtainWallArch)throw new Error('Enter only a unit price for each skylight.');
+   if(choice.systemId!==''||choice.systemRate!==undefined||choice.systemModel!==undefined||choice.glassId||choice.glassRate!==undefined||choice.curtainWallGlassType!==undefined||choice.extras.length||choice.hasCurtainWallArch||choice.curtainWallArchRate!==undefined)throw new Error('Enter only a unit price for each skylight.');
    const system=skylightCharge(opening,choice.skylightUnitPrice);
    return {opening,area,system,glass:null,extras:[],total:system.total};
   }
@@ -424,16 +462,16 @@ export function priceQuotation(openings:MeasuredOpening[],choices:OpeningChoice[
   // Apply pricing minimums to each physical opening before repetitions.
   // Keep measured area in the snapshot for dimensions and operational use.
   const billableArea=billableOpeningArea(opening,catalog.find(product=>product.id===choice.systemId))*quantity;
-  const charge=(id:string)=>catalogCharge(id,catalog.find(p=>p.id===id)?.unit==='sqm'?billableArea:quantity,catalog);
+  const charge=(id:string,unitRate?:unknown)=>catalogCharge(id,catalog.find(p=>p.id===id)?.unit==='sqm'?billableArea:quantity,catalog,unitRate);
   if(!systemOptions(opening,catalog).some(p=>p.id===choice.systemId))throw new Error('Choose a compatible system for this structural type.');
-  const catalogSystem=charge(choice.systemId);
-  const system=choice.systemRate===undefined?catalogSystem:quotationSystemCharge(catalogSystem,catalog.find(product=>product.id===choice.systemId),choice.systemRate,pricingPolicy);
   const systemModel=validateAlumexSystemModel(choice.systemModel,opening,catalog.find(product=>product.id===choice.systemId));
+  const system=charge(choice.systemId,choice.systemRate);
   if(choice.glassId&&!glassOptions(opening,catalog,choice.systemId).some(p=>p.id===choice.glassId))throw new Error('Choose a compatible glass option.');
-  const glass=choice.glassId?charge(choice.glassId):null;
+  if(choice.glassRate!==undefined&&!choice.glassId)throw new Error('Choose a glass option before entering its price.');
+  const glass=choice.glassId?charge(choice.glassId,choice.glassRate):null;
   const glassType=curtainWallGlassType(choice.curtainWallGlassType,opening.opening_type==='Curtain Wall'&&isCurtainWall(system));
   const arch=choice.hasCurtainWallArch;
-  const extras=[...priceExtras(choice.extras,addonOptions(opening,catalog,choice.systemId),catalog,billableArea,[choice.systemId,choice.glassId??''],quantity,area),...priceCurtainWallArch(arch,opening.opening_type==='Curtain Wall',quantity),...subframe];
+  const extras=[...priceExtras(choice.extras,addonOptions(opening,catalog,choice.systemId),catalog,billableArea,[choice.systemId,choice.glassId??''],quantity,area,opening.opening_type==='Curtain Wall'),...priceCurtainWallArch(arch,opening.opening_type==='Curtain Wall',quantity,choice.curtainWallArchRate),...subframe];
   if(opening.has_roller_shutter&&!extras.some(isRollerShutter))throw new Error('This window requires roller shutters. Choose a roller shutter add-on.');
   return {opening,area,system,...(systemModel!==undefined?{systemModel}:{}),glass,...(glassType!==undefined?{curtainWallGlassType:glassType}:{}),extras,total:system.total+(glass?.total??0)+extras.reduce((s,p)=>s+p.total,0)};
  });
@@ -444,11 +482,9 @@ export function priceQuotation(openings:MeasuredOpening[],choices:OpeningChoice[
   const facade=catalogKind(product)==='facade';
   const totalArea=usesTotalFacadeArea(item,product);
   const quantity=facade&&!totalArea?measuredFacadeArea(item.measurements??[]):item.quantity;
-  const catalogBase=item.id===CURTAIN_WALL_ARCH_ID?curtainWallArchCharge(quantity):catalogCharge(item.id,quantity,catalog);
-  if(item.unitRate!==undefined&&!isQuotationCurtainRateEditable(product))throw new Error('Standalone quotation rates are available only for active Curtain Wall priced per m².');
-  const base=item.unitRate===undefined?catalogBase:quotationSystemCharge(catalogBase,product,item.unitRate,pricingPolicy);
+  const base=item.id===CURTAIN_WALL_ARCH_ID?curtainWallArchCharge(quantity,item.unitRate):catalogCharge(item.id,quantity,catalog,item.unitRate);
   const glassType=curtainWallGlassType(item.curtainWallGlassType,isCurtainWall(product));
-  const extras=[...priceExtras(item.extras??[],facadeAddonOptions(product,catalog),catalog,quantity),...priceCurtainWallArch(item.hasCurtainWallArch,isCurtainWall(product),1)];
+  const extras=[...priceExtras(item.extras??[],facadeAddonOptions(product,catalog),catalog,quantity,[],1,quantity,isCurtainWall(product)),...priceCurtainWallArch(item.hasCurtainWallArch,isCurtainWall(product),1,item.curtainWallArchRate)];
   return {...base,...(totalArea?{areaInput:'total' as const}:{}),...(glassType!==undefined?{curtainWallGlassType:glassType}:{}),...(catalogKind(product)==='addon'?{projectAddon:true as const}:{}),...(facade&&!totalArea?{measurements:item.measurements!.map(s=>({label:s.label.trim(),width:s.width,height:s.height,quantity:s.quantity}))}:{}),...(extras.length?{extras}:{} )};
  });
  const total=lines.reduce((sum,line)=>sum+line.total,0)+additional.reduce((sum,item)=>sum+item.total+(item.extras?.reduce((s,e)=>s+e.total,0)??0),0);

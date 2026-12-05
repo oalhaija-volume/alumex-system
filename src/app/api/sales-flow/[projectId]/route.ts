@@ -99,7 +99,7 @@ export async function POST(request:Request,context:Context){
   if(catalog.error)return NextResponse.json({error:'Unable to load pricing.'},{status:500});
   try{
    const {reviseSharedQuotationPrices}=await import('@/lib/quotations/sharedPrices');
-   const quotation=reviseSharedQuotationPrices(flow.quotation,{systemRates:body.systemRates,additionalRates:body.additionalRates},projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
+   const quotation=reviseSharedQuotationPrices(flow.quotation,{systemRates:body.systemRates,additionalRates:body.additionalRates,chargeRates:body.chargeRates},projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
    const result=offline&&offlineRequest
     ?await offlineHelpers!.syncOfflineQuotation(admin,offline,auth.user.id,projectId,revision as number,quotation as unknown as Json,offlineRequest)
     :await admin.rpc('advance_sales_flow',{p_project:projectId,p_action:'save',p_revision:revision as number,p_payload:quotation as unknown as Json,p_actor:auth.user.id});

@@ -231,3 +231,39 @@ test('a size edit can explicitly change the negotiated system rate and motor pri
   assert.equal(revised.lines[0].system.rate, 320000);
   assert.equal(revised.lines[0].extras.find(item => item.motorFor === 'shutter').rate, 140000);
 });
+
+test('size edits honor new low glass and accessory rates instead of restoring previous saved prices', () => {
+  const saved = priceQuotation([opening], [selected], catalog, 'previous-employee');
+  const edits = normalizeOpeningSizeChanges([opening], [change]);
+  const changed = { ...selected, systemRate: 1, glassRate: 2, extras: selected.extras.map(item => ({ ...item, unitRate: 3, ...(item.id === 'shutter' ? { motorPrice: 4 } : {}) })) };
+  const revised = priceQuotationWithSizeChanges(applyOpeningSizeChanges([opening], edits), [changed], catalog, 'editor', [], 0, saved, edits);
+  assert.equal(revised.lines[0].system.rate, 1);
+  assert.equal(revised.lines[0].glass.rate, 2);
+  assert.equal(revised.lines[0].extras.find(item => item.id === 'shutter').rate, 3);
+  assert.equal(revised.lines[0].extras.find(item => item.id === 'handle').rate, 3);
+  assert.equal(revised.lines[0].extras.find(item => item.motorFor === 'shutter').rate, 4);
+  assert.equal(saved.lines[0].system.rate, 300000);
+});
+
+test('resizing another brand retains its low negotiated prices for fractional areas', () => {
+  const measured = { ...opening, width: 40, height: 50, quantity: 1, opening_type: 'Door', opening_direction: 'Hinged', has_arch: false, has_roller_shutter: false };
+  const products = [...catalog, { id: 'other-brand', name: 'Other Brand System', category: 'aluminum_system', unit: 'sqm', unit_price: 500000, is_active: true }];
+  const choices = [{ openingId: sourceId, systemId: 'other-brand', systemRate: 1, glassId: 'glass', glassRate: 1, extras: [] }];
+  const saved = priceQuotation([measured], choices, products, 'previous-employee');
+  const edits = normalizeOpeningSizeChanges([measured], [{ ...change, previousWidth: 40, previousHeight: 50, previousQuantity: 1, width: 30, height: 40, quantity: 1 }]);
+  const retained = [{ ...choices[0], systemRate: undefined, glassRate: undefined }];
+  const revised = priceQuotationWithSizeChanges(applyOpeningSizeChanges([measured], edits), retained, products, 'editor', [], 0, saved, edits);
+  assert.equal(revised.lines[0].system.rate, 1);
+  assert.equal(revised.lines[0].glass.rate, 1);
+  assert.equal(revised.lines[0].system.total, 1);
+  assert.equal(revised.lines[0].glass.total, 1);
+});
+
+test('sliding systems from another brand remain compatible without an Alumex model', () => {
+  const measured = { ...opening, quantity: 1, has_arch: false, has_roller_shutter: false };
+  const products = [...catalog, { id: 'other-brand', name: 'Other Brand Sliding System', category: 'aluminum_system', unit: 'sqm', unit_price: 500000, is_active: true }];
+  const choices = [{ openingId: sourceId, systemId: 'other-brand', systemRate: 1, extras: [] }];
+  const quotation = priceQuotationWithSizeChanges([measured], choices, products, 'employee');
+  assert.equal(quotation.lines[0].system.rate, 1);
+  assert.equal(quotation.lines[0].systemModel, undefined);
+});

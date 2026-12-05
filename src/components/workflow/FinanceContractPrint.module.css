@@ -1,0 +1,34 @@
+.document {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 210mm;
+  color: #182e3b;
+  background: white;
+  pointer-events: none;
+}
+
+@media print {
+  :global(html):has(.document),
+  :global(body):has(.document) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+
+  :global(body):has(.document) > :not(.document) {
+    display: none !important;
+  }
+
+  .document {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    page: inherit;
+  }
+}

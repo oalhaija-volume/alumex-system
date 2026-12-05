@@ -5,6 +5,7 @@ import { useI18n } from '@/components/i18n/I18nProvider';
 import { useNavigationState } from '@/components/navigation/useNavigationState';
 import { financeExceptionPaymentAmount, financePaymentAmount, type FinanceExceptionApprover, type FinancePaymentException, type FinanceProjectData, type FinanceProjectSummary, type FinanceQueueData, type FinanceReceipt } from '@/lib/finance/types';
 import { api, button, card, field, Notice, secondary, useResource, Workspace } from './ui';
+import { FinanceContractPrintButton } from './FinanceContractPrint';
 
 const SavedContract = lazy(() => import('@/components/contracts/SavedContractDocument').then(module => ({ default: module.SavedContractDocument })));
 const pageSize = 10;
@@ -181,6 +182,7 @@ function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string
       <section className="mt-6 border-t border-slate-100 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
           <button type="button" className={secondary} aria-expanded={preview} aria-controls={`finance-contract-${projectId}`} onClick={() => setPreview(current => !current)}>{term(preview ? 'Hide signed contract' : 'View signed contract')}</button>
+          <FinanceContractPrintButton contract={record.contract} signedAt={record.project.signedAt} evidence={record.signedEvidence}/>
           {record.signedCopyAvailable && <a href={`${endpoint}&download=signed`} className={`${secondary} inline-flex items-center`}>{term('Download signed copy')}</a>}
         </div>
         {preview && <div id={`finance-contract-${projectId}`} className="mt-5 min-w-0 overflow-x-auto"><Suspense fallback={<p role="status" className="text-sm text-slate-600">{term('Loading contract…')}</p>}><SavedContract contract={record.contract} signedAt={record.project.signedAt} evidence={record.signedEvidence}/></Suspense></div>}

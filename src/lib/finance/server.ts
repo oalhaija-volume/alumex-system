@@ -208,7 +208,10 @@ async function exceptionApprovers(admin: Admin): Promise<FinanceExceptionApprove
 }
 
 function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null): FinanceProjectSummary {
-  if (receipt && exception) throw new FinanceLoadError('The saved Finance release is invalid.');
+  if (receipt && exception && (receipt.contractNumber !== exception.contractNumber || receipt.revision !== exception.revision
+    || receipt.confirmedBy !== exception.recordedBy || receipt.confirmedAt !== exception.recordedAt)) {
+    throw new FinanceLoadError('The saved Finance release is invalid.');
+  }
   const rawTotal = typeof row.contract_total === 'number' || typeof row.contract_total === 'string' && row.contract_total.trim() !== '' ? Number(row.contract_total) : NaN;
   return {
     id: row.project_id,
@@ -286,7 +289,7 @@ export function financeFailure(error: DatabaseError, exception = false): { statu
     if (['40001', '23505', 'PT409'].includes(error.code ?? '')) return { status: 409, error: 'The contract or Finance release changed. Refresh Finance before continuing.' };
     if (error.code === '42501') return { status: 403, error: 'You do not have permission to record this exception.' };
     if (error.code === 'P0002') return { status: 404, error: 'Finance contract not found.' };
-    if (['22023', '23514', 'P0001'].includes(error.code ?? '')) return { status: 400, error: 'Check the exception authorizer and that the signed contract is still awaiting Finance release.' };
+    if (['22023', '23514', 'P0001'].includes(error.code ?? '')) return { status: 400, error: 'Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.' };
     return { status: 500, error: 'Unable to record the exception. Refresh Finance to check the saved record before trying again.' };
   }
   if (['40001', '23505', 'PT409'].includes(error.code ?? '')) return { status: 409, error: 'The contract or payment receipt changed. Refresh Finance before continuing.' };

@@ -1559,6 +1559,11 @@ export type Database = {
       };
     };
     Functions: {
+      finance_exception_payments_ready: { Args: Record<string, never>; Returns: boolean };
+      release_finance_payment_exception_with_amount: {
+        Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null; p_amount: number | string | null };
+        Returns: Json;
+      };
       finance_exception_authorizers_ready: { Args: Record<string, never>; Returns: boolean };
       finance_exception_authorizer_role: { Args: { p_profile: string }; Returns: string | null };
       finance_payment_exceptions_ready: { Args: Record<string, never>; Returns: boolean };

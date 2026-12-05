@@ -103,3 +103,14 @@ export function financePaymentAmount(value: unknown): string | null {
   if (!Number.isFinite(amount) || amount <= 0 || amount > 9_999_999_999_999.99) return null;
   return input;
 }
+
+// An exception may include a real partial payment. Empty and zero inputs
+// normalize to zero without creating a received-payment receipt.
+export function financeExceptionPaymentAmount(value: unknown): string | null {
+  if (value == null || value === 0) return '0';
+  if (typeof value === 'string') {
+    const input = value.trim();
+    if (!input || /^0(?:\.0{1,2})?$/.test(input)) return '0';
+  }
+  return financePaymentAmount(value);
+}

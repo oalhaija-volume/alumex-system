@@ -3672,7 +3672,16 @@
     "Unable to record the exception. Refresh Finance to check the saved record before trying again.": "Unable to record the exception. Refresh Finance to check the saved record before trying again.",
     "Exception recording could not be verified. Refresh Finance to check the saved record before trying again.": "Exception recording could not be verified. Refresh Finance to check the saved record before trying again.",
     "Unable to verify the Finance release.": "Unable to verify the Finance release.",
-    "Finance must confirm the first payment or record an authorized exception before the project can move to Operations.": "Finance must confirm the first payment or record an authorized exception before the project can move to Operations."
+    "Finance must confirm the first payment or record an authorized exception before the project can move to Operations.": "Finance must confirm the first payment or record an authorized exception before the project can move to Operations.",
+    "Payment exception recorded": "Payment exception recorded",
+    "The actual first payment is recorded above. This project was sent to Operations with the authorized payment exception below.": "The actual first payment is recorded above. This project was sent to Operations with the authorized payment exception below.",
+    "Enter the amount actually received, even if it is less than 50% of the contract value. An authorized exception can include a payment or defer it entirely.": "Enter the amount actually received, even if it is less than 50% of the contract value. An authorized exception can include a payment or defer it entirely.",
+    "Record an authorized payment exception and send this project to Operations. Enter any amount actually received; the remaining payment stays due.": "Record an authorized payment exception and send this project to Operations. Enter any amount actually received; the remaining payment stays due.",
+    "Enter the amount actually received. Leave blank or enter zero if no payment was received.": "Enter the amount actually received. Leave blank or enter zero if no payment was received.",
+    "I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.": "I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.",
+    "Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.": "Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.",
+    "Enter a valid amount received, or leave it blank when no payment was received.": "Enter a valid amount received, or leave it blank when no payment was received.",
+    "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.": "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release."
   },
   "registration": {
     "title": "New client & project",

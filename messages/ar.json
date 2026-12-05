@@ -3672,7 +3672,16 @@
     "Unable to record the exception. Refresh Finance to check the saved record before trying again.": "تعذر تسجيل الاستثناء. حدّث صفحة المالية وتحقق من السجل المحفوظ قبل المحاولة مجدداً.",
     "Exception recording could not be verified. Refresh Finance to check the saved record before trying again.": "تعذر التحقق من تسجيل الاستثناء. حدّث صفحة المالية وتحقق من السجل المحفوظ قبل المحاولة مجدداً.",
     "Unable to verify the Finance release.": "تعذر التحقق من التحويل من المالية.",
-    "Finance must confirm the first payment or record an authorized exception before the project can move to Operations.": "يجب على المالية تأكيد استلام الدفعة الأولى أو تسجيل استثناء بموافقة معتمدة قبل تحويل المشروع إلى العمليات."
+    "Finance must confirm the first payment or record an authorized exception before the project can move to Operations.": "يجب على المالية تأكيد استلام الدفعة الأولى أو تسجيل استثناء بموافقة معتمدة قبل تحويل المشروع إلى العمليات.",
+    "Payment exception recorded": "تم تسجيل استثناء الدفع",
+    "The actual first payment is recorded above. This project was sent to Operations with the authorized payment exception below.": "الدفعة الأولى المستلمة فعلياً مسجلة أعلاه. تم تحويل هذا المشروع إلى العمليات بموجب استثناء الدفع المعتمد أدناه.",
+    "Enter the amount actually received, even if it is less than 50% of the contract value. An authorized exception can include a payment or defer it entirely.": "أدخل المبلغ المستلم فعلياً، حتى لو كان أقل من 50% من قيمة العقد. يمكن تسجيل دفعة مع الاستثناء المعتمد أو تأجيلها بالكامل.",
+    "Record an authorized payment exception and send this project to Operations. Enter any amount actually received; the remaining payment stays due.": "سجّل استثناء دفع بموافقة معتمدة وحوّل المشروع إلى العمليات. أدخل أي مبلغ مستلم فعلياً، ويبقى المبلغ المتبقي مستحقاً.",
+    "Enter the amount actually received. Leave blank or enter zero if no payment was received.": "أدخل المبلغ المستلم فعلياً. اترك الحقل فارغاً أو أدخل صفراً إذا لم يتم استلام أي دفعة.",
+    "I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.": "أؤكد أن المبلغ المدخل هو المبلغ المستلم فعلياً، وأن الشخص المحدد وافق على استثناء الدفع هذا.",
+    "Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.": "يُحفظ اسمك وصاحب الموافقة والمبلغ والملاحظة. تُسجّل كدفعة المبالغ المستلمة فعلياً فقط.",
+    "Enter a valid amount received, or leave it blank when no payment was received.": "أدخل مبلغاً مستلماً صالحاً، أو اترك الحقل فارغاً إذا لم يتم استلام أي دفعة.",
+    "Check the payment amount, exception authorizer and that the signed contract is still awaiting Finance release.": "تحقق من مبلغ الدفعة وصاحب الموافقة على الاستثناء ومن أن العقد الموقّع لا يزال بانتظار التحويل من المالية."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

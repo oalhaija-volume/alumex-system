@@ -768,6 +768,7 @@ textarea {
 .document-reference dl div { display:flex; justify-content:space-between; gap:20px; }
 .document-reference dt { color:#657887; }
 .document-reference dd { font-weight:600; overflow-wrap:anywhere; }
+.document-reference [data-document-contract-number] { font-size:14pt; font-weight:700; line-height:1.4; }
 .document-parties { display:grid; grid-template-columns:1fr 1fr; gap:26px; padding:24px 0; border-bottom:1px solid #dae2e7; }
 .document-parties h3 { font-size:10px; letter-spacing:.08em; color:#5c7281; margin-bottom:8px; font-weight:600; }
 .document-client { font-size:16px; font-weight:600; }

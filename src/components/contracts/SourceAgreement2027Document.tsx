@@ -26,12 +26,13 @@ const labels: Record<string, string> = { ready: 'جاهز', not_ready: 'غير �
 function position(rect: Box): CSSProperties {
  return { left: rect[0] / layout.pageSize.width * 100 + '%', top: rect[1] / layout.pageSize.height * 100 + '%', width: (rect[2] - rect[0]) / layout.pageSize.width * 100 + '%', height: (rect[3] - rect[1]) / layout.pageSize.height * 100 + '%' };
 }
-function Field({ field, text, children }: { field: TemplateField; text?: string; children?: ReactNode }) {
+function Field({ field, text, children, header = false }: { field: TemplateField; text?: string; children?: ReactNode; header?: boolean }) {
  if (!text && !children) return null;
  const width = field.rect[2] - field.rect[0], height = field.rect[3] - field.rect[1];
  // Fit the stored value inside its original PDF cell, without ellipses or
  // substituting a shortened value in the signed/printed document.
- const maxSize = Math.min(8, height / 1.2);
+ const contractNumber = field.key === 'contractNumber';
+ const maxSize = contractNumber ? Math.min(header ? 12 : 10.5, height / 1.1) : Math.min(8, height / 1.2);
  const estimatedArea = Math.max(1, (text?.length ?? 1) * 0.58);
  const singleLine = /^(?:contractNumber|contractAmount$|rate-|deliveryWorkingDays$)/.test(field.key);
  let fontSize = singleLine ? Math.min(maxSize, width / Math.max(1, (text?.length ?? 1) * 0.65)) : Math.min(maxSize, Math.sqrt(width * height / estimatedArea / 1.15));
@@ -42,7 +43,7 @@ function Field({ field, text, children }: { field: TemplateField; text?: string;
    fontSize *= 0.92;
   }
  }
- return <div data-agreement-field={field.key} className={styles.field} style={{ ...position(field.rect), fontSize: fontSize / layout.pageSize.width * 100 + 'cqw', ...(singleLine ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : {}) }} dir="auto">{children ?? text}</div>;
+ return <div data-agreement-field={field.key} className={[styles.field, contractNumber && styles.contractNumber, header && styles.headerContractNumber].filter(Boolean).join(' ')} style={{ ...position(field.rect), fontSize: fontSize / layout.pageSize.width * 100 + 'cqw', ...(singleLine ? { whiteSpace: 'nowrap', overflowWrap: 'normal' } : {}) }} dir={contractNumber ? 'ltr' : 'auto'}>{children ?? text}</div>;
 }
 function Tick({ rect, checked, label, type }: { rect: Box; checked: boolean; label: string; type?: string }) {
  return <span role="checkbox" aria-checked={checked} aria-label={label} data-contract-type={type} className={styles.tick} style={position(rect)}>{checked ? '✓' : ''}</span>;
@@ -140,7 +141,9 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence }: { 
  const samples: Record<string, boolean> = { aluminium: fields.samples.includes('aluminum'), glass: fields.samples.includes('glass'), roller: fields.samples.includes('rollerShutter'), curtainSection: fields.samples.includes('curtainWall') };
  const clauseTranscript = (start: number, end: number) => <div className={styles.transcript} data-agreement-section="terms">{contract.terms.slice(start - 1, end).map((clause, index) => <section key={start + index} data-agreement-clause={start + index}><h3>{clause.title}</h3><p>{clause.text}</p></section>)}</div>;
  function renderHeader() {
-  return fieldsByPage.header.map(field => <Field key={'header-' + field.key} field={field} text={values[field.key]} />);
+  // Use the blank space beside the reference label instead of shrinking the
+  // number into the source's narrow parentheses. Keep the full saved value.
+  return fieldsByPage.header.map(field => <Field key={'header-' + field.key} field={{ ...field, rect: [40, field.rect[1], 180, field.rect[3]] }} text={values[field.key]} header />);
  }
  function renderFields(sourcePage: number, keys?: readonly string[], offsetY = 0) {
   return (fieldsByPage[String(sourcePage)] ?? []).filter(field => !keys || keys.includes(field.key)).map(original => {

@@ -124,6 +124,14 @@
   font-weight: 700;
 }
 
+.contractNumber {
+  font-weight: 700;
+}
+
+.headerContractNumber {
+  background: #fff;
+}
+
 .approvalSignature {
   max-width: 100%;
   max-height: 100%;

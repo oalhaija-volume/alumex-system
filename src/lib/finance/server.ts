@@ -161,21 +161,50 @@ async function exceptionsFor(admin: Admin, projectIds: string[]): Promise<Map<st
 }
 
 async function exceptionApprovers(admin: Admin): Promise<FinanceExceptionApprover[]> {
-  const approvers: FinanceExceptionApprover[] = [];
+  const designations = new Map<string, FinanceExceptionApprover['role']>();
+  for (let offset = 0; ;) {
+    const result = await admin.from('finance_exception_authorizers').select('profile_id,authorizer_role')
+      .order('profile_id').range(offset, offset + pageSize - 1);
+    databaseFailure(result.error, 'Unable to load exception authorizers.');
+    const page = result.data ?? [];
+    for (const designation of page) {
+      const role = financeExceptionAuthorizerRoles.find(role => role === designation.authorizer_role);
+      if (!role || !financeUuid.test(designation.profile_id)) throw new FinanceLoadError('Unable to load exception authorizers.');
+      designations.set(designation.profile_id, role);
+    }
+    if (!page.length) break;
+    offset += page.length;
+  }
+  const approvers = new Map<string, FinanceExceptionApprover>();
+  function include(person: { id: string; full_name: string | null; username: string | null; role: string | null }) {
+    const role = designations.get(person.id) ?? financeExceptionAuthorizerRoles.find(role => role === person.role);
+    const name = financeContractBranch(person.full_name, null) || financeContractBranch(person.username, null);
+    if (role && name && name.trim()) approvers.set(person.id, { id: person.id, name, role });
+  }
   for (let offset = 0; ;) {
     const result = await admin.from('profiles').select('id,full_name,username,role').in('role', [...financeExceptionAuthorizerRoles])
       .eq('is_active', true).eq('status', 'Active').order('full_name').order('id').range(offset, offset + pageSize - 1);
     databaseFailure(result.error, 'Unable to load exception authorizers.');
     const page = result.data ?? [];
-    for (const person of page) {
-      const role = financeExceptionAuthorizerRoles.find(role => role === person.role);
-      const name = financeContractBranch(person.full_name, null) || financeContractBranch(person.username, null);
-      if (role && name && name.trim()) approvers.push({ id: person.id, name, role });
-    }
+    for (const person of page) include(person);
     if (!page.length) break;
     offset += page.length;
   }
-  return approvers;
+  // Business approval authority can coexist with a technical Admin account.
+  // The server-managed designation never changes that account's system role.
+  const assignedIds = [...designations.keys()];
+  for (let start = 0; start < assignedIds.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('profiles').select('id,full_name,username,role').in('id', assignedIds.slice(start, start + pageSize))
+        .eq('is_active', true).eq('status', 'Active').order('full_name').order('id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load exception authorizers.');
+      const page = result.data ?? [];
+      for (const person of page) include(person);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  return [...approvers.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
 function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null): FinanceProjectSummary {

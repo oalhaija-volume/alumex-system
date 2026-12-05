@@ -45,10 +45,10 @@ function projection(row, columns) {
 }
 
 function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, readinessError = false, readinessThrows = false, exceptionReady = true, exceptionReadinessThrows = false,
-  authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], profiles, errorAt,
+  authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], profiles, authorizerDesignations = [], errorAt,
   rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, resultReceipt = receipt(), resultException = exceptionRow() } = {}) {
   const reads = [], rpc = [], downloads = [], authCalls = [];
-  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_first_payment_exceptions: exceptions,
+  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_first_payment_exceptions: exceptions, finance_exception_authorizers: authorizerDesignations,
     profiles: profiles ?? [{ id: actorId, full_name: 'Finance confirmer', username: 'finance', role, is_active: true, status: 'Active' }] };
   const admin = {
     from(table) {
@@ -346,6 +346,39 @@ test('Exception authorizer choices contain only active Sales Directors, CFOs and
  assert.deepEqual(data.approvers.map(person => person.role).sort(), ['CFO', 'Company Owner', 'Sales Director']);
  assert.ok(data.approvers.every(person => Object.keys(person).sort().join(',') === 'id,name,role'));
  assert.doesNotMatch(JSON.stringify(data.approvers), /PRIVATE_/);
+});
+
+test('Haydar is listed as the Sales Director while his technical Admin role is preserved', async () => {
+ const profiles = [
+  { id: actorId, full_name: 'CFO employee', username: 'cfo', role: 'CFO', is_active: true, status: 'Active' },
+  { id: authorizerId, full_name: 'Eng. Haydar Jabbar', username: 'haydar', role: 'Admin', is_active: true, status: 'Active' },
+  { id: otherId, full_name: 'Other Admin', username: 'other.admin', role: 'Admin', is_active: true, status: 'Active' },
+ ];
+ const x = fixture({ profiles, authorizerDesignations: [{ profile_id: authorizerId, authorizer_role: 'Sales Director', assignment_note: 'PRIVATE_ASSIGNMENT_NOTE' }] });
+ const before = structuredClone(x.tables);
+ const response = await x.get(`?projectId=${projectId}`), data = await response.json();
+ assert.equal(response.status, 200);
+ assert.deepEqual(data.approvers, [{ id: actorId, name: 'CFO employee', role: 'CFO' }, { id: authorizerId, name: 'Eng. Haydar Jabbar', role: 'Sales Director' }]);
+ assert.doesNotMatch(JSON.stringify(data.approvers), /Other Admin|PRIVATE_ASSIGNMENT_NOTE|"Admin"/);
+ assert.deepEqual(x.tables, before);
+});
+
+for (const state of [{ is_active: false, status: 'Inactive' }, { is_active: true, status: 'Inactive' }]) test('Inactive designated authorizers are excluded', async () => {
+ const x = fixture({ profiles: [{ id: authorizerId, full_name: 'Director', username: 'director', role: 'Admin', ...state }],
+  authorizerDesignations: [{ profile_id: authorizerId, authorizer_role: 'Sales Director' }] });
+ const data = await (await x.get(`?projectId=${projectId}`)).json(); assert.deepEqual(data.approvers, []);
+});
+
+test('Native and designated authorizer roles produce one entry per employee with the assigned business title', async () => {
+ const x = fixture({ authorizerDesignations: [{ profile_id: actorId, authorizer_role: 'Sales Director' }] });
+ const data = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.deepEqual(data.approvers, [{ id: actorId, name: 'Finance confirmer', role: 'Sales Director' }]);
+});
+
+test('Unavailable authorizer assignments fail closed rather than silently omitting the Sales Director', async () => {
+ const x = fixture({ errorAt: 'finance_exception_authorizers' });
+ const response = await x.get(`?projectId=${projectId}`); assert.equal(response.status, 500);
+ assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
 });
 
 for (const amount of [undefined, null, '', 0, '0', '0.00']) test(`A zero-payment exception (${JSON.stringify(amount)}) records authorizer and optional note using the trusted Finance actor`, async () => {

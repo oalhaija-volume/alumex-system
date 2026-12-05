@@ -8,6 +8,9 @@ export type NotificationItem = {
 };
 
 export function notificationTitle(key: string) {
+  if (key.endsWith('paymentExceptionRequested')) return 'Payment exception awaiting your approval';
+  if (key.endsWith('paymentExceptionApproved')) return 'Payment exception approved';
+  if (key.endsWith('paymentExceptionRejected')) return 'Payment exception rejected';
   if (key.endsWith("measurementAssigned")) return "New measurement assignment";
   if (key.endsWith("measurementVisitReturned")) return "Arrange another measurement visit";
   if (key.endsWith("projectFollowUpAssigned")) return "New project to follow up";

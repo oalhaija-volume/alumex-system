@@ -157,7 +157,7 @@ export async function proxy(request: NextRequest) {
       : normalizeAppRole(profileData?.role);
 
   if (pathname === "/auth/logout") return response;
-  if (isFinanceRole(role) && pathname !== '/finance') return NextResponse.redirect(new URL('/finance', request.url));
+  if (isFinanceRole(role) && !canAccessRoute(pathname, role)) return NextResponse.redirect(new URL('/finance', request.url));
   if (usesMobileWorkspace(role, request.headers) && !isMobileWorkspaceRoute(pathname)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }

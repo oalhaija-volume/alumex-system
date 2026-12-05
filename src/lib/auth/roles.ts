@@ -63,6 +63,7 @@ const recognizedAppRoles: AppRole[] = [...appRoles, "Sales Rep"];
 
 export const financeRoles = ["Finance Manager", "Accountant", "CFO", "Finance / Accountant"] as const;
 export const financeAccessRoles = ["Admin", ...financeRoles] as const;
+export const financeExceptionAccessRoles = ["Admin", "Sales Director", "CFO", "Company Owner"] as const;
 
 export function isFinanceRole(role: string | null | undefined): role is typeof financeRoles[number] {
   return financeRoles.some(value => value === role);

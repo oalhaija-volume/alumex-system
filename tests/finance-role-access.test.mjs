@@ -42,8 +42,8 @@ for (const role of roles.financeRoles) {
   assert.equal(roles.canViewSalesPrices(role), false);
   assert.equal(offlinePolicy.canUseOfflineWorkspace(role), false);
   for (const path of [...scope.activeNavigationHrefs, '/', '/downloads/windows', '/projects/11111111-1111-4111-8111-111111111111']) {
-   assert.equal(permissions.canAccessRoute(path, role), path === '/finance', path);
-   assert.equal(permissions.canAccessRouteWithOverrides(path, role, [{ route_path: path, can_access: true }]), path === '/finance', path);
+   assert.equal(permissions.canAccessRoute(path, role), (path === '/finance' || role === 'CFO' && path === '/exceptions'), path);
+   assert.equal(permissions.canAccessRouteWithOverrides(path, role, [{ route_path: path, can_access: true }]), (path === '/finance' || role === 'CFO' && path === '/exceptions'), path);
   }
  });
 
@@ -58,11 +58,14 @@ for (const role of roles.financeRoles) {
 
  test(`${role} cannot open sales, administration, Operations or public workspaces`, async () => {
   const { proxy } = authorization(role);
-  for (const path of ['/dashboard', '/intake', '/operations', '/hr', '/catalog', '/signed-contracts', '/contract-sales', '/offline', '/skylight']) {
+  for (const path of ['/dashboard', '/intake', '/operations', '/hr', '/catalog', '/signed-contracts', '/contract-sales', '/exceptions', '/offline', '/skylight']) {
    const url = new URL(path, 'http://localhost:3003');
    const result = await proxy({ url: url.href, nextUrl: url, headers: new Headers(), cookies: { getAll: () => [] } });
-   assert.equal(result.kind, 'redirect', path);
-   assert.equal(result.location, 'http://localhost:3003/finance', path);
+   if (role === 'CFO' && path === '/exceptions') assert.equal(result.kind, 'next', path);
+   else {
+    assert.equal(result.kind, 'redirect', path);
+    assert.equal(result.location, 'http://localhost:3003/finance', path);
+   }
   }
   const url = new URL('/finance', 'http://localhost:3003');
   assert.equal((await proxy({ url: url.href, nextUrl: url, headers: new Headers() })).kind, 'next');

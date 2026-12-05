@@ -13,6 +13,7 @@ function load(path, dependencies = {}) {
 
 const delivery = load('../src/lib/notifications/delivery.ts');
 const sound = load('../src/lib/notifications/sound.ts');
+const roles = load('../src/lib/auth/roles.ts');
 
 test('new notification delivery excludes read and previously delivered events, including after storage reload', () => {
   const seen = delivery.parseDeliveredIds('["seen",42]');
@@ -62,22 +63,26 @@ const notificationId = '22222222-2222-4222-8222-222222222222';
 function routeHarness(auth = { ok: true, user: { id: employeeId }, role: 'Indoor Sales' }) {
   const calls = [];
   let connections = 0;
+  const client = () => {
+    connections++;
+    return {
+      rpc: async (...args) => { calls.push(['rpc', ...args]); return { error: null }; },
+      from(table) {
+        const operations = [['from', table]];
+        const query = { then(resolve) { calls.push(operations); resolve({ data: [], count: 3, error: null }); } };
+        for (const method of ['select', 'update', 'eq', 'is', 'in', 'order', 'limit']) query[method] = (...args) => { operations.push([method, ...args]); return query; };
+        return query;
+      },
+    };
+  };
   const route = load('../src/app/api/notifications/route.ts', {
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200, headers: options?.headers }) } },
     '@/lib/auth/adminServer': { requireRole: async () => auth },
     '@/lib/workflow/access': { salesRoles: ['Indoor Sales', 'Outdoor Sales'] },
-    '@/lib/supabase/server': { createClient: async () => {
-      connections++;
-      return {
-        rpc: async (...args) => { calls.push(['rpc', ...args]); return { error: null }; },
-        from(table) {
-          const operations = [['from', table]];
-          const query = { then(resolve) { calls.push(operations); resolve({ data: [], count: 3, error: null }); } };
-          for (const method of ['select', 'update', 'eq', 'is', 'order', 'limit']) query[method] = (...args) => { operations.push([method, ...args]); return query; };
-          return query;
-        },
-      };
-    } },
+    '@/lib/auth/roles': roles,
+    '@/lib/supabase/config': { hasSupabaseServiceRoleKey: () => true },
+    '@/lib/supabase/admin': { createAdminClient: id => { assert.equal(id, employeeId); assert.equal(roles.isFinanceRole(auth.role), true); return client(); } },
+    '@/lib/supabase/server': { createClient: async () => { assert.equal(roles.isFinanceRole(auth.role), false); return client(); } },
   });
   return { route, calls, connections: () => connections };
 }
@@ -87,6 +92,25 @@ test('notifications API rejects unauthenticated reads and writes before database
   assert.equal((await route.GET()).status, 401);
   assert.equal((await route.PATCH({ json: async () => ({ all: true }) })).status, 401);
   assert.equal(connections(), 0);
+});
+
+for (const role of roles.financeRoles) test(`${role} receives and marks only their own payment exception notifications without sales reminder access`, async () => {
+  const { route, calls } = routeHarness({ ok: true, user: { id: employeeId }, role });
+  assert.equal((await route.GET()).status, 200);
+  assert.equal((await route.PATCH({ json: async () => ({ all: true, recipientId: 'someone-else' }) })).status, 200);
+  assert.equal(calls.length, 3);
+  for (const query of calls) {
+    assert.notEqual(query[0], 'rpc');
+    assert.ok(query.some(operation => JSON.stringify(operation) === JSON.stringify(['eq', 'recipient_id', employeeId])));
+    assert.ok(query.some(operation => JSON.stringify(operation) === JSON.stringify(['in', 'title_key', ['paymentExceptionRequested', 'paymentExceptionApproved', 'paymentExceptionRejected']])));
+  }
+});
+
+test('payment exception notification titles and deep links identify the approval inbox and result', () => {
+  assert.equal(delivery.notificationTitle('paymentExceptionRequested'), 'Payment exception awaiting your approval');
+  assert.equal(delivery.notificationTitle('paymentExceptionApproved'), 'Payment exception approved');
+  assert.equal(delivery.notificationTitle('paymentExceptionRejected'), 'Payment exception rejected');
+  assert.equal(delivery.notificationLink({ link_path: `/exceptions?requestId=${notificationId}` }), `/exceptions?requestId=${notificationId}`);
 });
 
 test('notification reads deliver only authenticated due reminders and scope both queries to the current recipient', async () => {

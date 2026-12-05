@@ -5,11 +5,12 @@ import { useSyncExternalStore, type MouseEvent } from "react";
 import { useI18n } from "@/components/i18n/I18nProvider";
 import { dismissNotificationAlert, getNotifications, getServerNotifications, markNotificationsRead, subscribeNotifications } from "@/lib/notifications/client";
 import { notificationLink, notificationTitle } from "@/lib/notifications/delivery";
+import { isFinanceRole } from '@/lib/auth/roles';
 
 export function NotificationCenter({ compact = false, onNavigate }: { compact?: boolean; onNavigate?: (path: string) => void }) {
   const { term, formatNumber, formatDateTime } = useI18n();
   const { items, unread, role, alert } = useSyncExternalStore(subscribeNotifications, getNotifications, getServerNotifications);
-  const fallback = role === "Outdoor Sales" ? "/dashboard" : "/mini-crm";
+  const fallback = isFinanceRole(role) ? '/finance' : role === "Outdoor Sales" ? "/dashboard" : "/mini-crm";
   function open(event: MouseEvent<HTMLAnchorElement>, item: (typeof items)[number]) {
     dismissNotificationAlert();
     if (!item.read_at) void markNotificationsRead(item.id);

@@ -49,6 +49,53 @@ export type FinancePaymentExceptionRow = {
   source_workflow_revision: number;
 };
 
+export type FinanceExceptionRequest = {
+  id: string;
+  projectId: string;
+  projectNumber: string;
+  projectName: string;
+  clientName: string;
+  branch: string | null;
+  contractNumber: string;
+  contractTotal: number;
+  amount: number;
+  currency: string;
+  authorizedBy: string;
+  authorizedByName: string;
+  authorizedByRole: FinanceExceptionAuthorizerRole;
+  recordedBy: string;
+  recordedByName: string | null;
+  recordedAt: string;
+  note: string | null;
+  revision: number;
+  status: 'pending' | 'approved' | 'rejected';
+  decidedBy: string | null;
+  decidedAt: string | null;
+  decisionNote: string | null;
+};
+
+export type FinanceExceptionRequestRow = {
+  id: string;
+  project_id: string;
+  assigned_to: string;
+  assigned_to_name: string;
+  assigned_to_role: string;
+  requested_by: string;
+  requested_at: string;
+  note: string | null;
+  amount: number | string;
+  currency: string;
+  contract_number: string;
+  contract_total: number | string;
+  source_workflow_revision: number;
+  status: 'pending' | 'approved' | 'rejected';
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+};
+
+export type ExceptionsQueueData = { actor: FinanceActor; requests: FinanceExceptionRequest[] };
+
 export type FinanceProjectSummary = {
   id: string;
   project_number: string;
@@ -61,9 +108,10 @@ export type FinanceProjectSummary = {
   revision: number;
   signedAt: string;
   acceptedAt: string | null;
-  status: 'awaiting_payment' | 'received' | 'payment_deferred' | 'already_in_operations';
+  status: 'awaiting_payment' | 'exception_pending' | 'received' | 'payment_deferred' | 'already_in_operations';
   receipt: FinanceReceipt | null;
   exception: FinancePaymentException | null;
+  exceptionRequest?: FinanceExceptionRequest | null;
 };
 
 export type FinanceQueueData = {
@@ -78,6 +126,7 @@ export type FinanceProjectData = {
   contract: ContractSnapshot;
   receipt: FinanceReceipt | null;
   exception: FinancePaymentException | null;
+  exceptionRequest?: FinanceExceptionRequest | null;
   approvers: FinanceExceptionApprover[];
   signedEvidence: SignedEvidence | null;
   signedCopyAvailable: boolean;

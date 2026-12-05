@@ -14,6 +14,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { AppRole } from "@/lib/auth/permissions";
 import { canAccessRoute, canDownloadDesktopApp } from "@/lib/auth/permissions";
+import { isFinanceRole } from '@/lib/auth/roles';
 import { LanguageSwitcher } from "@/components/i18n/LanguageSwitcher";
 import { useI18n } from "@/components/i18n/I18nProvider";
 
@@ -27,6 +28,7 @@ const links = [
   ["/catalog", "Price catalog", "دليل الأسعار"],
   ["/hr", "Employees", "الموظفون"],
   ["/finance", "Finance", "المالية"],
+  ["/exceptions", "Exceptions", "الاستثناءات"],
   ["/operations", "Operations", "العمليات"],
   ["/admin/activity-log", "Activity log", "سجل النشاط"],
 ];
@@ -50,7 +52,17 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
   const drawer = useRef<HTMLDialogElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [contractSalesGrant, setContractSalesGrant] = useState<{role: AppRole; allowed: boolean} | null>(null);
+  const [exceptionsGrant, setExceptionsGrant] = useState<{role: AppRole; allowed: boolean} | null>(null);
   const menuLabel = locale === "ar" ? "القائمة الرئيسية" : "Main menu";
+
+  useEffect(() => {
+    if (!canAccessRoute('/exceptions', role)) return;
+    const controller = new AbortController();
+    void fetch('/api/finance/exceptions', { method: 'HEAD', cache: 'no-store', signal: controller.signal })
+      .then(response => { if (!controller.signal.aborted) setExceptionsGrant({ role, allowed: response.ok }); })
+      .catch(() => { if (!controller.signal.aborted) setExceptionsGrant({ role, allowed: false }); });
+    return () => controller.abort();
+  }, [role]);
 
   useEffect(() => {
     if (role !== 'Admin' && role !== 'Company Owner' && role !== 'Sales Director') return;
@@ -68,7 +80,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
 
   function navigation() {
     return <nav aria-label={menuLabel} className="space-y-1 px-4 py-5">
-      {(mobileOutdoor ? [["/dashboard", "Measurement assignments", "مهام القياسات"], ["/intake", "New project", "مشروع جديد"], ["/project-log", "Project log", "سجل المشاريع"]] : links).filter(([href]) => canAccessRoute(href, role) && (href !== '/contract-sales' || contractSalesGrant?.role === role && contractSalesGrant.allowed)).map(([href, en, ar]) => {
+      {(mobileOutdoor ? [["/dashboard", "Measurement assignments", "مهام القياسات"], ["/intake", "New project", "مشروع جديد"], ["/project-log", "Project log", "سجل المشاريع"]] : links).filter(([href]) => canAccessRoute(href, role) && (href !== '/contract-sales' || contractSalesGrant?.role === role && contractSalesGrant.allowed) && (href !== '/exceptions' || exceptionsGrant?.role === role && exceptionsGrant.allowed)).map(([href, en, ar]) => {
         const active = pathname === href || (href === "/mini-crm" && /^\/projects\/[^/]+\/follow-ups$/.test(pathname)) || (href === "/projects" && /^\/(initial-measurements|quotation|contract)\//.test(pathname));
         return <Link key={href} href={href} onClick={event=>{if(ordinaryLinkClick(event,event.currentTarget))closeMenu();}} aria-current={active ? "page" : undefined}
           className={`flex min-h-12 items-center rounded-md border-s-4 px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 ${active ? "border-blue-600 bg-blue-50 text-blue-700" : "border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
@@ -101,7 +113,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
       <header className="flex h-28 items-center justify-between border-b border-slate-200 bg-white px-5 lg:hidden print:hidden">
         <Brand small />
         <div className="flex items-center gap-3">
-        {role !== "Outdoor Sales" && ["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) && <NotificationCenter compact />}
+        {role !== "Outdoor Sales" && (["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) || isFinanceRole(role)) && <NotificationCenter compact />}
         <button type="button" aria-label={menuLabel} aria-haspopup="dialog" aria-controls="workspace-menu" aria-expanded={menuOpen}
           onClick={() => { drawer.current?.showModal(); setMenuOpen(true); }}
           className="flex min-h-12 items-center gap-3 rounded-md border border-slate-200 px-4 text-sm font-semibold text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600">
@@ -123,7 +135,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
       </dialog>
 
       <main className="min-w-0 lg:ps-64 print:ps-0">
-        {role !== "Outdoor Sales" && ["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) && <div className="hidden border-b border-slate-200 bg-white lg:block print:hidden"><div className="mx-auto flex max-w-5xl justify-end px-8 py-3"><NotificationCenter compact /></div></div>}
+        {role !== "Outdoor Sales" && (["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) || isFinanceRole(role)) && <div className="hidden border-b border-slate-200 bg-white lg:block print:hidden"><div className="mx-auto flex max-w-5xl justify-end px-8 py-3"><NotificationCenter compact /></div></div>}
         {userName && (
           <div className="border-b border-slate-200 bg-white print:hidden">
             <div className="mx-auto flex max-w-5xl flex-wrap items-baseline gap-x-2 gap-y-1 px-5 py-4 sm:px-8">

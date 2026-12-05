@@ -95,6 +95,17 @@ export type Database = {
         | "document";
     };
     Tables: {
+      finance_payment_exception_requests: {
+        Row: {
+          id: string; project_id: string; assigned_to: string; assigned_to_name: string; assigned_to_role: string;
+          requested_by: string; requested_at: string; note: string | null; amount: number; currency: string;
+          contract_number: string; contract_total: number; source_workflow_revision: number; contract_fingerprint: string;
+          status: 'pending' | 'approved' | 'rejected'; decided_by: string | null; decided_at: string | null; decision_note: string | null;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       finance_exception_authorizers: {
         Row: { profile_id: string; authorizer_role: string; assigned_at: string; assignment_note: string | null };
         Insert: never;
@@ -1559,6 +1570,15 @@ export type Database = {
       };
     };
     Functions: {
+      finance_exception_approvals_ready: { Args: Record<string, never>; Returns: boolean };
+      request_finance_payment_exception: {
+        Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null; p_amount: number | string | null };
+        Returns: Json;
+      };
+      decide_finance_payment_exception: {
+        Args: { p_request: string; p_actor: string; p_decision: 'approve' | 'reject'; p_note: string | null };
+        Returns: Json;
+      };
       branch_manager_branch_access_ready: { Args: Record<string, never>; Returns: boolean };
       finance_exception_payments_ready: { Args: Record<string, never>; Returns: boolean };
       release_finance_payment_exception_with_amount: {

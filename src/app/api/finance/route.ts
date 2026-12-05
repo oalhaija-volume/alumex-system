@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { financeExceptionPaymentAmount, financePaymentAmount, type FinancePaymentExceptionRow, type FinanceReceiptRow } from '@/lib/finance/types';
-import { isBranchAccountant } from '@/lib/auth/roles';
-import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, loadFinanceProject, loadFinanceQueue, publicFinanceException, publicFinanceReceipt } from '@/lib/finance/server';
+import { financeExceptionPaymentAmount, financePaymentAmount, type FinanceExceptionRequestRow, type FinanceReceiptRow } from '@/lib/finance/types';
+import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, hasPendingFinanceException, loadFinanceProject, loadFinanceQueue, publicFinanceRequest, publicFinanceReceipt, requireExceptionApprovalsReady } from '@/lib/finance/server';
 
 export async function GET(request: Request) {
   const access = await financeAccess();
@@ -50,20 +49,18 @@ export async function POST(request: Request) {
     || typeof body.note === 'string' && [...body.note].length > 2000)) {
     return NextResponse.json({ error: 'Choose who authorized the exception and enter a note of no more than 2000 characters.' }, { status: 400, headers });
   }
-  // The locked database transaction checks the signed snapshot, receipt and
-  // revision again before recording money and transferring the project.
+  // The database locks and rechecks this state. Pending requests never become
+  // receipts or Operations releases merely because an accountant saved them.
+  let mutationAttempted = false;
   try {
-    if (exception || isBranchAccountant(access.actor.role)) await financeProject(access.admin, access.actor, body.projectId);
+    const context = await financeProject(access.admin, access.actor, body.projectId);
+    if (await hasPendingFinanceException(access.admin, body.projectId)) {
+      return NextResponse.json({ error: 'A payment exception is awaiting the selected approver. The project cannot move to Operations before their decision.' }, { status: 409, headers });
+    }
     if (exception) {
-      let ready = false;
-      try {
-        // The outer marker includes amount-aware support plus the existing
-        // table permissions, immutable history and authorizer safeguards.
-        const readiness = await access.admin.rpc('finance_payment_exceptions_ready', {});
-        ready = !readiness.error && readiness.data === true;
-      } catch { /* A missing readiness response cannot authorize a release. */ }
-      if (!ready) return NextResponse.json({ error: 'The Finance exception database update is required.' }, { status: 503, headers });
-      const result = await access.admin.rpc('release_finance_payment_exception_with_amount', {
+      await requireExceptionApprovalsReady(access.admin);
+      mutationAttempted = true;
+      const result = await access.admin.rpc('request_finance_payment_exception', {
         p_project: body.projectId, p_revision: body.revision as number, p_authorized_by: body.authorizedBy as string,
         p_actor: access.actor.id, p_note: typeof body.note === 'string' ? body.note.trim() || null : null,
         p_amount: exceptionAmount === '0' ? null : exceptionAmount,
@@ -72,18 +69,17 @@ export async function POST(request: Request) {
         const failure = financeFailure(result.error, true);
         return NextResponse.json({ error: failure.error }, { status: failure.status, headers });
       }
-      const raw = result.data as unknown as FinancePaymentExceptionRow & { receipt?: FinanceReceiptRow | null };
-      const names = new Map([[access.actor.id, access.actor.name]]);
-      const saved = publicFinanceException(raw, names);
-      const receipt = raw.receipt ? publicFinanceReceipt(raw.receipt, names) : null;
-      if (exceptionAmount !== '0' && (!receipt || receipt.amount !== Number(exceptionAmount))
-        || exceptionAmount === '0' && receipt
-        || receipt && (receipt.projectId !== saved.projectId || receipt.contractNumber !== saved.contractNumber
-          || receipt.revision !== saved.revision || receipt.confirmedBy !== saved.recordedBy || receipt.confirmedAt !== saved.recordedAt)) {
-        throw new Error('Invalid exception payment result.');
+      const raw = result.data as unknown as FinanceExceptionRequestRow;
+      const saved = publicFinanceRequest(raw, new Map([[access.actor.id, access.actor.name]]), context);
+      if (saved.status !== 'pending' || saved.projectId !== body.projectId || saved.authorizedBy !== body.authorizedBy
+        || saved.recordedBy !== access.actor.id || saved.revision !== body.revision || saved.amount !== Number(exceptionAmount)
+        || saved.contractNumber !== context.contract_number || saved.contractTotal !== Number(context.contract_total)
+        || saved.currency !== context.contract_currency) {
+        throw new Error('Invalid exception request result.');
       }
-      return NextResponse.json({ ok: true, exception: saved, receipt }, { headers });
+      return NextResponse.json({ ok: true, request: saved }, { headers });
     }
+    mutationAttempted = true;
     const result = await access.admin.rpc('confirm_finance_first_payment', {
       p_project: body.projectId, p_revision: body.revision as number, p_amount: amount, p_actor: access.actor.id,
     });
@@ -94,9 +90,9 @@ export async function POST(request: Request) {
     const receipt = publicFinanceReceipt(result.data as unknown as FinanceReceiptRow, new Map([[access.actor.id, access.actor.name]]));
     return NextResponse.json({ ok: true, receipt }, { headers });
   } catch (error) {
-    if (error instanceof FinanceLoadError) return NextResponse.json({ error: error.message }, { status: error.status, headers });
+    if (error instanceof FinanceLoadError && !mutationAttempted) return NextResponse.json({ error: error.message }, { status: error.status, headers });
     // Do not suggest retrying a possibly committed payment confirmation.
-    return NextResponse.json({ error: exception ? 'Exception recording could not be verified. Refresh Finance to check the saved record before trying again.'
+    return NextResponse.json({ error: exception ? 'Exception request could not be verified. Refresh Finance to check the saved request before trying again.'
       : 'Payment confirmation could not be verified. Refresh Finance to check the saved receipt before trying again.' }, { status: 500, headers });
   }
 }

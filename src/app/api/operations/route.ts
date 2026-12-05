@@ -37,6 +37,9 @@ export async function POST(request:Request){
  const admin=createAdminClient(auth.user.id);
  const project=await admin.from('projects').select('branch,governorate,governorate_office').eq('id',body.projectId).is('archived_at',null).maybeSingle();
  if(project.error||!project.data||!canAccessProjectRow({role:auth.role,branch:auth.profile?.branch},project.data))return NextResponse.json({error:'Project not found.'},{status:404});
+ const pending=await admin.from('finance_payment_exception_requests').select('id').eq('project_id',body.projectId).eq('status','pending').maybeSingle();
+ if(pending.error)return NextResponse.json({error:'Unable to verify payment exception approval.'},{status:['42P01','PGRST205'].includes(pending.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
+ if(pending.data)return NextResponse.json({error:'The selected exception approver must approve this payment exception before the project can move to Operations.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
  const receipt=await admin.from('finance_first_payments').select('project_id').eq('project_id',body.projectId).maybeSingle();
  if(receipt.error)return NextResponse.json({error:'Unable to verify the Finance payment confirmation.'},{status:['42P01','PGRST205'].includes(receipt.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
  if(!receipt.data){

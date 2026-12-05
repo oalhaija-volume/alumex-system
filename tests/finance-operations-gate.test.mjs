@@ -3,12 +3,13 @@ import test from 'node:test';
 import { typeScriptModules } from './helpers/load-typescript-module.mjs';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
-function fixture({ role = 'Operations Manager', receipt = null, receiptError = null, exception = null, exceptionError = null, branch = 'Karkh', rpcError = null } = {}) {
+function fixture({ role = 'Operations Manager', receipt = null, receiptError = null, exception = null, exceptionError = null, pending = null, pendingError = null, branch = 'Karkh', rpcError = null } = {}) {
   const reads = [], calls = [];
   const admin = { from(table) {
-    assert.ok(['projects', 'finance_first_payments', 'finance_first_payment_exceptions'].includes(table));
+    assert.ok(['projects', 'finance_first_payments', 'finance_first_payment_exceptions', 'finance_payment_exception_requests'].includes(table));
     return { select() { return this; }, eq() { return this; }, is() { return this; }, async maybeSingle() {
       reads.push(table); return table === 'projects' ? { data: { branch, governorate: null, governorate_office: null }, error: null }
+        : table === 'finance_payment_exception_requests' ? { data: pending, error: pendingError }
         : table === 'finance_first_payment_exceptions' ? { data: exception, error: exceptionError } : { data: receipt, error: receiptError };
     } };
   }, async rpc(name, args) { calls.push({ name, args }); return { data: { contract: { quotation: { total: 987654321 } } }, error: rpcError }; } };
@@ -26,7 +27,19 @@ function fixture({ role = 'Operations Manager', receipt = null, receiptError = n
 for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager']) test(`${role} cannot bypass Finance through the old Operations accept endpoint`, async () => {
   const x = fixture({ role }); const response = await x.post();
   assert.equal(response.status, 409); assert.match((await response.json()).error, /Finance must confirm/);
-  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_first_payments', 'finance_first_payment_exceptions']);
+  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests', 'finance_first_payments', 'finance_first_payment_exceptions']);
+});
+
+for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager']) test(`${role} cannot bypass a pending exception even when an old payment or release exists`, async () => {
+  const x = fixture({ role, pending: { id: 'request' }, receipt: { project_id: projectId }, exception: { project_id: projectId } });
+  const response = await x.post(); assert.equal(response.status, 409); assert.match((await response.json()).error, /exception|approv/i);
+  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests']);
+});
+
+for (const code of ['42P01', 'PGRST205', '42501']) test(`pending exception lookup failure ${code} cannot authorize Operations`, async () => {
+  const x = fixture({ pendingError: { code, message: 'PRIVATE_DATABASE_ERROR' }, receipt: { project_id: projectId } });
+  const response = await x.post(); assert.equal(response.status, code === '42501' ? 500 : 503);
+  assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/); assert.deepEqual(x.calls, []);
 });
 
 test('an existing receipt is rechecked by the guarded workflow transaction without returning commercial values', async () => {

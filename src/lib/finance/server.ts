@@ -1,12 +1,12 @@
 import 'server-only';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/adminServer';
-import { financeAccessRoles, isBranchAccountant } from '@/lib/auth/roles';
+import { financeAccessRoles, financeExceptionAccessRoles, isBranchAccountant } from '@/lib/auth/roles';
 import { employeeBranches } from '@/lib/intake/projectBranch';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
-import type { FinanceActor, FinanceExceptionApprover, FinancePaymentException, FinancePaymentExceptionRow, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow } from './types';
+import type { ExceptionsQueueData, FinanceActor, FinanceExceptionApprover, FinanceExceptionRequest, FinanceExceptionRequestRow, FinancePaymentException, FinancePaymentExceptionRow, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow } from './types';
 import { financeContractBranch, financeExceptionAuthorizerRoles } from './types';
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -43,6 +43,7 @@ const pageSize = 200;
 const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
 const receiptColumns = 'project_id,amount,currency,confirmed_by,confirmed_at,contract_number,source_workflow_revision';
 const exceptionColumns = 'project_id,authorized_by,authorized_by_name,authorized_by_role,recorded_by,recorded_at,note,contract_number,source_workflow_revision';
+const requestColumns = 'id,project_id,assigned_to,assigned_to_name,assigned_to_role,requested_by,requested_at,note,amount,currency,contract_number,contract_total,source_workflow_revision,status,decided_by,decided_at,decision_note';
 const missingDatabaseObject = (error: DatabaseError) => ['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205'].includes(error.code ?? '');
 
 export class FinanceLoadError extends Error {
@@ -66,6 +67,34 @@ export async function financeAccess() {
     if (!ready) return { response: NextResponse.json({ error: 'The accountant branch database update is required.' }, { status: 503, headers: financeHeaders }) };
   }
   return { auth, actor, admin };
+}
+
+// Access to this inbox does not grant access to Finance. Even an Admin must be
+// an active designated authorizer; individual requests are still recipient-only.
+export async function exceptionsAccess() {
+  const auth = await requireRole(financeExceptionAccessRoles, { allowFinance: true });
+  if (!auth.ok) return { response: NextResponse.json({ error: auth.error }, { status: auth.status, headers: financeHeaders }) };
+  if (!hasSupabaseServiceRoleKey()) return { response: NextResponse.json({ error: 'Exceptions are unavailable.' }, { status: 503, headers: financeHeaders }) };
+  const admin = createAdminClient(auth.user.id);
+  try {
+    const role = await admin.rpc('finance_exception_authorizer_role', { p_profile: auth.user.id });
+    if (role.error) return { response: NextResponse.json({ error: 'Unable to verify exception access.' }, { status: 503, headers: financeHeaders }) };
+    if (!financeExceptionAuthorizerRoles.some(value => value === role.data)) {
+      return { response: NextResponse.json({ error: 'Payment exception approval access is required.' }, { status: 403, headers: financeHeaders }) };
+    }
+  } catch {
+    return { response: NextResponse.json({ error: 'Unable to verify exception access.' }, { status: 503, headers: financeHeaders }) };
+  }
+  const actor: FinanceActor = { id: auth.user.id, role: auth.role, name: auth.profile?.full_name ?? auth.profile?.username ?? 'Employee', branch: auth.profile?.branch ?? null };
+  return { auth, actor, admin };
+}
+
+export async function requireExceptionApprovalsReady(admin: Admin): Promise<void> {
+  try {
+    const readiness = await admin.rpc('finance_exception_approvals_ready', {});
+    if (!readiness.error && readiness.data === true) return;
+  } catch { /* A missing response cannot enable a payment exception. */ }
+  throw new FinanceLoadError('The Finance exception approval database update is required.', 503);
 }
 
 function databaseFailure(error: DatabaseError | null, message: string): void {
@@ -107,6 +136,33 @@ export function publicFinanceException(row: FinancePaymentExceptionRow, names: R
     projectId: row.project_id, authorizedBy: row.authorized_by, authorizedByName: row.authorized_by_name,
     authorizedByRole: role, recordedBy: row.recorded_by, recordedByName: names.get(row.recorded_by) ?? null,
     recordedAt: row.recorded_at, note: row.note ?? null, contractNumber: row.contract_number, revision: row.source_workflow_revision,
+  };
+}
+
+export function publicFinanceRequest(row: FinanceExceptionRequestRow, names: ReadonlyMap<string, string> = new Map(), context?: FinanceRow): FinanceExceptionRequest {
+  const role = financeExceptionAuthorizerRoles.find(role => role === row.assigned_to_role);
+  const amount = Number(row.amount), total = Number(row.contract_total);
+  const pending = row.status === 'pending';
+  if (!role || ![row.id, row.project_id, row.assigned_to, row.requested_by].every(value => typeof value === 'string' && financeUuid.test(value))
+    || !text(row.assigned_to_name) || !text(row.contract_number) || !text(row.currency)
+    || !Number.isFinite(Date.parse(row.requested_at)) || !Number.isSafeInteger(row.source_workflow_revision) || row.source_workflow_revision < 1
+    || !Number.isFinite(amount) || amount < 0 || amount > total || !Number.isFinite(total) || total <= 0 || total > Number.MAX_SAFE_INTEGER
+    || !['pending', 'approved', 'rejected'].includes(row.status)
+    || (pending ? row.decided_by != null || row.decided_at != null || row.decision_note != null
+      : row.decided_by !== row.assigned_to || !row.decided_at || !Number.isFinite(Date.parse(row.decided_at)))) {
+    throw new FinanceLoadError('The saved payment exception request is invalid.');
+  }
+  return {
+    id: row.id, projectId: row.project_id,
+    projectNumber: context ? text(context.contract_project_number, context.project.project_number) : '',
+    projectName: context ? text(context.contract_project_name, context.project.project_name) : '',
+    clientName: context ? text(context.contract_client_name, 'Not recorded') : '',
+    branch: context ? financeContractBranch(context.contract_branch, context.project.branch) : null,
+    contractNumber: row.contract_number, contractTotal: total, amount, currency: row.currency,
+    authorizedBy: row.assigned_to, authorizedByName: row.assigned_to_name, authorizedByRole: role,
+    recordedBy: row.requested_by, recordedByName: names.get(row.requested_by) ?? null, recordedAt: row.requested_at,
+    note: row.note ?? null, revision: row.source_workflow_revision, status: row.status,
+    decidedBy: row.decided_by ?? null, decidedAt: row.decided_at ?? null, decisionNote: row.decision_note ?? null,
   };
 }
 
@@ -160,6 +216,77 @@ async function exceptionsFor(admin: Admin, projectIds: string[]): Promise<Map<st
   return new Map(rows.map(row => [row.project_id, publicFinanceException(row, names)]));
 }
 
+async function exceptionRequestsFor(admin: Admin, records: ReadonlyMap<string, FinanceRow>): Promise<Map<string, FinanceExceptionRequest>> {
+  const ids = [...records.keys()], rows: FinanceExceptionRequestRow[] = [];
+  for (let start = 0; start < ids.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('finance_payment_exception_requests').select(requestColumns)
+        .in('project_id', ids.slice(start, start + pageSize)).order('requested_at', { ascending: false }).order('id', { ascending: false })
+        .range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load payment exception requests.');
+      const page = (result.data ?? []) as FinanceExceptionRequestRow[];
+      rows.push(...page);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  const names = await employeeNames(admin, [...new Set(rows.map(row => row.requested_by))]);
+  const requests = new Map<string, FinanceExceptionRequest>();
+  for (const row of rows) {
+    const context = records.get(row.project_id);
+    if (context && (!requests.has(row.project_id) || row.status === 'pending')) requests.set(row.project_id, publicFinanceRequest(row, names, context));
+  }
+  return requests;
+}
+
+export async function loadExceptionsQueue(admin: Admin, actor: FinanceActor): Promise<ExceptionsQueueData> {
+  await requireExceptionApprovalsReady(admin);
+  const rows: FinanceExceptionRequestRow[] = [];
+  const capturedAt = new Date().toISOString();
+  for (let offset = 0; ;) {
+    const result = await admin.from('finance_payment_exception_requests').select(requestColumns)
+      .eq('assigned_to', actor.id).lte('requested_at', capturedAt).order('requested_at', { ascending: false }).order('id')
+      .range(offset, offset + pageSize - 1);
+    databaseFailure(result.error, 'Unable to load payment exception requests.');
+    const page = (result.data ?? []) as FinanceExceptionRequestRow[];
+    if (page.some(row => row.assigned_to !== actor.id)) throw new FinanceLoadError('Unable to verify exception recipients.');
+    rows.push(...page);
+    if (!page.length) break;
+    offset += page.length;
+  }
+  const ids = [...new Set(rows.map(row => row.project_id))], records = new Map<string, FinanceRow>();
+  for (let start = 0; start < ids.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      // The signed context is loaded only for projects assigned to this inbox.
+      // This intentionally does not grant general Finance or project access.
+      const result = await admin.from('sales_workflows').select(summaryColumns).in('project_id', ids.slice(start, start + pageSize))
+        .order('project_id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load exception contract details.');
+      const page = (result.data ?? []) as unknown as FinanceRow[];
+      for (const row of page) if (row.project && ids.includes(row.project_id)) records.set(row.project_id, row);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  const names = await employeeNames(admin, [...new Set(rows.map(row => row.requested_by))]);
+  return { actor, requests: rows.filter(row => records.has(row.project_id)).map(row => publicFinanceRequest(row, names, records.get(row.project_id))) };
+}
+
+export async function assignedExceptionRequest(admin: Admin, actor: FinanceActor, id: string): Promise<FinanceExceptionRequestRow> {
+  const result = await admin.from('finance_payment_exception_requests').select(requestColumns).eq('id', id).eq('assigned_to', actor.id).maybeSingle();
+  databaseFailure(result.error, 'Unable to load the payment exception request.');
+  const row = result.data as FinanceExceptionRequestRow | null;
+  if (!row || row.id !== id || row.assigned_to !== actor.id) throw new FinanceLoadError('Payment exception request not found.', 404);
+  publicFinanceRequest(row);
+  return row;
+}
+
+export async function hasPendingFinanceException(admin: Admin, projectId: string): Promise<boolean> {
+  const result = await admin.from('finance_payment_exception_requests').select('id').eq('project_id', projectId).eq('status', 'pending').maybeSingle();
+  databaseFailure(result.error, 'Unable to verify pending payment exceptions.');
+  return !!result.data;
+}
+
 async function exceptionApprovers(admin: Admin): Promise<FinanceExceptionApprover[]> {
   const designations = new Map<string, FinanceExceptionApprover['role']>();
   for (let offset = 0; ;) {
@@ -207,7 +334,7 @@ async function exceptionApprovers(admin: Admin): Promise<FinanceExceptionApprove
   return [...approvers.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null): FinanceProjectSummary {
+function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null, request: FinanceExceptionRequest | null = null): FinanceProjectSummary {
   if (receipt && exception && (receipt.contractNumber !== exception.contractNumber || receipt.revision !== exception.revision
     || receipt.confirmedBy !== exception.recordedBy || receipt.confirmedAt !== exception.recordedAt)) {
     throw new FinanceLoadError('The saved Finance release is invalid.');
@@ -223,7 +350,7 @@ function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, excepti
     contractTotal: Number.isFinite(rawTotal) && rawTotal > 0 && rawTotal <= Number.MAX_SAFE_INTEGER ? rawTotal : null,
     currency: text(row.contract_currency) || null,
     revision: row.revision, signedAt: row.signed_at!, acceptedAt: row.accepted_at,
-    status: receipt ? 'received' : exception ? 'payment_deferred' : row.stage === 'operations' ? 'already_in_operations' : 'awaiting_payment', receipt, exception,
+    status: request?.status === 'pending' ? 'exception_pending' : receipt ? 'received' : exception ? 'payment_deferred' : row.stage === 'operations' ? 'already_in_operations' : 'awaiting_payment', receipt, exception, exceptionRequest: request,
   };
 }
 
@@ -241,8 +368,8 @@ export async function loadFinanceQueue(admin: Admin, actor: FinanceActor): Promi
     if (!page.length) break;
     offset += page.length;
   }
-  const [receipts, exceptions] = await Promise.all([receiptsFor(admin, [...records.keys()]), exceptionsFor(admin, [...records.keys()])]);
-  return { actor, projects: [...records.values()].map(row => projectSummary(row, receipts.get(row.project_id) ?? null, exceptions.get(row.project_id) ?? null)), canConfirm: true };
+  const [receipts, exceptions, requests] = await Promise.all([receiptsFor(admin, [...records.keys()]), exceptionsFor(admin, [...records.keys()]), exceptionRequestsFor(admin, records)]);
+  return { actor, projects: [...records.values()].map(row => projectSummary(row, receipts.get(row.project_id) ?? null, exceptions.get(row.project_id) ?? null, requests.get(row.project_id) ?? null)), canConfirm: true };
 }
 
 function withoutStoragePaths<T>(value: T): T {
@@ -271,16 +398,26 @@ export async function financeProject(admin: Admin, actor: FinanceActor, projectI
 
 export async function loadFinanceProject(admin: Admin, actor: FinanceActor, projectId: string): Promise<FinanceProjectData> {
   const row = await financeProject(admin, actor, projectId);
-  const [receipts, exceptions] = await Promise.all([receiptsFor(admin, [projectId]), exceptionsFor(admin, [projectId])]);
+  const [receipts, exceptions, requests] = await Promise.all([receiptsFor(admin, [projectId]), exceptionsFor(admin, [projectId]), exceptionRequestsFor(admin, new Map([[projectId, row]]))]);
   const receipt = receipts.get(projectId) ?? null;
   const exception = exceptions.get(projectId) ?? null;
-  const canConfirm = row.stage === 'signed' && !receipt && !exception;
+  const exceptionRequest = requests.get(projectId) ?? null;
+  const canConfirm = row.stage === 'signed' && !receipt && !exception && exceptionRequest?.status !== 'pending';
   return {
-    actor, project: projectSummary(row, receipt, exception), contract: withoutStoragePaths(row.contract!), receipt, exception,
+    actor, project: projectSummary(row, receipt, exception, exceptionRequest), contract: withoutStoragePaths(row.contract!), receipt, exception, exceptionRequest,
     approvers: canConfirm ? await exceptionApprovers(admin) : [],
     signedEvidence: withoutStoragePaths(row.evidence ?? null), signedCopyAvailable: !!financeSignedPath(row),
     canConfirm,
   };
+}
+
+export function financeExceptionDecisionFailure(error: DatabaseError): { status: number; error: string } {
+  if (missingDatabaseObject(error)) return { status: 503, error: 'The Finance exception approval database update is required.' };
+  if (['40001', '23505', 'PT409'].includes(error.code ?? '')) return { status: 409, error: 'The request or signed contract changed. Refresh Exceptions before continuing.' };
+  if (error.code === '42501') return { status: 403, error: 'Only the selected exception approver can decide this request.' };
+  if (error.code === 'P0002') return { status: 404, error: 'Payment exception request not found.' };
+  if (['22023', '23514', 'P0001'].includes(error.code ?? '')) return { status: 400, error: 'This exception cannot be approved. Check the request and signed contract.' };
+  return { status: 500, error: 'The exception decision could not be verified. Refresh Exceptions before trying again.' };
 }
 
 export function financeFailure(error: DatabaseError, exception = false): { status: number; error: string } {

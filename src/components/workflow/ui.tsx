@@ -80,7 +80,7 @@ export function useResource<T>(url:string){
   }
   void loader.refresh();
   const pathname=url.split('?')[0];
-  const live=commercial||pathname==='/api/workspace'||pathname==='/api/dashboard'||pathname==='/api/outdoor-sales-coverage'||pathname==='/api/signed-contracts'||pathname==='/api/contract-sales'||pathname==='/api/finance'||/^\/api\/projects\/[0-9a-f-]{36}(?:\/contract-revisions)?$/i.test(pathname);
+  const live=commercial||pathname==='/api/workspace'||pathname==='/api/dashboard'||pathname==='/api/outdoor-sales-coverage'||pathname==='/api/signed-contracts'||pathname==='/api/contract-sales'||pathname==='/api/finance'||pathname==='/api/finance/exceptions'||/^\/api\/projects\/[0-9a-f-]{36}(?:\/contract-revisions)?$/i.test(pathname);
   // Saved quotation acknowledgments refresh their view, while background polls
   // cannot replace a form the employee is still editing.
   const interval=live&&!commercial?setInterval(()=>{if(document.visibilityState==='visible')changed();},30000):undefined;

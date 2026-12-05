@@ -1,0 +1,89 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-top: 36px;
+  border-top: 1px solid #dbe3e8;
+  padding-top: 32px;
+  color: #182e3b;
+  background: #fff;
+}
+
+.content { padding-top: 24px; }
+.heading { display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+.heading h3 { margin-top: 5px; color: #194b65; font-size: 25px; line-height: 1.3; font-weight: 650; overflow-wrap: anywhere; }
+.eyebrow { color: #526574; font-size: 10px; font-weight: 650; letter-spacing: .08em; }
+.category { margin-top: 4px; color: #526574; font-size: 12px; }
+.sheetNumber { flex-shrink: 0; color: #526574; font-size: 10px; text-align: end; }
+.sheetNumber strong { display: block; margin-top: 4px; color: #194b65; font-size: 18px; font-weight: 600; }
+.summary { margin-top: 14px; font-size: 12px; line-height: 1.8; }
+.selection { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 12px; border-inline-start: 3px solid #194b65; padding: 8px 12px; background: #edf3f6; font-size: 11px; overflow-wrap: anywhere; }
+.selection span { color: #526574; }
+.selection bdi { font-weight: 600; }
+.details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 20px; }
+.images { display: grid; align-content: start; gap: 12px; min-width: 0; }
+.figure { margin: 0; overflow: hidden; border: 1px solid #dbe3e8; border-radius: 4px; background: #fff; }
+.figure img { display: block; width: 100%; height: 160px; padding: 10px; object-fit: contain; }
+.primaryImage img { height: 230px; }
+.figure figcaption { border-top: 1px solid #edf1f4; padding: 7px 10px; color: #526574; background: #f8fafb; font-size: 10px; line-height: 1.5; }
+.technical { min-width: 0; }
+.specifications { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; line-height: 1.6; }
+.specifications caption { border-bottom: 2px solid #194b65; padding: 0 0 10px; color: #194b65; font-size: 14px; font-weight: 600; text-align: start; }
+.specifications th, .specifications td { border-bottom: 1px solid #dbe3e8; padding: 9px 10px; vertical-align: top; overflow-wrap: anywhere; text-align: start; }
+.specifications th { width: 42%; color: #526574; font-weight: 500; }
+.specifications td { font-weight: 600; }
+.specifications tr:nth-child(even) { background: #f8fafb; }
+.features { margin-top: 18px; }
+.features h4 { color: #194b65; font-size: 12px; font-weight: 650; }
+.features ul { margin-top: 7px; padding-inline-start: 17px; list-style: disc; font-size: 11px; line-height: 1.8; }
+.features li + li { margin-top: 4px; }
+.footer { margin-top: auto; padding-top: 22px; }
+.source { color: #526574; font-size: 10px; }
+.page .footer :global(.document-footer) { margin-top: 12px; }
+
+@media (min-width: 700px) {
+  .details { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); }
+}
+
+@media (max-width: 450px) {
+  .heading { flex-wrap: wrap; }
+  .heading h3 { font-size: 22px; }
+  .sheetNumber { display: flex; align-items: baseline; gap: 8px; }
+  .sheetNumber strong { margin-top: 0; font-size: 14px; }
+}
+
+@media print {
+  .page {
+    min-height: 268mm;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    break-before: page;
+    page-break-before: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .content { padding-top: 18px; }
+  .heading { flex-wrap: nowrap; }
+  .heading h3 { font-size: 23px; }
+  .eyebrow { font-size: 9px; }
+  .sheetNumber { display: block; font-size: 9px; }
+  .sheetNumber strong { margin-top: 4px; font-size: 16px; }
+  .summary { margin-top: 10px; font-size: 11px; line-height: 1.7; }
+  .selection { margin-top: 10px; padding: 6px 10px; font-size: 10px; }
+  .details { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 18px; margin-top: 16px; }
+  .figure img { height: 135px; padding: 8px; }
+  .primaryImage img { height: 200px; }
+  .figure figcaption { padding: 6px 8px; font-size: 9px; }
+  .specifications { font-size: 10.5px; line-height: 1.55; }
+  .specifications caption { padding-bottom: 8px; font-size: 12px; }
+  .specifications th, .specifications td { padding: 7px 8px; }
+  .specifications tr, .figure, .features { break-inside: avoid; }
+  .features { margin-top: 14px; }
+  .features h4 { font-size: 11px; }
+  .features ul { font-size: 10px; line-height: 1.7; }
+  .footer { padding-top: 16px; }
+  .source { font-size: 9px; }
+}

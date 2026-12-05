@@ -27,6 +27,7 @@ import { ContractPaymentPreview } from '@/components/contracts/ContractPaymentPr
 import { DocumentHeader,DocumentParties,OpeningSchedule,DocumentFooter,DocumentPaper } from './CommercialDocument';
 import { api,button,card,field,Notice,secondary,useResource,Workspace } from './ui';
 import { SharedQuotationPrices } from './SharedQuotationPrices';
+import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 
 type QuoteData={offlineQuotation?:{pending:boolean;recordedAt:string;error?:string};quotationAccess?:'full'|'prices';project:{additional_openings_state?:'requested'|'submitted'|null;building_type?:BuildingType|null;branch?:ProjectBranch|null;governorate?:ProjectGovernorate|null;project_name:string;project_number:string;address:string;sales_status:string};client:{name:string;mobile:string;client_type?:string};openings:MeasuredOpening[];catalog:CatalogItem[];flow:SalesFlow|null;history:QuotationRevision[];sizeHistory?:OpeningSizeHistory[];sizeHistoryError?:string};
 const quantityLabel=(unit?:string)=>unit==='sqm'?'Area (m²)':unit==='meter'?'Length (m)':'Quantity';
@@ -84,6 +85,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const [addingOpening,setAddingOpening]=useState(false);
  const [addingFacade,setAddingFacade]=useState(false);
  const [busy,setBusy]=useState(false);
+ const [printing,setPrinting]=useState(false);
  const [error,setError]=useState('');
  const [approved,setApproved]=useState(false);
  const [replaceContract,setReplaceContract]=useState(false);
@@ -102,6 +104,12 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const archived=viewVersion==='current'?undefined:data.history?.find(h=>String(h.version)===viewVersion);
  const shown=archived?.quotation??flow?.quotation;
  const reference=`QT-${data.project.project_number}-R${archived?.version??shown?.version??1}`;
+ async function printQuotation(){
+  setPrinting(true);setError('');
+  try{await document.fonts.ready;await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.commercial-document img')).map(image=>image.decode()));window.print();}
+  catch{setError('Unable to prepare this document for printing.');}
+  finally{setPrinting(false);}
+ }
  let draftTotal:number|undefined;
  let draftQuotation:QuoteSnapshot|undefined;
  let pricingError='';
@@ -439,9 +447,10 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
     {archived&&<p className="my-5 border border-amber-400 bg-amber-50 p-3 font-semibold text-amber-900">{term("SUPERSEDED — For reference only. This quotation cannot be approved or signed.")}{archived.contract?' '+term('Contract {number} was also superseded.',{number:archived.contract.number}):''}</p>}
     <DocumentParties client={data.client} project={{name:data.project.project_name,number:data.project.project_number,address:data.project.address,governorate:shown.governorate === undefined ? data.project.governorate : shown.governorate,branch:shown.branch === undefined ? data.project.branch : shown.branch}}/>
     <OpeningSchedule quote={shown} areaBasis="billable" showAreaColors showOpeningAreaTotal colorDiscountPercent={QUOTATION_DISCOUNTS_ENABLED&&!archived&&!editing&&canUpdatePrices&&!pricePreview?discountPercent:undefined}/><p className="document-note">{term("Prepared from the recorded initial measurements and selected specifications. Contract terms are presented in the separate client contract.")}</p><DocumentFooter reference={reference}/>
+    <QuotationCatalogSpecifications quote={shown} reference={reference}/>
    </DocumentPaper>}
    <div className="mt-6 flex flex-wrap gap-3 print:hidden">
-    <button disabled={editing||discountChanged} onClick={()=>window.print()} className={secondary}>{term("Print quotation")}</button>
+    <button disabled={printing||editing||discountChanged} onClick={()=>void printQuotation()} className={secondary}>{term(printing?'Preparing print…':'Print quotation')}</button>
     {!editing&&!archived&&!needsRevision&&flow.stage==='quotation'&&<div className="w-full border-t border-slate-200 pt-5"><label className="mb-4 flex items-center gap-3 text-sm"><input type="checkbox" disabled={busy||!!pricePreview||discountChanged} checked={approved} onChange={e=>setApproved(e.target.checked)}/>{term("The client approved this saved quotation.")}</label><button disabled={busy||!!pricePreview||discountChanged||!approved} onClick={()=>void act('approve')} className={button}>{term("Record client approval")}</button></div>}
     {!editing&&!archived&&!needsRevision&&flow.stage==='approved'&&<section aria-label={term('Contract generation')} className={`${card} w-full space-y-4`}>
      <h2 className="font-semibold">{term('Choose the contract type')}</h2>

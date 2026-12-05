@@ -5,7 +5,8 @@ import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { SalesFlow } from '@/lib/workflow/types';
 import { hasPendingSkylightPrices, isUnpricedSkylightPrice, isQuotationCurtainRateEditable, isQuotationSystemRateEditable, isSkylightCharge, quotationCurtainMinimumRate, QUOTATION_SYSTEM_RATE_MIN, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem } from '@/lib/workflow/pricing';
-import { DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
+import { DocumentFooter, DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
+import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 import { api, button, card, field, Notice, Workspace } from './ui';
 
 type SharedQuotationData = {
@@ -145,7 +146,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
           <button type="submit" disabled={locked || busy || invalidRates || !hasChanges || flow.stage === 'contract' && !replaceUnsignedContract} className={`${button} mt-5 w-full sm:w-auto`}>{term(busy ? 'Saving…' : 'Save revised quotation')}</button>
         </div>
       </form>
-      <DocumentPaper><DocumentHeader kind="Quotation" number={reference} createdAt={quotation.createdAt} /><DocumentParties client={data.client} project={{ name: project.project_name, number: project.project_number, address: project.address, branch: project.branch, governorate: project.governorate }} /><OpeningSchedule quote={quotation} /></DocumentPaper>
+      <DocumentPaper><DocumentHeader kind="Quotation" number={reference} createdAt={quotation.createdAt} /><DocumentParties client={data.client} project={{ name: project.project_name, number: project.project_number, address: project.address, branch: project.branch, governorate: project.governorate }} /><OpeningSchedule quote={quotation} /><DocumentFooter reference={reference}/><QuotationCatalogSpecifications quote={quotation} reference={reference}/></DocumentPaper>
     </>}
   </Workspace>;
 }

@@ -1,0 +1,1894 @@
+[
+  {
+    "id": "alu-16-pro",
+    "name": {
+      "en": "ALU 16 Pro",
+      "ar": "ألومكس ALU 16 Pro"
+    },
+    "category": {
+      "en": "Sliding systems",
+      "ar": "أنظمة السحاب"
+    },
+    "summary": {
+      "en": "Alumex sliding section with double glazing, perimeter brush seals and EPDM glazing gaskets.",
+      "ar": "مقطع سحاب ألومكس بزجاج مزدوج وفراشٍ محيطية وحشوات زجاج EPDM."
+    },
+    "sourcePage": 7,
+    "images": [
+      {
+        "file": "alu-16-pro.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "ALU 16 Pro — image from the Alumex catalog",
+          "ar": "ألومكس ALU 16 Pro — صورة من كتالوج ألومكس"
+        },
+        "width": 681,
+        "height": 1001
+      },
+      {
+        "file": "alu-16-pro-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "ALU 16 Pro — section drawing from the Alumex catalog",
+          "ar": "ألومكس ALU 16 Pro — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 351,
+        "height": 675
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Section dimensions",
+          "ar": "أبعاد المقطع"
+        },
+        "value": {
+          "en": "13.35 × 4.7 cm",
+          "ar": "13.35 × 4.7 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Aluminum thickness",
+          "ar": "سماكة الألمنيوم"
+        },
+        "value": {
+          "en": "1.6–2.0 mm",
+          "ar": "1.6–2.0 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing thickness",
+          "ar": "سماكة الزجاج"
+        },
+        "value": {
+          "en": "Up to 27 mm: 5 / 16 / 6 mm",
+          "ar": "حتى 27 ملم: 5 / 16 / 6 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing gaskets",
+          "ar": "حشوات الزجاج"
+        },
+        "value": {
+          "en": "U-shaped EPDM",
+          "ar": "EPDM على شكل U"
+        }
+      },
+      {
+        "label": {
+          "en": "Rollers",
+          "ar": "العجلات"
+        },
+        "value": {
+          "en": "Teflon rollers on dedicated bases",
+          "ar": "عجلات تفلون على قواعد خاصة"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Four brushes with a central plastic strip improve weather resistance.",
+        "ar": "أربع فراشٍ بشريط بلاستيكي مركزي لتعزيز مقاومة العوامل الجوية."
+      },
+      {
+        "en": "Plastic pads, brushes and end caps help resist air and dust ingress.",
+        "ar": "وسادات وفراشٍ بلاستيكية وأغطية علوية وسفلية للحد من دخول الهواء والغبار."
+      },
+      {
+        "en": "Silica gel inside the double glazing absorbs moisture and helps prevent condensation.",
+        "ar": "هلام السيليكا داخل الزجاج المزدوج لامتصاص الرطوبة ومنع التكثف."
+      }
+    ]
+  },
+  {
+    "id": "alu-4500",
+    "name": {
+      "en": "ALU 4500",
+      "ar": "ألومكس ALU 4500"
+    },
+    "category": {
+      "en": "Hinged and fixed systems",
+      "ar": "أنظمة المفصلات والأجزاء الثابتة"
+    },
+    "summary": {
+      "en": "Alumex section for hinged openings and fixed glazing, with opening and tilt hardware options.",
+      "ar": "مقطع ألومكس للمفصلات والأجزاء الثابتة مع خيارات إكسسوارات الفتح والإمالة."
+    },
+    "sourcePage": 7,
+    "images": [
+      {
+        "file": "alu-4500.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "ALU 4500 — image from the Alumex catalog",
+          "ar": "ألومكس ALU 4500 — صورة من كتالوج ألومكس"
+        },
+        "width": 902,
+        "height": 1251
+      },
+      {
+        "file": "alu-4500-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "ALU 4500 — section drawing from the Alumex catalog",
+          "ar": "ألومكس ALU 4500 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 324,
+        "height": 687
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Fixed section",
+          "ar": "المقطع الثابت"
+        },
+        "value": {
+          "en": "4.5 cm wide × 4.7 cm high",
+          "ar": "العرض 4.5 سم × الارتفاع 4.7 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Sash section",
+          "ar": "مقطع الدرفة"
+        },
+        "value": {
+          "en": "Z-shaped; 5.2 cm wide × 8.2 cm high",
+          "ar": "على شكل Z؛ العرض 5.2 سم × الارتفاع 8.2 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Middle section",
+          "ar": "المقطع الأوسط"
+        },
+        "value": {
+          "en": "T-shaped; 5.4 cm high",
+          "ar": "على شكل T؛ الارتفاع 5.4 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Aluminum thickness",
+          "ar": "سماكة الألمنيوم"
+        },
+        "value": {
+          "en": "1.6–1.8 mm",
+          "ar": "1.6–1.8 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Fixed glazing",
+          "ar": "زجاج الأجزاء الثابتة"
+        },
+        "value": {
+          "en": "22 mm: 6 / 10 / 6 mm",
+          "ar": "22 ملم: 6 / 10 / 6 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Sash glazing",
+          "ar": "زجاج الأجزاء المتحركة"
+        },
+        "value": {
+          "en": "27 mm: 5 / 16 / 6 mm",
+          "ar": "27 ملم: 5 / 16 / 6 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Gaskets",
+          "ar": "الحشوات"
+        },
+        "value": {
+          "en": "MDPE rubber gaskets",
+          "ar": "حشوات مطاطية MDPE"
+        }
+      },
+      {
+        "label": {
+          "en": "Hardware options",
+          "ar": "خيارات الإكسسوارات"
+        },
+        "value": {
+          "en": "T&T or Italian LAAVAL, on request",
+          "ar": "T&T أو LAAVAL الإيطالية حسب الطلب"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Water drainage filters and plastic covers.",
+        "ar": "مرشحات لتصريف المياه وأغطية بلاستيكية."
+      },
+      {
+        "en": "Silica gel in the double glazing absorbs moisture and helps prevent condensation.",
+        "ar": "هلام السيليكا داخل الزجاج المزدوج لامتصاص الرطوبة ومنع التكثف."
+      }
+    ]
+  },
+  {
+    "id": "alu-cw",
+    "name": {
+      "en": "ALU CW",
+      "ar": "ألومكس ALU CW"
+    },
+    "category": {
+      "en": "Curtain wall systems",
+      "ar": "أنظمة الواجهات الزجاجية"
+    },
+    "summary": {
+      "en": "Alumex curtain wall section with double tempered glazing and concealed corrosion-resistant fixings.",
+      "ar": "مقطع ألومكس للواجهات الزجاجية بزجاج مزدوج مقسّى وتثبيت مخفي مقاوم للصدأ."
+    },
+    "sourcePage": 8,
+    "images": [
+      {
+        "file": "alu-cw.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "ALU CW — image from the Alumex catalog",
+          "ar": "ألومكس ALU CW — صورة من كتالوج ألومكس"
+        },
+        "width": 1011,
+        "height": 991
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Aluminum thickness",
+          "ar": "سماكة الألمنيوم"
+        },
+        "value": {
+          "en": "2–5 mm",
+          "ar": "2–5 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing thickness",
+          "ar": "سماكة الزجاج"
+        },
+        "value": {
+          "en": "Up to 28 mm: 6 / 16 / 6 mm",
+          "ar": "حتى 28 ملم: 6 / 16 / 6 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing type",
+          "ar": "نوع الزجاج"
+        },
+        "value": {
+          "en": "Tempered inner and outer panes",
+          "ar": "زجاج داخلي وخارجي مقسّى (سيكورت)"
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing sealant",
+          "ar": "مادة تثبيت الزجاج"
+        },
+        "value": {
+          "en": "Dow Corning silicone, USA",
+          "ar": "سيليكون داو كورنينج، الولايات المتحدة الأمريكية"
+        }
+      },
+      {
+        "label": {
+          "en": "Fasteners",
+          "ar": "براغي التثبيت"
+        },
+        "value": {
+          "en": "Concealed after installation; corrosion-resistant",
+          "ar": "مخفية بعد التركيب ومقاومة للصدأ"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Galvanized, corrosion-resistant steel brackets.",
+        "ar": "حوامل فولاذية مجلفنة ومقاومة للصدأ."
+      },
+      {
+        "en": "Protective plastic film on aluminum sections during fabrication and installation.",
+        "ar": "طبقة بلاستيكية لحماية المقاطع أثناء التصنيع والتركيب."
+      }
+    ]
+  },
+  {
+    "id": "as-15",
+    "name": {
+      "en": "The Address AS 15",
+      "ar": "العنوان AS 15"
+    },
+    "category": {
+      "en": "Thermal break sliding systems",
+      "ar": "أنظمة سحاب بعزل حراري"
+    },
+    "summary": {
+      "en": "A modern sliding section with thermal break insulation and perimeter locking.",
+      "ar": "مقطع سحاب عصري بعزل حراري وآلية قفل محيطي."
+    },
+    "sourcePage": 10,
+    "images": [
+      {
+        "file": "as-15.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "The Address AS 15 — image from the Alumex catalog",
+          "ar": "العنوان AS 15 — صورة من كتالوج ألومكس"
+        },
+        "width": 1399,
+        "height": 915
+      },
+      {
+        "file": "as-15-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "The Address AS 15 — section drawing from the Alumex catalog",
+          "ar": "العنوان AS 15 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 720,
+        "height": 705
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Frame depth",
+          "ar": "عمق إطار النافذة"
+        },
+        "value": {
+          "en": "15 cm",
+          "ar": "15 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Maximum opening height",
+          "ar": "أقصى ارتفاع للفتحة"
+        },
+        "value": {
+          "en": "350 cm",
+          "ar": "350 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Profile thickness",
+          "ar": "سماكة البروفيلات"
+        },
+        "value": {
+          "en": "1.8–2.0 mm",
+          "ar": "1.8–2.0 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Maximum glazing thickness",
+          "ar": "أقصى سماكة للزجاج"
+        },
+        "value": {
+          "en": "28 mm",
+          "ar": "28 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Thermal insulation (Uf)",
+          "ar": "العزل الحراري (Uf)"
+        },
+        "value": {
+          "en": "2.3 W/m²K",
+          "ar": "2.3 واط/م² كلفن"
+        }
+      },
+      {
+        "label": {
+          "en": "Acoustic performance",
+          "ar": "الأداء الصوتي"
+        },
+        "value": {
+          "en": "25 dB; depends on glazing",
+          "ar": "25 ديسيبل؛ حسب الزجاج المستخدم"
+        }
+      },
+      {
+        "label": {
+          "en": "Water tightness",
+          "ar": "مقاومة تسرب المياه"
+        },
+        "value": {
+          "en": "Class 8A",
+          "ar": "الفئة 8A"
+        }
+      },
+      {
+        "label": {
+          "en": "Wind resistance",
+          "ar": "مقاومة الرياح"
+        },
+        "value": {
+          "en": "C2/B",
+          "ar": "C2/B"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Double or triple glazing.",
+        "ar": "زجاج ثنائي أو ثلاثي."
+      },
+      {
+        "en": "16 mm polyamide thermal break.",
+        "ar": "عازل حراري من البولي أميد بعرض 16 ملم."
+      },
+      {
+        "en": "Perimeter lock and three perimeter brush seals.",
+        "ar": "قفل محيطي وفراشٍ محيطية ثلاثية."
+      }
+    ]
+  },
+  {
+    "id": "as-18",
+    "name": {
+      "en": "The Address AS 18",
+      "ar": "العنوان AS 18"
+    },
+    "category": {
+      "en": "Thermal break sliding systems",
+      "ar": "أنظمة سحاب بعزل حراري"
+    },
+    "summary": {
+      "en": "A modern sliding section with thermal break insulation and perimeter locking.",
+      "ar": "مقطع سحاب عصري بعزل حراري وآلية قفل محيطي."
+    },
+    "sourcePage": 10,
+    "images": [
+      {
+        "file": "as-18.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "The Address AS 18 — image from the Alumex catalog",
+          "ar": "العنوان AS 18 — صورة من كتالوج ألومكس"
+        },
+        "width": 1424,
+        "height": 931
+      },
+      {
+        "file": "as-18-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "The Address AS 18 — section drawing from the Alumex catalog",
+          "ar": "العنوان AS 18 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 711,
+        "height": 693
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Frame depth",
+          "ar": "عمق إطار النافذة"
+        },
+        "value": {
+          "en": "18 cm",
+          "ar": "18 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Maximum opening height",
+          "ar": "أقصى ارتفاع للفتحة"
+        },
+        "value": {
+          "en": "400 cm",
+          "ar": "400 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Profile thickness",
+          "ar": "سماكة البروفيلات"
+        },
+        "value": {
+          "en": "1.8–2.0 mm",
+          "ar": "1.8–2.0 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Maximum glazing thickness",
+          "ar": "أقصى سماكة للزجاج"
+        },
+        "value": {
+          "en": "30 mm",
+          "ar": "30 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Thermal insulation (Uf)",
+          "ar": "العزل الحراري (Uf)"
+        },
+        "value": {
+          "en": "1.6 W/m²K",
+          "ar": "1.6 واط/م² كلفن"
+        }
+      },
+      {
+        "label": {
+          "en": "Acoustic performance",
+          "ar": "الأداء الصوتي"
+        },
+        "value": {
+          "en": "30 dB; depends on glazing",
+          "ar": "30 ديسيبل؛ حسب الزجاج المستخدم"
+        }
+      },
+      {
+        "label": {
+          "en": "Water tightness",
+          "ar": "مقاومة تسرب المياه"
+        },
+        "value": {
+          "en": "Class 8A",
+          "ar": "الفئة 8A"
+        }
+      },
+      {
+        "label": {
+          "en": "Wind resistance",
+          "ar": "مقاومة الرياح"
+        },
+        "value": {
+          "en": "C2/B",
+          "ar": "C2/B"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Double or triple glazing.",
+        "ar": "زجاج ثنائي أو ثلاثي."
+      },
+      {
+        "en": "16 mm polyamide thermal break.",
+        "ar": "عازل حراري من البولي أميد بعرض 16 ملم."
+      },
+      {
+        "en": "Perimeter lock and four perimeter brush seals.",
+        "ar": "قفل محيطي وفراشٍ محيطية رباعية."
+      }
+    ]
+  },
+  {
+    "id": "ah-650-660-688",
+    "name": {
+      "en": "The Address AH 650 / 660 / 688",
+      "ar": "العنوان AH 650 / 660 / 688"
+    },
+    "category": {
+      "en": "Thermal break hinged systems",
+      "ar": "أنظمة مفصلات بعزل حراري"
+    },
+    "summary": {
+      "en": "The Address high-insulation system family for energy-efficient windows and doors.",
+      "ar": "عائلة أنظمة العنوان للنوافذ والأبواب عالية العزل والكفاءة في استهلاك الطاقة."
+    },
+    "sourcePage": 11,
+    "images": [
+      {
+        "file": "ah-650-660-688.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "The Address AH 650 / 660 / 688 — image from the Alumex catalog",
+          "ar": "العنوان AH 650 / 660 / 688 — صورة من كتالوج ألومكس"
+        },
+        "width": 909,
+        "height": 1211
+      },
+      {
+        "file": "ah-650-660-688-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "The Address AH 650 / 660 / 688 — section drawing from the Alumex catalog",
+          "ar": "العنوان AH 650 / 660 / 688 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 900,
+        "height": 624
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Door U-value",
+          "ar": "معامل العزل للأبواب"
+        },
+        "value": {
+          "en": "As low as 1.7 W/m²K",
+          "ar": "يصل إلى 1.7 واط/م² كلفن"
+        }
+      },
+      {
+        "label": {
+          "en": "Window U-value",
+          "ar": "معامل العزل للنوافذ"
+        },
+        "value": {
+          "en": "As low as 1.6 W/m²K",
+          "ar": "يصل إلى 1.6 واط/م² كلفن"
+        }
+      },
+      {
+        "label": {
+          "en": "Air leakage resistance",
+          "ar": "مقاومة تسرب الهواء"
+        },
+        "value": {
+          "en": "Up to 500 Pa",
+          "ar": "حتى 500 باسكال"
+        }
+      },
+      {
+        "label": {
+          "en": "Water leakage resistance",
+          "ar": "مقاومة تسرب الماء"
+        },
+        "value": {
+          "en": "Up to 750 Pa",
+          "ar": "حتى 750 باسكال"
+        }
+      },
+      {
+        "label": {
+          "en": "Wind pressure resistance",
+          "ar": "مقاومة ضغط الرياح"
+        },
+        "value": {
+          "en": "Up to 1,800 Pa",
+          "ar": "حتى 1,800 باسكال"
+        }
+      },
+      {
+        "label": {
+          "en": "Security classes",
+          "ar": "فئات الأمان"
+        },
+        "value": {
+          "en": "RC2–RC3",
+          "ar": "RC2–RC3"
+        }
+      },
+      {
+        "label": {
+          "en": "Security accreditation",
+          "ar": "اعتماد الأمان"
+        },
+        "value": {
+          "en": "Secured By Design",
+          "ar": "Secured By Design"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Thermal break profiles with thermal, water and acoustic insulation.",
+        "ar": "مقاطع بعزل حراري وإحكام للمياه وعزل للصوت."
+      },
+      {
+        "en": "Catalog values describe the combined AH 650 / 660 / 688 family.",
+        "ar": "القيم الواردة في الكتالوج تخص عائلة AH 650 / 660 / 688 مجتمعة."
+      }
+    ]
+  },
+  {
+    "id": "acw-1200-1500-2800",
+    "name": {
+      "en": "The Address ACW 1200 / 1500 / 2800",
+      "ar": "العنوان ACW 1200 / 1500 / 2800"
+    },
+    "category": {
+      "en": "Thermal break curtain wall systems",
+      "ar": "واجهات زجاجية بعزل حراري"
+    },
+    "summary": {
+      "en": "The Address curtain wall family with thermal break insulation and profiles for varied façade requirements.",
+      "ar": "عائلة أنظمة واجهات العنوان الزجاجية بعزل حراري ومقاطع متنوعة لمتطلبات الواجهات."
+    },
+    "sourcePage": 11,
+    "images": [
+      {
+        "file": "acw-1200-1500-2800.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "The Address ACW 1200 / 1500 / 2800 — image from the Alumex catalog",
+          "ar": "العنوان ACW 1200 / 1500 / 2800 — صورة من كتالوج ألومكس"
+        },
+        "width": 971,
+        "height": 952
+      },
+      {
+        "file": "acw-1200-1500-2800-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "The Address ACW 1200 / 1500 / 2800 — section drawing from the Alumex catalog",
+          "ar": "العنوان ACW 1200 / 1500 / 2800 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 768,
+        "height": 1062
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Thermal insulation (Uf)",
+          "ar": "العزل الحراري (Uf)"
+        },
+        "value": {
+          "en": "As low as 1.2 W/m²K",
+          "ar": "يصل إلى 1.2 واط/م² كلفن"
+        }
+      },
+      {
+        "label": {
+          "en": "Reinforcement option",
+          "ar": "خيار التدعيم"
+        },
+        "value": {
+          "en": "Metal reinforcement for high wind loads",
+          "ar": "تدعيم معدني لأحمال الرياح الشديدة"
+        }
+      },
+      {
+        "label": {
+          "en": "Exterior finish options",
+          "ar": "خيارات التشطيب الخارجي"
+        },
+        "value": {
+          "en": "Capped or continuous façades without external aluminum caps",
+          "ar": "أغطية خارجية أو واجهات مستمرة دون أغطية ألمنيوم خارجية"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Options for high-rise façade designs.",
+        "ar": "خيارات لتصاميم واجهات الأبنية عالية الارتفاع."
+      },
+      {
+        "en": "Catalog values describe the combined ACW 1200 / 1500 / 2800 family.",
+        "ar": "القيم الواردة في الكتالوج تخص عائلة ACW 1200 / 1500 / 2800 مجتمعة."
+      }
+    ]
+  },
+  {
+    "id": "reynaers-cw-50",
+    "name": {
+      "en": "Reynaers ConceptWall 50",
+      "ar": "رينرز ConceptWall 50"
+    },
+    "category": {
+      "en": "Façade and roof systems",
+      "ar": "أنظمة الواجهات والأسقف"
+    },
+    "summary": {
+      "en": "A façade and roof system with a broad selection of glazing and design variants.",
+      "ar": "نظام للواجهات والأسقف بخيارات متنوعة للزجاج والتصميم."
+    },
+    "sourcePage": 13,
+    "images": [
+      {
+        "file": "reynaers-cw-50.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "Reynaers ConceptWall 50 — image from the Alumex catalog",
+          "ar": "رينرز ConceptWall 50 — صورة من كتالوج ألومكس"
+        },
+        "width": 651,
+        "height": 866
+      },
+      {
+        "file": "reynaers-cw-50-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "Reynaers ConceptWall 50 — section drawing from the Alumex catalog",
+          "ar": "رينرز ConceptWall 50 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 642,
+        "height": 420
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Supported glass weight",
+          "ar": "وزن الزجاج المدعوم"
+        },
+        "value": {
+          "en": "Up to 700 kg, depending on support configuration",
+          "ar": "حتى 700 كغم حسب تكوين دعامات الزجاج"
+        }
+      },
+      {
+        "label": {
+          "en": "Thermal insulation (Uf)",
+          "ar": "العزل الحراري (Uf)"
+        },
+        "value": {
+          "en": "Down to 0.56 W/m²K in selected variants",
+          "ar": "حتى 0.56 واط/م² كلفن في أنواع محددة"
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing variants",
+          "ar": "أنواع تثبيت الزجاج"
+        },
+        "value": {
+          "en": "Pressure plate, structurally glazed or structurally clamped",
+          "ar": "ألواح ضغط أو تثبيت إنشائي بالسيليكون أو بالكبس"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Bespoke solutions can accommodate higher glass weights.",
+        "ar": "حلول مخصصة لأوزان زجاج أعلى."
+      },
+      {
+        "en": "Fire resistance, security and insulation depend on the selected variant.",
+        "ar": "مقاومة الحريق والأمان والعزل تعتمد على النوع المختار."
+      },
+      {
+        "en": "Profiles, gaskets and accessories developed for fabrication and installation.",
+        "ar": "مقاطع وحشوات وإكسسوارات مصممة لتسهيل التصنيع والتركيب."
+      }
+    ]
+  },
+  {
+    "id": "reynaers-cp-130",
+    "name": {
+      "en": "Reynaers CP 130",
+      "ar": "رينرز CP 130"
+    },
+    "category": {
+      "en": "Sliding systems",
+      "ar": "أنظمة السحاب"
+    },
+    "summary": {
+      "en": "Concept Patio 130 sliding system with a broad range of profiles, thresholds and configurations.",
+      "ar": "نظام السحاب Concept Patio 130 بتشكيلة متنوعة من المقاطع والعتبات والتكوينات."
+    },
+    "sourcePage": 14,
+    "images": [
+      {
+        "file": "reynaers-cp-130.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "Reynaers CP 130 — image from the Alumex catalog",
+          "ar": "رينرز CP 130 — صورة من كتالوج ألومكس"
+        },
+        "width": 837,
+        "height": 823
+      },
+      {
+        "file": "reynaers-cp-130-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "Reynaers CP 130 — section drawing from the Alumex catalog",
+          "ar": "رينرز CP 130 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 423,
+        "height": 525
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Configurations",
+          "ar": "التكوينات"
+        },
+        "value": {
+          "en": "More than 100 configurations",
+          "ar": "أكثر من 100 تكوين"
+        }
+      },
+      {
+        "label": {
+          "en": "Configuration options",
+          "ar": "خيارات التكوين"
+        },
+        "value": {
+          "en": "Open corner, pocket, multirail and slim chicane",
+          "ar": "زاوية مفتوحة وجيب ومسارات متعددة وقائم التقاء نحيف"
+        }
+      },
+      {
+        "label": {
+          "en": "Thresholds",
+          "ar": "العتبات"
+        },
+        "value": {
+          "en": "Multiple threshold options",
+          "ar": "خيارات متنوعة للعتبات"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Suitable for new buildings and renovation projects.",
+        "ar": "مناسب للمشاريع الجديدة وأعمال التجديد."
+      },
+      {
+        "en": "System tested and results verified by independent notified bodies.",
+        "ar": "النظام مختبر ونتائجه معتمدة من جهات مستقلة."
+      }
+    ]
+  },
+  {
+    "id": "reynaers-es-50",
+    "name": {
+      "en": "Reynaers ES 50",
+      "ar": "رينرز ES 50"
+    },
+    "category": {
+      "en": "Aluminum window systems",
+      "ar": "أنظمة نوافذ الألمنيوم"
+    },
+    "summary": {
+      "en": "Reynaers ES 50 section image as presented in the Alumex catalog.",
+      "ar": "صورة مقطع رينرز ES 50 كما وردت في كتالوج ألومكس."
+    },
+    "sourcePage": 15,
+    "images": [
+      {
+        "file": "reynaers-es-50.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "Reynaers ES 50 — image from the Alumex catalog",
+          "ar": "رينرز ES 50 — صورة من كتالوج ألومكس"
+        },
+        "width": 250,
+        "height": 284
+      },
+      {
+        "file": "reynaers-es-50-diagram.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "Reynaers ES 50 — section drawing from the Alumex catalog",
+          "ar": "رينرز ES 50 — رسم المقطع من كتالوج ألومكس"
+        },
+        "width": 780,
+        "height": 450
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "System",
+          "ar": "النظام"
+        },
+        "value": {
+          "en": "ES 50",
+          "ar": "ES 50"
+        }
+      },
+      {
+        "label": {
+          "en": "Brand",
+          "ar": "العلامة"
+        },
+        "value": {
+          "en": "Reynaers",
+          "ar": "رينرز"
+        }
+      }
+    ],
+    "features": []
+  },
+  {
+    "id": "skylight",
+    "name": {
+      "en": "Alumex Skylight",
+      "ar": "سكاي لايت ألومكس"
+    },
+    "category": {
+      "en": "Skylights",
+      "ar": "السكاي لايت"
+    },
+    "summary": {
+      "en": "Custom-designed aluminum skylights for natural light and architectural integration.",
+      "ar": "سكاي لايت من الألمنيوم بتصاميم مخصصة للإضاءة الطبيعية والانسجام المعماري."
+    },
+    "sourcePage": 16,
+    "images": [
+      {
+        "file": "skylight.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Alumex Skylight — image from the Alumex catalog",
+          "ar": "سكاي لايت ألومكس — صورة من كتالوج ألومكس"
+        },
+        "width": 1394,
+        "height": 784
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Structure",
+          "ar": "الهيكل"
+        },
+        "value": {
+          "en": "High-quality aluminum",
+          "ar": "ألمنيوم عالي الجودة"
+        }
+      },
+      {
+        "label": {
+          "en": "Applications",
+          "ar": "الاستخدامات"
+        },
+        "value": {
+          "en": "Residential, commercial and industrial",
+          "ar": "سكنية وتجارية وصناعية"
+        }
+      },
+      {
+        "label": {
+          "en": "Design",
+          "ar": "التصميم"
+        },
+        "value": {
+          "en": "Customized to the project",
+          "ar": "مخصص حسب المشروع"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Design, fabrication and installation.",
+        "ar": "التصميم والتصنيع والتركيب."
+      },
+      {
+        "en": "Designed to improve natural light and energy efficiency.",
+        "ar": "مصمم لتعزيز الإضاءة الطبيعية وكفاءة استهلاك الطاقة."
+      }
+    ]
+  },
+  {
+    "id": "shutters",
+    "name": {
+      "en": "Beck+Heun Shutters",
+      "ar": "أباجورات Beck+Heun"
+    },
+    "category": {
+      "en": "Shutter systems",
+      "ar": "أنظمة الأباجورات"
+    },
+    "summary": {
+      "en": "Shutter and window-box solutions for new buildings and renovation work.",
+      "ar": "حلول صناديق نوافذ وأباجورات للمشاريع الجديدة وأعمال الترميم."
+    },
+    "sourcePage": 17,
+    "images": [
+      {
+        "file": "shutters.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Beck+Heun Shutters — image from the Alumex catalog",
+          "ar": "أباجورات Beck+Heun — صورة من كتالوج ألومكس"
+        },
+        "width": 1414,
+        "height": 1008
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Box configurations",
+          "ar": "أنواع الصناديق"
+        },
+        "value": {
+          "en": "Integrated and retrofit solutions",
+          "ar": "حلول مدمجة وأخرى للهياكل القائمة"
+        }
+      },
+      {
+        "label": {
+          "en": "Insulation materials",
+          "ar": "مواد العزل"
+        },
+        "value": {
+          "en": "Neopor® and Styropor®",
+          "ar": "Neopor® and Styropor®"
+        }
+      },
+      {
+        "label": {
+          "en": "Wind protection",
+          "ar": "مقاومة الرياح"
+        },
+        "value": {
+          "en": "ZIP technology",
+          "ar": "تقنية ZIP"
+        }
+      },
+      {
+        "label": {
+          "en": "Motor features",
+          "ar": "مزايا المحركات"
+        },
+        "value": {
+          "en": "Smart motors with obstacle detection",
+          "ar": "محركات ذكية مع خاصية اكتشاف العوائق"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Customizable box form and color.",
+        "ar": "إمكانية تخصيص شكل الصناديق وألوانها."
+      },
+      {
+        "en": "Prefabricated systems for easier installation.",
+        "ar": "أنظمة جاهزة مسبقاً لتسهيل التركيب."
+      }
+    ]
+  },
+  {
+    "id": "swisspearl",
+    "name": {
+      "en": "Swisspearl Fibre Cement",
+      "ar": "ألواح الأسمنت الليفي Swisspearl"
+    },
+    "category": {
+      "en": "Façade cladding",
+      "ar": "تكسية الواجهات"
+    },
+    "summary": {
+      "en": "Swisspearl fibre-cement panels for façades, roofs, internal wall coverings and exterior design.",
+      "ar": "ألواح Swisspearl من الأسمنت الليفي للواجهات والأسطح وتغليف الجدران الداخلية والمساحات الخارجية."
+    },
+    "sourcePage": 20,
+    "images": [
+      {
+        "file": "swisspearl.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Swisspearl Fibre Cement — image from the Alumex catalog",
+          "ar": "ألواح الأسمنت الليفي Swisspearl — صورة من كتالوج ألومكس"
+        },
+        "width": 1398,
+        "height": 1036
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Material",
+          "ar": "المادة"
+        },
+        "value": {
+          "en": "Fibre cement",
+          "ar": "أسمنت ليفي"
+        }
+      },
+      {
+        "label": {
+          "en": "Panel dimensions",
+          "ar": "أبعاد الألواح"
+        },
+        "value": {
+          "en": "1.25 m wide × up to 3 m long",
+          "ar": "العرض 1.25 م × طول حتى 3 م"
+        }
+      },
+      {
+        "label": {
+          "en": "Installation",
+          "ar": "طريقة التركيب"
+        },
+        "value": {
+          "en": "Adhesive or mechanical fixing",
+          "ar": "لصق أو تثبيت ميكانيكي"
+        }
+      },
+      {
+        "label": {
+          "en": "Finishes",
+          "ar": "التشطيبات"
+        },
+        "value": {
+          "en": "Multiple colors and textures",
+          "ar": "ألوان ونقشات متعددة"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Available with engraved or perforated design options.",
+        "ar": "خيارات تصميم بالنقش أو التثقيب."
+      },
+      {
+        "en": "Catalog describes the products as non-combustible.",
+        "ar": "الكتالوج يصف المنتجات بأنها غير قابلة للاشتعال."
+      }
+    ]
+  },
+  {
+    "id": "frontek",
+    "name": {
+      "en": "Frontek",
+      "ar": "فرونتك"
+    },
+    "category": {
+      "en": "Ventilated façade cladding",
+      "ar": "تكسية الواجهات ذات التهوية"
+    },
+    "summary": {
+      "en": "An open-joint ventilated façade system made from extruded porcelain panels.",
+      "ar": "نظام واجهات مهواة مفتوح الوصلات من ألواح البورسلان المشكّل بالبثق."
+    },
+    "sourcePage": 21,
+    "images": [
+      {
+        "file": "frontek.webp",
+        "kind": "profile",
+        "alt": {
+          "en": "Frontek — image from the Alumex catalog",
+          "ar": "فرونتك — صورة من كتالوج ألومكس"
+        },
+        "width": 491,
+        "height": 866
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Material",
+          "ar": "المادة"
+        },
+        "value": {
+          "en": "Extruded porcelain, honeycomb structure",
+          "ar": "بورسلان مشكّل بالبثق ببنية خلية نحل"
+        }
+      },
+      {
+        "label": {
+          "en": "Panel size range",
+          "ar": "مجال أبعاد الألواح"
+        },
+        "value": {
+          "en": "800 × 300 mm to 3000 × 1000 mm",
+          "ar": "800 × 300 ملم إلى 3000 × 1000 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Complete system weight",
+          "ar": "وزن النظام الكامل"
+        },
+        "value": {
+          "en": "Approx. 6.55 lb/ft², including tiles and Plus structure",
+          "ar": "نحو 6.55 رطل/قدم² شاملاً البلاطات وهيكل Plus"
+        }
+      },
+      {
+        "label": {
+          "en": "Installation",
+          "ar": "طريقة التركيب"
+        },
+        "value": {
+          "en": "Mechanical fixing",
+          "ar": "تثبيت ميكانيكي"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Ventilated construction designed to eliminate thermal bridges.",
+        "ar": "بنية مهواة مصممة لإلغاء الجسور الحرارية."
+      },
+      {
+        "en": "Multiple colors, textures and formats.",
+        "ar": "ألوان وقوام ومقاسات متعددة."
+      },
+      {
+        "en": "Can be cut on site.",
+        "ar": "يمكن قصه في الموقع."
+      }
+    ]
+  },
+  {
+    "id": "portuguese-stone",
+    "name": {
+      "en": "Portuguese Limestone",
+      "ar": "الحجر الجيري البرتغالي"
+    },
+    "category": {
+      "en": "Natural stone cladding",
+      "ar": "تكسية الحجر الطبيعي"
+    },
+    "summary": {
+      "en": "Natural Portuguese limestone for external and internal cladding.",
+      "ar": "حجر جيري برتغالي طبيعي للتكسية الخارجية والداخلية."
+    },
+    "sourcePage": 22,
+    "images": [
+      {
+        "file": "portuguese-stone.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Portuguese Limestone — image from the Alumex catalog",
+          "ar": "الحجر الجيري البرتغالي — صورة من كتالوج ألومكس"
+        },
+        "width": 1384,
+        "height": 1020
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Material",
+          "ar": "المادة"
+        },
+        "value": {
+          "en": "Natural limestone",
+          "ar": "حجر جيري طبيعي"
+        }
+      },
+      {
+        "label": {
+          "en": "Panel dimensions",
+          "ar": "أبعاد الألواح"
+        },
+        "value": {
+          "en": "60 × 120 cm or 40 × 80 cm",
+          "ar": "60 × 120 سم أو 40 × 80 سم"
+        }
+      },
+      {
+        "label": {
+          "en": "Installation",
+          "ar": "طريقة التركيب"
+        },
+        "value": {
+          "en": "Mechanical fixing",
+          "ar": "تثبيت ميكانيكي"
+        }
+      },
+      {
+        "label": {
+          "en": "Color range",
+          "ar": "مجال الألوان"
+        },
+        "value": {
+          "en": "Light beige/white, dark beige, grey/blue",
+          "ar": "بيج فاتح/أبيض وبيج داكن ورمادي/مائل للأزرق"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Natural textures vary between stone selections.",
+        "ar": "الملمس الطبيعي يختلف بحسب نوع الحجر المختار."
+      },
+      {
+        "en": "Catalog describes weather resistance and thermal insulation.",
+        "ar": "يشير الكتالوج إلى مقاومة العوامل الجوية والعزل الحراري."
+      }
+    ]
+  },
+  {
+    "id": "porcelain",
+    "name": {
+      "en": "Porcelain Cladding",
+      "ar": "التكسية الخزفية (البورسلان)"
+    },
+    "category": {
+      "en": "Façade cladding",
+      "ar": "تكسية الواجهات"
+    },
+    "summary": {
+      "en": "Porcelain cladding for exterior façades and interior applications.",
+      "ar": "حلول تكسية من البورسلان لواجهات المباني الخارجية والتطبيقات الداخلية."
+    },
+    "sourcePage": 23,
+    "images": [
+      {
+        "file": "porcelain.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Porcelain Cladding — image from the Alumex catalog",
+          "ar": "التكسية الخزفية (البورسلان) — صورة من كتالوج ألومكس"
+        },
+        "width": 1408,
+        "height": 1034
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Material",
+          "ar": "المادة"
+        },
+        "value": {
+          "en": "Porcelain",
+          "ar": "بورسلان"
+        }
+      },
+      {
+        "label": {
+          "en": "Applications",
+          "ar": "الاستخدامات"
+        },
+        "value": {
+          "en": "Exterior façades and interiors",
+          "ar": "واجهات خارجية وتطبيقات داخلية"
+        }
+      },
+      {
+        "label": {
+          "en": "Finishes",
+          "ar": "التشطيبات"
+        },
+        "value": {
+          "en": "Multiple colors, textures and sizes",
+          "ar": "ألوان وقوام ومقاسات متنوعة"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Designed for weather resistance and low maintenance.",
+        "ar": "مصمم لمقاومة العوامل الجوية وتقليل الصيانة."
+      },
+      {
+        "en": "The service includes design, supply and installation.",
+        "ar": "تشمل الخدمة التصميم والتوريد والتركيب."
+      }
+    ]
+  },
+  {
+    "id": "saint-gobain-glass",
+    "name": {
+      "en": "Saint-Gobain Glass",
+      "ar": "زجاج سان جوبان"
+    },
+    "category": {
+      "en": "Architectural glazing",
+      "ar": "الزجاج المعماري"
+    },
+    "summary": {
+      "en": "Architectural glazing with product families for insulation, solar control, safety and decoration.",
+      "ar": "حلول زجاج معماري تشمل العزل والتحكم بالشمس والأمان والديكور."
+    },
+    "sourcePage": 24,
+    "images": [
+      {
+        "file": "saint-gobain-glass.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "Saint-Gobain Glass — image from the Alumex catalog",
+          "ar": "زجاج سان جوبان — صورة من كتالوج ألومكس"
+        },
+        "width": 832,
+        "height": 380
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Product families",
+          "ar": "فئات المنتجات"
+        },
+        "value": {
+          "en": "Thermal/acoustic insulation, solar control, safety and decorative glazing",
+          "ar": "عزل حراري وصوتي وتحكم بالشمس وزجاج أمان وديكور"
+        }
+      },
+      {
+        "label": {
+          "en": "Applications",
+          "ar": "الاستخدامات"
+        },
+        "value": {
+          "en": "Buildings, interiors and industrial applications",
+          "ar": "البناء والديكور الداخلي والتطبيقات الصناعية"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "The catalog explains VLT, external reflection, solar heat gain and U-value.",
+        "ar": "يوضح الكتالوج نفاذية الضوء والانعكاس الخارجي والكسب الحراري الشمسي ومعامل العزل."
+      }
+    ]
+  },
+  {
+    "id": "solar-gard",
+    "name": {
+      "en": "Solar Gard Window Films",
+      "ar": "أفلام النوافذ Solar Gard"
+    },
+    "category": {
+      "en": "Solar control films",
+      "ar": "أفلام التحكم بالشمس"
+    },
+    "summary": {
+      "en": "Saint-Gobain Solar Gard films for solar control and enhanced glazing safety.",
+      "ar": "أفلام Solar Gard التابعة لسان جوبان للتحكم بالطاقة الشمسية وتعزيز سلامة الزجاج."
+    },
+    "sourcePage": 25,
+    "images": [
+      {
+        "file": "solar-gard.webp",
+        "kind": "diagram",
+        "alt": {
+          "en": "Solar Gard Window Films — image from the Alumex catalog",
+          "ar": "أفلام النوافذ Solar Gard — صورة من كتالوج ألومكس"
+        },
+        "width": 814,
+        "height": 424
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Solar energy rejection",
+          "ar": "رفض الطاقة الشمسية"
+        },
+        "value": {
+          "en": "Up to 79%",
+          "ar": "حتى 79%"
+        }
+      },
+      {
+        "label": {
+          "en": "UV protection",
+          "ar": "الحماية من الأشعة فوق البنفسجية"
+        },
+        "value": {
+          "en": "More than 99% of harmful UV rays blocked",
+          "ar": "حجب أكثر من 99% من الأشعة فوق البنفسجية الضارة"
+        }
+      },
+      {
+        "label": {
+          "en": "Film options",
+          "ar": "خيارات الأفلام"
+        },
+        "value": {
+          "en": "Reflective, non-reflective, decorative and anti-vandal films",
+          "ar": "عاكسة وغير عاكسة وزخرفية ومقاومة للتخريب"
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Performance depends on the chosen film.",
+        "ar": "الأداء يعتمد على الفيلم المختار."
+      },
+      {
+        "en": "Safety films help reduce injury risk from broken glazing.",
+        "ar": "أفلام الحماية تساعد على تقليل مخاطر الإصابة الناتجة عن تكسر الزجاج."
+      }
+    ]
+  },
+  {
+    "id": "entry-doors",
+    "name": {
+      "en": "Aluminum Security Entry Doors",
+      "ar": "أبواب مداخل الألمنيوم الآمنة"
+    },
+    "category": {
+      "en": "Entry doors",
+      "ar": "أبواب المداخل"
+    },
+    "summary": {
+      "en": "Aluminum entry doors with electronic access options.",
+      "ar": "أبواب مداخل من الألمنيوم بخيارات دخول إلكترونية."
+    },
+    "sourcePage": 27,
+    "images": [
+      {
+        "file": "entry-doors.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Aluminum Security Entry Doors — image from the Alumex catalog",
+          "ar": "أبواب مداخل الألمنيوم الآمنة — صورة من كتالوج ألومكس"
+        },
+        "width": 827,
+        "height": 1500
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Material",
+          "ar": "المادة"
+        },
+        "value": {
+          "en": "High-quality aluminum",
+          "ar": "ألمنيوم عالي الجودة"
+        }
+      },
+      {
+        "label": {
+          "en": "Access options",
+          "ar": "خيارات الدخول"
+        },
+        "value": {
+          "en": "Fingerprint, password or access card",
+          "ar": "بصمة إصبع أو كلمة مرور أو بطاقة دخول"
+        }
+      },
+      {
+        "label": {
+          "en": "Applications",
+          "ar": "الاستخدامات"
+        },
+        "value": {
+          "en": "Villas, apartments and commercial spaces",
+          "ar": "فلل وشقق ومساحات تجارية"
+        }
+      }
+    ],
+    "features": []
+  },
+  {
+    "id": "external-gates",
+    "name": {
+      "en": "Aluminum External Gates",
+      "ar": "بوابات الألمنيوم الخارجية"
+    },
+    "category": {
+      "en": "External gates",
+      "ar": "البوابات الخارجية"
+    },
+    "summary": {
+      "en": "Aluminum garage and entrance gates with manual or motorized operation.",
+      "ar": "بوابات ألمنيوم للجراجات والمداخل بخيارات تشغيل يدوي أو آلي."
+    },
+    "sourcePage": 27,
+    "images": [
+      {
+        "file": "external-gates.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Aluminum External Gates — image from the Alumex catalog",
+          "ar": "بوابات الألمنيوم الخارجية — صورة من كتالوج ألومكس"
+        },
+        "width": 1500,
+        "height": 1086
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Material",
+          "ar": "المادة"
+        },
+        "value": {
+          "en": "High-quality aluminum",
+          "ar": "ألمنيوم عالي الجودة"
+        }
+      },
+      {
+        "label": {
+          "en": "Gate types",
+          "ar": "أنواع البوابات"
+        },
+        "value": {
+          "en": "Folding, sliding or hinged",
+          "ar": "قابلة للطي أو منزلقة أو مفصلية"
+        }
+      },
+      {
+        "label": {
+          "en": "Operation",
+          "ar": "التشغيل"
+        },
+        "value": {
+          "en": "Manual or motorized",
+          "ar": "يدوي أو آلي"
+        }
+      }
+    ],
+    "features": []
+  },
+  {
+    "id": "stac-accessories",
+    "name": {
+      "en": "STAC Accessories",
+      "ar": "إكسسوارات STAC"
+    },
+    "category": {
+      "en": "Hardware and accessories",
+      "ar": "الإكسسوارات والمعدات"
+    },
+    "summary": {
+      "en": "STAC handles, hinges, friction stays and sliding-system bogies pictured in the catalog.",
+      "ar": "مسكات ومفصلات وأذرع تثبيت وعجلات أنظمة سحاب من STAC كما وردت في الكتالوج."
+    },
+    "sourcePage": 18,
+    "images": [
+      {
+        "file": "stac-accessories.webp",
+        "kind": "application",
+        "alt": {
+          "en": "STAC Accessories — image from the Alumex catalog",
+          "ar": "إكسسوارات STAC — صورة من كتالوج ألومكس"
+        },
+        "width": 385,
+        "height": 365
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Handles",
+          "ar": "المسكات"
+        },
+        "value": {
+          "en": "POLARIS 05182; ALTAIR PLUS P0778R; SIRIUS A0771",
+          "ar": "POLARIS 05182; ALTAIR PLUS P0778R; SIRIUS A0771"
+        }
+      },
+      {
+        "label": {
+          "en": "Recessed handle",
+          "ar": "المسكة الغاطسة"
+        },
+        "value": {
+          "en": "FENIX 032000",
+          "ar": "FENIX 032000"
+        }
+      },
+      {
+        "label": {
+          "en": "Bogie options",
+          "ar": "خيارات العجلات"
+        },
+        "value": {
+          "en": "HL 96031; LS400 Slim Front 233005",
+          "ar": "HL 96031; LS400 Slim Front 233005"
+        }
+      },
+      {
+        "label": {
+          "en": "Hinge",
+          "ar": "المفصلة"
+        },
+        "value": {
+          "en": "ARIES (60) 010T260",
+          "ar": "ARIES (60) 010T260"
+        }
+      }
+    ],
+    "features": []
+  },
+  {
+    "id": "domus-accessories",
+    "name": {
+      "en": "DOMUS Accessories",
+      "ar": "إكسسوارات DOMUS"
+    },
+    "category": {
+      "en": "Locks and cylinders",
+      "ar": "الأقفال والأسطوانات"
+    },
+    "summary": {
+      "en": "Lock cylinders pictured in the catalog.",
+      "ar": "أسطوانات أقفال كما وردت في الكتالوج."
+    },
+    "sourcePage": 18,
+    "images": [
+      {
+        "file": "domus-accessories.webp",
+        "kind": "application",
+        "alt": {
+          "en": "DOMUS Accessories — image from the Alumex catalog",
+          "ar": "إكسسوارات DOMUS — صورة من كتالوج ألومكس"
+        },
+        "width": 906,
+        "height": 765
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Cylinder options",
+          "ar": "خيارات الأسطوانات"
+        },
+        "value": {
+          "en": "INOX, ALFA, ECON, KNOB, PROFILE",
+          "ar": "INOX, ALFA, ECON, KNOB, PROFILE"
+        }
+      }
+    ],
+    "features": []
+  },
+  {
+    "id": "lavaal-accessories",
+    "name": {
+      "en": "LAVAAL Accessories",
+      "ar": "إكسسوارات LAVAAL"
+    },
+    "category": {
+      "en": "Window handles",
+      "ar": "مسكات النوافذ"
+    },
+    "summary": {
+      "en": "LAVAAL window handles pictured in the catalog.",
+      "ar": "مسكات نوافذ LAVAAL كما وردت في الكتالوج."
+    },
+    "sourcePage": 18,
+    "images": [
+      {
+        "file": "lavaal-accessories.webp",
+        "kind": "application",
+        "alt": {
+          "en": "LAVAAL Accessories — image from the Alumex catalog",
+          "ar": "إكسسوارات LAVAAL — صورة من كتالوج ألومكس"
+        },
+        "width": 800,
+        "height": 800
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Double Alba handle",
+          "ar": "مسكة Double Alba"
+        },
+        "value": {
+          "en": "24380",
+          "ar": "24380"
+        }
+      },
+      {
+        "label": {
+          "en": "Albaplus handle",
+          "ar": "مسكة Albaplus"
+        },
+        "value": {
+          "en": "24390; 180°–0°",
+          "ar": "24390; 180°–0°"
+        }
+      }
+    ],
+    "features": []
+  }
+]

@@ -8,6 +8,7 @@ import { canPrepareQuotation } from '@/lib/auth/permissions';
 import type { ProjectOverviewData } from '@/lib/workflow/projectOverview';
 import { DocumentFooter, DocumentHeader, DocumentPaper, DocumentParties, OpeningSchedule } from './CommercialDocument';
 import { card, Notice, secondary } from './ui';
+import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 
 export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: ProjectOverviewData; kind: 'quotation' | 'contract'; onRevisionUpdated: (revision: ContractDocumentRevision) => void }) {
  const { term, formatNumber, formatDateTime } = useI18n();
@@ -48,6 +49,7 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
    <DocumentHeader kind="Quotation" number={`QT-${data.project.project_number}-${quote.version ?? 1}`} createdAt={quote.createdAt}/>
    <DocumentParties client={{ name: data.client?.name ?? data.project.client_name ?? '—', mobile: data.client?.mobile ?? null }} project={{ name: data.project.project_name, number: data.project.project_number, address: data.project.address, branch: data.project.branch, governorate: data.project.governorate }}/>
    <OpeningSchedule quote={quote} areaBasis="billable"/><DocumentFooter reference={`QT-${data.project.project_number}-${quote.version ?? 1}`}/>
+   <QuotationCatalogSpecifications quote={quote} reference={`QT-${data.project.project_number}-${quote.version ?? 1}`}/>
   </DocumentPaper> : contract ? <SavedContractDocument contract={contract} signedAt={documentRevision ? documentRevision.signed_at : version === 'current' ? data.flow?.signed_at : null} evidence={documentRevision ? documentRevision.evidence : version === 'current' ? data.flow?.evidence : null} documentRevision={documentRevision}/> : null}
  </div>;
 }

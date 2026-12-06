@@ -28,6 +28,8 @@ import { DocumentHeader,DocumentParties,OpeningSchedule,DocumentFooter,DocumentP
 import { api,button,card,field,Notice,secondary,useResource,Workspace } from './ui';
 import { SharedQuotationPrices } from './SharedQuotationPrices';
 import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
+import { QuotationCatalogSheetSelector } from '@/components/quotations/QuotationCatalogSheetSelector';
+import { catalogSpecificationProducts, normalizeCatalogSpecificationSelections, type CatalogSpecificationSelection } from '@/lib/quotations/catalogSpecificationSelection';
 import { QuotationUnitPriceField } from './QuotationUnitPriceField';
 import { isQuotationProductRateEditable, isAlumexSqmSystem, CURTAIN_WALL_ARCH_PRICE } from '@/lib/workflow/pricing';
 
@@ -37,7 +39,7 @@ type PricePreview={quotation:QuoteSnapshot;priceKey:string;revision:number};
 const pricePreviewConflicts=new Set(['Catalog prices changed. Preview the updated prices again before saving.','The project changed. Reload and try again.']);
 
 function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;projectId:string;reload:(error?:string)=>Promise<void>;clearActionError:()=>void}) {
- const { term,formatMoney,formatNumber,formatDateTime,errorMessage } = useI18n();
+ const { locale,term,formatMoney,formatNumber,formatDateTime,errorMessage } = useI18n();
  const quotationTotal=(quote:QuoteSnapshot)=>hasPendingSkylightPrices(quote)?quote.total>0?`${formatMoney(quote.total)} + TBD`:'TBD':formatMoney(quote.total);
  const rateLabel=(p:CatalogItem,rate=p.unit_price)=>rate>0?`${formatMoney(rate)} / ${term(p.unit)}`:term('Price required');
  const {flow}=data;
@@ -79,6 +81,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  });
  const activeChoices=choices.filter(choice=>openings.some(opening=>opening.id===choice.openingId));
  const [additionalItems,setAdditionalItems]=useState<AdditionalChoice[]>(()=>flow?quotationAdditionalChoices(flow.quotation):[]);
+ const [catalogSpecificationSelections,setCatalogSpecificationSelections]=useState<CatalogSpecificationSelection[]>(()=>{
+  try{return flow?normalizeCatalogSpecificationSelections(flow.quotation,flow.quotation.catalogSpecificationSelections??[],{prune:true}):[];}catch{return[];}
+ });
  const [groupRateInputs,setGroupRateInputs]=useState<Partial<Record<QuotationRateGroupId,string>>>({});
  const [appliedGroupRates,setAppliedGroupRates]=useState<Partial<Record<QuotationRateGroupId,{rate:number;members:string}>>>({});
  const rateGroups=quotationRateGroups(openings,effectiveChoices,additionalItems,catalog,pricingPolicy);
@@ -107,6 +112,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const canUpdatePrices=!!flow&&canEdit&&!needsRevision&&viewVersion==='current'&&!['contract_signed','transferred_to_operations','cancelled','lost','closed'].includes(data.project.sales_status);
  const archived=viewVersion==='current'?undefined:data.history?.find(h=>String(h.version)===viewVersion);
  const shown=archived?.quotation??flow?.quotation;
+ let shownCatalogSelections:CatalogSpecificationSelection[]=[];
+ if(shown){try{shownCatalogSelections=normalizeCatalogSpecificationSelections(shown,shown.catalogSpecificationSelections??[],{prune:true});}catch{/* Invalid legacy choices stay visibly unresolved. */}}
+ const missingCatalogSheets=shown?catalogSpecificationProducts(shown).filter(product=>!product.specificationId&&!shownCatalogSelections.some(selection=>selection.productKey===product.productKey&&selection.specificationId!==null)):[];
  const reference=`QT-${data.project.project_number}-R${archived?.version??shown?.version??1}`;
  async function printQuotation(){
   setPrinting(true);setError('');
@@ -117,7 +125,8 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  let draftTotal:number|undefined;
  let draftQuotation:QuoteSnapshot|undefined;
  let pricingError='';
- if(editing){try{draftQuotation=priceQuotationWithSizeChanges(activeMeasured,activeChoices,catalog,'preview',additionalItems,discountPercent,flow?.quotation,openingSizeChanges,pricingPolicy);draftTotal=draftQuotation.total;}catch(e){pricingError=(e as Error).message;}}
+ if(editing){try{draftQuotation=priceQuotationWithSizeChanges(activeMeasured,activeChoices,catalog,'preview',additionalItems,discountPercent,flow?.quotation,openingSizeChanges,pricingPolicy);draftQuotation.catalogSpecificationSelections=normalizeCatalogSpecificationSelections(draftQuotation,catalogSpecificationSelections,{prune:true});draftTotal=draftQuotation.total;}catch(e){pricingError=(e as Error).message;}}
+ const unreviewedCatalogProducts=draftQuotation?catalogSpecificationProducts(draftQuotation).filter(product=>!product.specificationId&&!draftQuotation!.catalogSpecificationSelections?.some(selection=>selection.productKey===product.productKey)):[];
  const discountChanged=QUOTATION_DISCOUNTS_ENABLED&&discountPercent!==(flow?.quotation.discount?.percent??0);
  let discountPreview:QuoteSnapshot|undefined;
  if(flow&&canUpdatePrices&&!editing){try{discountPreview=applyQuotationDiscount(flow.quotation,discountPercent);}catch{/* Invalid saved amounts cannot be discounted. */}}
@@ -217,10 +226,10 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
   setAddingFacade(false);
  }
  async function act(action:string){
-  if(busy||pricePreview||action==='save'&&(hasUnappliedGroupRates||!!editingSizeId)||action==='contract'&&!template)return;
+  if(busy||pricePreview||action==='save'&&(hasUnappliedGroupRates||!!editingSizeId||unreviewedCatalogProducts.length>0)||action==='contract'&&!template)return;
   setBusy(true);setError('');clearActionError();
   try{
-   const payload=action==='contract'?{action,revision:flow?.revision??0,template}:{action,choices:activeChoices,excludedOpeningIds,additionalItems,newOpenings,...(action==='save'&&openingSizeChanges.length?{openingSizeChanges}:{}),discountPercent,revision:flow?.revision??0,confirmed:approved,template,replaceUnsignedContract:replaceContract};
+   const payload=action==='contract'?{action,revision:flow?.revision??0,template}:{action,choices:activeChoices,excludedOpeningIds,additionalItems,newOpenings,...(action==='save'?{catalogSpecificationSelections:normalizeCatalogSpecificationSelections(draftQuotation!,catalogSpecificationSelections,{prune:true,requireComplete:true})}:{}),...(action==='save'&&openingSizeChanges.length?{openingSizeChanges}:{}),discountPercent,revision:flow?.revision??0,confirmed:approved,template,replaceUnsignedContract:replaceContract};
    await api(`/api/sales-flow/${projectId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
    await reload();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -246,7 +255,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
    }else setError(message);
   }finally{setBusy(false);setPreviewLoading(false);}
  }
- async function cancel(){setBusy(true);setError('');try{await reload();setEditing(false);setAddingOpening(false);setAddingFacade(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
+ async function cancel(){setBusy(true);setError('');try{await reload();setEditing(false);setCatalogSpecificationSelections(shownCatalogSelections);setAddingOpening(false);setAddingFacade(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  return <>
   <Notice error={error}/>
   {!QUOTATION_DISCOUNTS_ENABLED&&flow?.quotation.discount?.percent===5&&(editing||!!pricePreview)&&<p role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 print:hidden">{term('This saved quotation includes a 5% discount. Saving a revision will remove the discount.')}</p>}
@@ -399,19 +408,22 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
     {['new_lead','ready_for_quotation'].includes(data.project.sales_status??'')&&!data.project.additional_openings_state&&<Link href={`/initial-measurements/${projectId}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-blue-700 underline print:hidden">{term('Review measurements')}</Link>}
    </section>}
    <StandaloneItems recordedAreas={recordedFacadeAreas(measured)} focusRequest={productPickerRequest} items={additionalItems} catalog={catalog} onChange={setAdditionalItems} pricingPolicy={pricingPolicy}/>
+   {draftQuotation&&<QuotationCatalogSheetSelector quote={draftQuotation} selections={catalogSpecificationSelections} onChange={setCatalogSpecificationSelections}/>}
    <div id={`quotation-save-${projectId}`} tabIndex={-1} role="region" aria-label={term('Save quotation')} className={`${card} scroll-mt-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700`}>
     <div className="flex flex-wrap justify-between gap-3"><div><p className="text-sm font-semibold">{flow?term("Revised total"):term("Quotation total")}</p>{flow&&<p className="mt-1 text-xs text-slate-500">{term("Currently saved:")} {quotationTotal(flow.quotation)}</p>}</div><p className="text-xl font-semibold" aria-label={term("Draft total")}>{draftQuotation?quotationTotal(draftQuotation):term("Complete selections")}</p></div>
     {draftQuotation&&hasPendingSkylightPrices(draftQuotation)&&<p className="mt-3 text-sm text-slate-600">{term('Skylight prices marked TBD are not included in the total.')}</p>}
     {pricingError&&<p role="status" className="mt-3 text-sm text-amber-800">{errorMessage(pricingError)}</p>}
+    {unreviewedCatalogProducts.length>0&&<p role="status" className="mt-3 text-sm text-amber-800">{locale==='ar'?'اختر ورقة الكتالوج المناسبة لكل منتج، أو حدد عدم توفر ورقة مطابقة، قبل حفظ عرض السعر.':'Choose the matching catalog sheet for each product, or mark that no matching sheet is available, before saving.'}</p>}
     {hasUnappliedGroupRates&&<p role="status" className="mt-3 text-sm text-amber-800">{term('Apply the group prices or clear those fields before saving.')}</p>}
     {flow?.stage==='contract'&&<label className="mt-5 flex items-start gap-3 rounded-md bg-amber-50 p-4 text-sm leading-6 text-amber-900"><input type="checkbox" checked={replaceContract} onChange={e=>setReplaceContract(e.target.checked)} className="mt-1"/>{term("Replace the unsigned contract. The previous document will be kept in history, and the revised quotation must be approved before a new contract can be generated.")}</label>}
     {!!openingSizeChanges.length&&<p role="status" className="mt-3 text-sm leading-6 text-amber-900">{term('Saving also updates the current opening dimensions. Previous measurements and documents remain in history, and client approval is required again.')}</p>}
-    <div className="mt-5 flex flex-wrap gap-3"><button disabled={draftTotal===undefined||hasUnappliedGroupRates||addingOpening||addingFacade||!!editingSizeId||(flow?.stage==='contract'&&!replaceContract)} onClick={()=>void act('save')} className={button}>{busy?term("Saving…"):flow?term("Save revised quotation"):term("Generate quotation")}</button>{flow&&<button className={secondary} onClick={()=>void cancel()}>{term("Cancel changes")}</button>}</div>
+    <div className="mt-5 flex flex-wrap gap-3"><button disabled={draftTotal===undefined||hasUnappliedGroupRates||unreviewedCatalogProducts.length>0||addingOpening||addingFacade||!!editingSizeId||(flow?.stage==='contract'&&!replaceContract)} onClick={()=>void act('save')} className={button}>{busy?term("Saving…"):flow?term("Save revised quotation"):term("Generate quotation")}</button>{flow&&<button className={secondary} onClick={()=>void cancel()}>{term("Cancel changes")}</button>}</div>
     {(addingOpening||addingFacade)&&<p className="mt-3 text-sm text-slate-500">{term(addingFacade?'Add or cancel the facade form before saving.':'Add or cancel the opening form before saving.')}</p>}
     {editingSizeId&&<p className="mt-3 text-sm text-slate-600">{term('Apply or cancel the size edit before saving the quotation.')}</p>}
    </div>
   </fieldset>:null}
   {flow&&<section className="mt-6">
+   {!editing&&missingCatalogSheets.length>0&&<p role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 print:hidden">{locale==='ar'?'لم تُرفق ورقة مواصفات وصورة من الكتالوج لهذه المنتجات: ':'Catalog specifications and product images are not attached for: '}{missingCatalogSheets.map(product=>term(product.name)+(product.systemModel?` · ${product.systemModel}`:'')).join('، ')}.{canEdit&&!archived?' '+(locale==='ar'?'افتح تعديل عرض السعر لاختيار أوراق الكتالوج المطابقة.':'Open Edit quotation to choose the matching catalog sheets.'):''}</p>}
    {!editing&&<div className="mb-5 flex flex-wrap items-end justify-between gap-3 print:hidden">
     <label className="min-w-0 text-sm">{term("Quotation version")}<select disabled={busy||!!pricePreview} aria-label={term("Quotation version")} value={viewVersion} onChange={e=>{setViewVersion(e.target.value);setApproved(false);setDiscountPercent(QUOTATION_DISCOUNTS_ENABLED?flow.quotation.discount?.percent??0:0);setReplaceContract(false);}} className={field}><option value="current">{term('Revision {number} · Current',{number:formatNumber(flow.quotation.version??1)})}</option>{data.history?.map(h=><option key={h.version} value={h.version}>{term('Revision {number} · Superseded',{number:formatNumber(h.version)})}</option>)}</select></label>
     {canEdit?<div className="flex flex-wrap gap-3"><button disabled={busy||!!pricePreview} className={button} onClick={()=>{clearActionError();setEditing(true);setViewVersion('current');setApproved(false);}}>{term("Edit quotation")}</button>{canUpdatePrices&&<button disabled={busy||!!pricePreview||discountChanged} className={secondary} onClick={()=>void updatePrices()}>{term(previewLoading?'Loading prices…':'Update prices')}</button>}</div>:waiting?null:<p className="text-sm text-slate-600">{term("Signed contract · Quotation locked")}</p>}

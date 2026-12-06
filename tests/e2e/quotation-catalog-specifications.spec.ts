@@ -7,10 +7,11 @@ import { PDFDocument } from 'pdf-lib';
 import { messagesByLocale } from '../../src/lib/i18n';
 import { translateTerm } from '../../src/lib/i18nFormatting';
 import { priceQuotation, type CatalogItem, type MeasuredOpening, type QuoteSnapshot } from '../../src/lib/workflow/pricing';
+import { catalogSpecificationProducts, type CatalogSpecificationSelection } from '../../src/lib/quotations/catalogSpecificationSelection';
 import type { QuotationRevision } from '../../src/lib/workflow/types';
 
 // Browser plugin not available. Render the real quotation workspace against
-// read-only local fixtures; every attempted business write is rejected.
+// local fixtures. Writes are blocked except an explicit in-memory save fixture.
 const output = resolve(`.next/cache/catalog-specs-qa-20261205-${process.pid}`);
 const localHeadless = resolve('.next/cache/qa-client-name/chrome-headless-shell-mac-arm64/chrome-headless-shell');
 test.use({ serviceWorkers: 'block', video: 'off', launchOptions: { executablePath: existsSync(localHeadless) ? localHeadless : undefined } });
@@ -58,8 +59,15 @@ test.beforeAll(async ({ request }) => {
   stylesheet = (await Promise.all(links.map(async link => { const response = await request.get(link); expect(response.status()).toBe(200); return response.text(); }))).join('\n');
 });
 
-async function mountQuotation(page: Page, locale: 'en' | 'ar', quote: QuoteSnapshot, revisions: QuotationRevision[] = history, book = false) {
+async function mountQuotation(page: Page, locale: 'en' | 'ar', quote: QuoteSnapshot, revisions: QuotationRevision[] = history, book = false, fixture: {
+  allowQuotationSave?: boolean;
+  catalog?: CatalogItem[];
+  openings?: MeasuredOpening[];
+} = {}) {
   const errors: string[] = [], unexpected: string[] = [];
+  const savedRequests: Record<string, unknown>[] = [];
+  let storedQuote = structuredClone(quote), storedRevisions = structuredClone(revisions), workflowRevision = 2;
+  const flow = () => ({ project_id: projectId, revision: workflowRevision, stage: 'quotation', quotation: storedQuote, contract: null, signed_at: null, evidence: null, accepted_at: null, accepted_by: null });
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.addInitScript(value => {
@@ -74,8 +82,20 @@ async function mountQuotation(page: Page, locale: 'en' | 'ar', quote: QuoteSnaps
     if (url.pathname === `/quotation/${projectId}` && request.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${messagesByLocale[locale].app.title}</title><style>${stylesheet}</style></head><body><div id="root"></div>${book ? `<script>window.catalogBook=${JSON.stringify(quote)};</script>` : ''}<script src="/qa/quotation-catalog.js"></script></body></html>` });
     if (url.pathname === '/qa/quotation-catalog.js') return route.fulfill({ contentType: 'text/javascript', body: bundle });
     if (/^\/qa\/[0-9]+\.quotation-catalog\.js$/.test(url.pathname)) return route.fulfill({ contentType: 'text/javascript', body: readFileSync(resolve(output, url.pathname.slice('/qa/'.length))) });
+    if (fixture.allowQuotationSave && url.pathname === `/api/sales-flow/${projectId}` && request.method() === 'POST') {
+      const payload = request.postDataJSON() as Record<string, unknown>;
+      if (payload.action !== 'save' || payload.revision !== workflowRevision || !Array.isArray(payload.catalogSpecificationSelections)) {
+        unexpected.push(`Invalid fixture save ${JSON.stringify(payload)}`);
+        return route.fulfill({ status: 400, json: { error: 'Invalid catalog selection fixture save' } });
+      }
+      savedRequests.push(structuredClone(payload));
+      storedRevisions = [{ version: storedQuote.version ?? 1, quotation: structuredClone(storedQuote), contract: null, previous_stage: 'quotation', superseded_at: storedQuote.createdAt }, ...storedRevisions];
+      storedQuote = { ...storedQuote, version: (storedQuote.version ?? 1) + 1, catalogSpecificationSelections: structuredClone(payload.catalogSpecificationSelections) as CatalogSpecificationSelection[] };
+      workflowRevision += 1;
+      return route.fulfill({ json: { flow: flow() } });
+    }
     if (request.method() !== 'GET') { unexpected.push(`${request.method()} ${url.pathname}`); return route.fulfill({ status: 405, json: { error: 'Business writes blocked in catalog fixture' } }); }
-    if (url.pathname === `/api/sales-flow/${projectId}`) return route.fulfill({ json: { project, client: { name: 'Catalog fixture client', mobile: '07700000000', client_type: 'individual' }, openings, catalog, history: revisions, flow: { project_id: projectId, revision: 2, stage: 'quotation', quotation: quote, contract: null, signed_at: null, evidence: null, accepted_at: null, accepted_by: null } } });
+    if (url.pathname === `/api/sales-flow/${projectId}`) return route.fulfill({ json: { project, client: { name: 'Catalog fixture client', mobile: '07700000000', client_type: 'individual' }, openings: fixture.openings ?? openings, catalog: fixture.catalog ?? catalog, history: storedRevisions, flow: flow() } });
     if (url.pathname === '/api/workspace') return route.fulfill({ json: { actor, projects: [project], indoorSales: [actor], outdoorSales: [] } });
     if (url.pathname.startsWith('/api/measurement-reports/')) return route.fulfill({ json: { reports: [] } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: { actor, projects: [project], queue: [], openings: [], indoorSales: [], outdoorSales: [], syncedAt: null } });
@@ -87,7 +107,7 @@ async function mountQuotation(page: Page, locale: 'en' | 'ar', quote: QuoteSnaps
   await expect(page.locator('.commercial-document')).toBeVisible();
   if (!book) await expect(page.locator('.document-schedule')).toBeVisible();
   await expect(page.locator('nextjs-portal')).toHaveCount(0);
-  return { errors, unexpected };
+  return { errors, unexpected, savedRequests };
 }
 
 async function waitForDocumentImages(page: Page) {
@@ -271,94 +291,99 @@ function recordedQuote(lines: QuoteSnapshot['lines'], version = 2): QuoteSnapsho
     total: lines.reduce((sum, line) => sum + line.total, 0) };
 }
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: legacy curtain wall quotations print their recorded specifications and switch to exact-model sheets`, async ({ page }, testInfo) => {
+function mappedSpecifications(quote: QuoteSnapshot, matches: Readonly<Record<string, string | null>>): QuoteSnapshot {
+  return { ...quote, catalogSpecificationSelections: catalogSpecificationProducts(quote)
+    .filter(product => Object.hasOwn(matches, product.name))
+    .map(product => ({ productKey: product.productKey, specificationId: matches[product.name] })) };
+}
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: confirmed legacy curtain walls print the actual catalog profile and switch images with quotation history`, async ({ page }, testInfo) => {
   test.setTimeout(60000);
   const term = (value: string) => translateTerm(locale, value);
-  const source = locale === 'ar' ? 'المصدر: عرض السعر المحفوظ' : 'Source: Saved quotation';
-  const legacy = recordedQuote(['curtain-one', 'curtain-two'].map((id, index) => {
+  const legacy = mappedSpecifications(recordedQuote(['curtain-one', 'curtain-two'].map((id, index) => {
     const system = recordedCharge('legacy-curtain-wall', 'Curtain Wall', 6);
     const glass = { ...recordedCharge('legacy-glass', 'Low-E Glass', 6), rate: 20000, total: 120000 };
     const extras = [{ ...recordedCharge('legacy-pushout', 'Curtain Wall Pushout'), unit: 'item', rate: 150000, total: 150000 }];
     return { opening: { id, floor: index ? 'F1' : 'GF', room: 'Facade', width: 200, height: 300, quantity: 1, opening_type: 'Curtain Wall', opening_direction: null },
       system, glass, curtainWallGlassType: 'double' as const, extras, area: 6, total: system.total + glass.total + extras[0].total };
-  }));
+  })), { 'Curtain Wall': 'alu-cw' });
   const exact = recordedQuote([
     { ...structuredClone(current.lines[0]), opening: { ...current.lines[0].opening, id: 'exact-sliding' } },
     { ...structuredClone(current.lines[2]), opening: { ...current.lines[2].opening, id: 'exact-hinged' } },
   ], 1);
   const revisions: QuotationRevision[] = [{ version: 1, quotation: exact, contract: null, previous_stage: 'quotation', superseded_at: legacy.createdAt }];
   const { errors, unexpected } = await mountQuotation(page, locale, legacy, revisions);
-  const saved = page.locator('[data-saved-specification]');
-  await expect(saved).toHaveCount(1);
-  await expect(page.locator('[data-catalog-specification]')).toHaveCount(0);
+  const sheets = page.locator('[data-catalog-specification]');
+  const curtain = page.locator('[data-catalog-specification="alu-cw"]');
+  await expect(sheets).toHaveCount(1);
+  await expect(page.locator('[data-saved-specification]')).toHaveCount(0);
   await expect(page.locator('.catalog-specification-page')).toHaveCount(1);
-  await expect(saved.getByRole('heading', { name: term('Curtain Wall'), exact: true })).toBeVisible();
-  await expect(saved.getByText(term('Low-E Glass'), { exact: true })).toHaveCount(1);
-  await expect(saved.getByText(term('Double Glass'), { exact: true })).toHaveCount(1);
-  await expect(saved.getByText(term('Curtain Wall Pushout'), { exact: true })).toHaveCount(1);
-  await expect(saved.getByText(source, { exact: true })).toBeVisible();
-  await expect(saved.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R2');
-  await expect(saved.locator('.document-footer')).toContainText('QT-PRJ-CATALOG-R2');
-  await expect(saved).not.toContainText('CW 60');
-  await waitForDocumentImages(page);
+  await expect(curtain.getByRole('heading', { name: locale === 'ar' ? 'ألومكس ALU CW' : 'ALU CW', exact: true })).toBeVisible();
+  await expect(curtain.locator('table')).toHaveCount(1);
+  expect(await curtain.locator('table tbody tr').count()).toBeGreaterThan(2);
+  await expect(curtain).toContainText(locale === 'ar' ? 'المصدر: كتالوج الومكس · صفحة PDF رقم' : 'Source: Alumex catalog · PDF page');
+  await expect(curtain.locator('[class*="source"]')).toContainText('8');
+  await expect(curtain.locator('img[src="/catalog/specifications/alu-cw.webp"]')).toBeVisible();
+  await expect(curtain.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R2');
+  await expect(curtain.locator('.document-footer')).toContainText('QT-PRJ-CATALOG-R2');
+  await expect(curtain).not.toContainText('CW 60');
+  const images = await waitForDocumentImages(page);
+  expect(images.every(image => image.width > 0 && Boolean(image.alt))).toBe(true);
+  expect(images.some(image => image.src === '/catalog/specifications/alu-cw.webp')).toBe(true);
   await page.getByRole('button', { name: term('Print quotation'), exact: true }).click();
   await expect.poll(() => page.evaluate(() => (window as Window & { catalogPrintCalls?: number }).catalogPrintCalls)).toBe(1);
   const screenViewport = page.viewportSize();
   await page.setViewportSize({ width: 794, height: 1123 });
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByText('PRIVATE EMPLOYEE TOOL', { exact: true })).toBeHidden();
-  expect(await saved.evaluate(element => getComputedStyle(element).breakBefore)).toBe('page');
-  const pdfPath = testInfo.outputPath(`${locale}-legacy-curtain-wall-specifications.pdf`);
+  expect(await curtain.evaluate(element => getComputedStyle(element).breakBefore)).toBe('page');
+  // The schedule can span multiple pages as its selected extras and document
+  // layout change. Measure it separately so this checks the one added sheet.
+  const scheduleOnlyStyle = await page.addStyleTag({ content: '@media print { .catalog-specification-page { display: none !important; } }' });
+  let scheduleOnlyPdf: PDFDocument;
+  try {
+    scheduleOnlyPdf = await PDFDocument.load(await page.pdf({ path: testInfo.outputPath(`${locale}-curtain-wall-schedule-only.pdf`), format: 'A4', printBackground: true }));
+  } finally {
+    await scheduleOnlyStyle.evaluate(element => element.parentNode?.removeChild(element));
+  }
+  const pdfPath = testInfo.outputPath(`${locale}-confirmed-curtain-wall-catalog-profile.pdf`);
   await page.pdf({ path: pdfPath, format: 'A4', printBackground: true });
   const pdf = await PDFDocument.load(readFileSync(pdfPath));
-  // The quotation schedule can span more than one page. Compare it with the
-  // same document without its appendix to detect duplicate or overflow sheets.
-  const schedulePath = testInfo.outputPath(`${locale}-legacy-curtain-wall-schedule-only.pdf`);
-  const previousStyle = await saved.getAttribute('style');
-  try {
-    await saved.evaluate(element => { (element as HTMLElement).style.setProperty('display', 'none', 'important'); });
-    await page.pdf({ path: schedulePath, format: 'A4', printBackground: true });
-  } finally {
-    await saved.evaluate((element, style) => {
-      if (style === null) element.removeAttribute('style');
-      else element.setAttribute('style', style);
-    }, previousStyle);
-  }
-  const schedule = await PDFDocument.load(readFileSync(schedulePath));
-  expect(pdf.getPageCount(), 'The recorded specification must add exactly one page after the complete quotation schedule.').toBe(schedule.getPageCount() + 1);
-  if (process.platform === 'darwin') {
-    const texts = JSON.parse(execFileSync('swift', ['-module-cache-path', resolve(output, 'swift-cache'), resolve(output, 'extract-pages.swift'), pdfPath], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })) as string[];
-    writeFileSync(testInfo.outputPath(`${locale}-legacy-curtain-wall-pdf-page-text.json`), JSON.stringify(texts, null, 2));
-    const compact = (value: string) => value.normalize('NFKC').replace(/[\s\u0000\u200e\u200f\u202a-\u202e]/g, '');
-    const savedSource = compact(source);
-    const tail = compact(texts[texts.length - 1]);
-    expect(texts.filter(text => compact(text).includes(savedSource))).toHaveLength(1);
-    expect(tail).toContain(savedSource);
-    expect(tail.split('QT-PRJ-CATALOG-R2').length - 1).toBe(2);
-    expect(tail).toContain(compact(locale === 'ar' ? 'المواصفات الفنية' : 'TECHNICAL SPECIFICATIONS'));
-    expect(tail).not.toContain('PRIVATEEMPLOYEE');
-  }
+  expect(pdf.getPageCount(), 'The confirmed catalog sheet adds exactly one page after the quotation schedule.').toBe(scheduleOnlyPdf.getPageCount() + 1);
   for (const pdfPage of pdf.getPages()) {
     expect(Math.abs(pdfPage.getWidth() - 595.28)).toBeLessThan(1.5);
     expect(Math.abs(pdfPage.getHeight() - 841.89)).toBeLessThan(1.5);
   }
-  await saved.screenshot({ path: testInfo.outputPath(`${locale}-legacy-curtain-wall-specifications-print.png`) });
+  if (process.platform === 'darwin') {
+    const texts = JSON.parse(execFileSync('swift', ['-module-cache-path', resolve(output, 'swift-cache'), resolve(output, 'extract-pages.swift'), pdfPath], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })) as string[];
+    writeFileSync(testInfo.outputPath(`${locale}-confirmed-curtain-wall-catalog-page-text.json`), JSON.stringify(texts, null, 2));
+    expect(texts).toHaveLength(pdf.getPageCount());
+    const compact = (texts.at(-1) ?? '').normalize('NFKC').replace(/[\s\u0000\u200e\u200f\u202a-\u202e]/g, '');
+    expect(compact).toContain('ALUCW');
+    expect(compact).toContain(locale === 'ar' ? 'المواصفاتالفنية' : 'TECHNICALSPECIFICATIONS');
+    expect(compact).toContain(locale === 'ar' ? 'المصدر:كتالوجالومكس·صفحةPDFرقم8' : 'Source:Alumexcatalog·PDFpage8');
+    expect(compact.split('QT-PRJ-CATALOG-R2').length - 1, 'The catalog tail page retains its header and footer references.').toBe(2);
+    expect(compact).not.toContain('PRIVATEEMPLOYEE');
+  }
+  await curtain.screenshot({ path: testInfo.outputPath(`${locale}-confirmed-curtain-wall-catalog-profile-print.png`) });
   await page.emulateMedia({ media: 'screen' });
   if (screenViewport) await page.setViewportSize(screenViewport);
   await page.getByRole('combobox', { name: term('Quotation version'), exact: true }).selectOption('1');
-  await expect(saved).toHaveCount(0);
-  await expect(page.locator('[data-catalog-specification]')).toHaveCount(2);
-  expect(await page.locator('[data-catalog-specification]').evaluateAll(elements => elements.map(element => element.getAttribute('data-catalog-specification')))).toEqual(['alu-16-pro', 'alu-4500']);
-  for (const sheet of await page.locator('[data-catalog-specification]').all()) await expect(sheet.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R1');
+  await expect(curtain).toHaveCount(0);
+  await expect(sheets).toHaveCount(2);
+  expect(await sheets.evaluateAll(elements => elements.map(element => element.getAttribute('data-catalog-specification')))).toEqual(['alu-16-pro', 'alu-4500']);
+  await waitForDocumentImages(page);
+  await expect(page.locator('img[src="/catalog/specifications/alu-16-pro.webp"]')).toBeVisible();
+  for (const sheet of await sheets.all()) await expect(sheet.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R1');
   await page.getByRole('combobox', { name: term('Quotation version'), exact: true }).selectOption('current');
-  await expect(saved).toHaveCount(1);
-  await expect(page.locator('[data-catalog-specification]')).toHaveCount(0);
+  await expect(curtain).toHaveCount(1);
+  await expect(sheets).toHaveCount(1);
+  await expect(page.locator('[data-saved-specification]')).toHaveCount(0);
   expect(errors).toEqual([]); expect(unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: legacy mixed systems each get one recorded specification page alongside their selected skylight sheet`, async ({ page }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: confirmed legacy families use only real catalog sheets and louver specifications stay omitted`, async ({ page }, testInfo) => {
   test.setTimeout(60000);
-  const term = (value: string) => translateTerm(locale, value);
   const names = ['Alumex System', 'Alumex Hinged Window', 'Alumex Hinged Door', 'Louver'];
   const lines = names.map((name, index): QuoteSnapshot['lines'][number] => {
     const system = recordedCharge(`legacy-family-${index}`, name);
@@ -369,34 +394,84 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: legacy mixed system
   });
   lines.push({ ...structuredClone(lines[0]), opening: { ...lines[0].opening, id: 'second-legacy-sliding', floor: 'F1' } });
   lines.push(structuredClone(archived.lines[0]));
-  const { errors, unexpected } = await mountQuotation(page, locale, recordedQuote(lines), [], true);
-  const saved = page.locator('[data-saved-specification]');
-  await expect(saved).toHaveCount(4);
-  await expect(page.locator('[data-catalog-specification]')).toHaveCount(1);
-  await expect(page.locator('[data-catalog-specification]')).toHaveAttribute('data-catalog-specification', 'skylight');
-  await expect(page.locator('.catalog-specification-page')).toHaveCount(5);
-  const source = locale === 'ar' ? 'المصدر: عرض السعر المحفوظ' : 'Source: Saved quotation';
-  for (const [index, name] of names.entries()) {
-    const sheet = saved.filter({ has: page.getByRole('heading', { name: term(name), exact: true }) });
-    await expect(sheet).toHaveCount(1);
-    await expect(sheet.getByText(`Recorded accessory ${index + 1}`, { exact: true })).toHaveCount(1);
-    await expect(sheet.getByText(source, { exact: true })).toBeVisible();
+  const quote = mappedSpecifications(recordedQuote(lines), {
+    'Alumex System': 'alu-16-pro', 'Alumex Hinged Window': 'alu-4500', 'Alumex Hinged Door': 'alu-4500',
+  });
+  const { errors, unexpected } = await mountQuotation(page, locale, quote, [], true);
+  const sheets = page.locator('[data-catalog-specification]');
+  await expect(sheets).toHaveCount(3);
+  expect(await sheets.evaluateAll(elements => elements.map(element => element.getAttribute('data-catalog-specification')))).toEqual(['alu-16-pro', 'alu-4500', 'skylight']);
+  await expect(page.locator('[data-saved-specification]')).toHaveCount(0);
+  await expect(page.locator('.catalog-specification-page')).toHaveCount(3);
+  for (const id of ['alu-16-pro', 'alu-4500', 'skylight']) {
+    const sheet = page.locator(`[data-catalog-specification="${id}"]`);
+    await expect(sheet.locator(`img[src="/catalog/specifications/${id}.webp"]`)).toBeVisible();
+    expect(await sheet.locator('table tbody tr').count()).toBeGreaterThan(2);
     await expect(sheet.locator('.document-header')).toContainText('QT-CATALOG-BOOK');
     await expect(sheet.locator('.document-footer')).toContainText('QT-CATALOG-BOOK');
-    for (const otherIndex of names.keys()) if (otherIndex !== index) await expect(sheet).not.toContainText(`Recorded accessory ${otherIndex + 1}`);
+    await expect(sheet).toContainText(locale === 'ar' ? 'المصدر: كتالوج الومكس' : 'Source: Alumex catalog');
   }
-  await waitForDocumentImages(page);
+  const hinged = page.locator('[data-catalog-specification="alu-4500"]');
+  await expect(hinged).toContainText('Alumex Hinged Window');
+  await expect(hinged).toContainText('Alumex Hinged Door');
+  await expect(page.locator('.commercial-document')).not.toContainText('Louver');
+  await expect(page.locator('[data-catalog-specification="swisspearl"]')).toHaveCount(0);
+  await expect(page.locator('[data-catalog-specification="alu-cw"]')).toHaveCount(0);
+  const images = await waitForDocumentImages(page);
+  expect(images.every(image => image.width > 0 && Boolean(image.alt))).toBe(true);
   await page.setViewportSize({ width: 794, height: 1123 });
   await page.emulateMedia({ media: 'print' });
   await expect(page.getByText('PRIVATE EMPLOYEE TOOL', { exact: true })).toBeHidden();
-  const pdfPath = testInfo.outputPath(`${locale}-legacy-mixed-system-specifications.pdf`);
+  const pdfPath = testInfo.outputPath(`${locale}-confirmed-mixed-system-catalog-profiles.pdf`);
   await page.pdf({ path: pdfPath, format: 'A4', printBackground: true });
   const pdf = await PDFDocument.load(readFileSync(pdfPath));
-  expect(pdf.getPageCount(), 'Every selected system must have one A4 sheet, without duplicates or blank overflow pages.').toBe(5);
+  expect(pdf.getPageCount(), 'Only the three confirmed catalog sheets should print, without a made-up louver sheet.').toBe(3);
   for (const pdfPage of pdf.getPages()) {
     expect(Math.abs(pdfPage.getWidth() - 595.28)).toBeLessThan(1.5);
     expect(Math.abs(pdfPage.getHeight() - 841.89)).toBeLessThan(1.5);
   }
-  await saved.first().screenshot({ path: testInfo.outputPath(`${locale}-legacy-mixed-system-specifications-print.png`) });
+  await sheets.first().screenshot({ path: testInfo.outputPath(`${locale}-confirmed-mixed-system-catalog-profile-print.png`) });
+  expect(errors).toEqual([]); expect(unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: choosing a real catalog sheet persists with the revised quotation and reloads its profile image`, async ({ page }) => {
+  const term = (value: string) => translateTerm(locale, value);
+  const opening: MeasuredOpening = { id: 'curtain-edit', floor: 'GF', room: 'Facade', width: 200, height: 300, quantity: 1, opening_type: 'Curtain Wall', opening_direction: null };
+  const fixtureCatalog: CatalogItem[] = [{ id: 'legacy-curtain-wall', name: 'Curtain Wall', category: 'aluminum_system', unit: 'sqm', unit_price: 300000, is_active: true }];
+  const quote: QuoteSnapshot = { ...priceQuotation([opening], [{ openingId: opening.id, systemId: fixtureCatalog[0].id, glassId: '', curtainWallGlassType: 'double', extras: [] }], fixtureCatalog, actor.id), version: 2, createdAt: current.createdAt };
+  const { errors, unexpected, savedRequests } = await mountQuotation(page, locale, quote, [], false, { allowQuotationSave: true, catalog: fixtureCatalog, openings: [opening] });
+  await expect(page.locator('[data-catalog-specification]')).toHaveCount(0);
+  await expect(page.locator('[data-saved-specification]')).toHaveCount(0);
+  await page.getByRole('button', { name: term('Edit quotation'), exact: true }).click();
+  const selector = page.getByRole('combobox', { name: locale === 'ar' ? 'ورقة مواصفات الكتالوج للمنتج: كيرتن' : 'Catalog specification sheet for Curtain Wall', exact: true });
+  await expect(selector).toHaveValue('');
+  await expect(page.getByRole('button', { name: term('Save revised quotation'), exact: true })).toBeDisabled();
+  await selector.selectOption('alu-cw');
+  await expect(selector).toHaveValue('alu-cw');
+  await expect(page.locator('img[src="/catalog/specifications/alu-cw.webp"]')).toBeVisible();
+  await page.getByRole('button', { name: term('Save revised quotation'), exact: true }).click();
+  await expect.poll(() => savedRequests.length).toBe(1);
+  const product = catalogSpecificationProducts(quote)[0];
+  expect(savedRequests[0].catalogSpecificationSelections).toEqual([{ productKey: product.productKey, specificationId: 'alu-cw' }]);
+  const sheet = page.locator('[data-catalog-specification="alu-cw"]');
+  await expect(sheet).toHaveCount(1);
+  await expect(sheet.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R3');
+  await expect(page.locator('[data-saved-specification]')).toHaveCount(0);
+  await page.reload();
+  await expect(sheet).toHaveCount(1);
+  await expect(sheet.locator('img[src="/catalog/specifications/alu-cw.webp"]')).toBeVisible();
+  expect((await waitForDocumentImages(page)).every(image => image.width > 0)).toBe(true);
+  await page.getByRole('button', { name: term('Edit quotation'), exact: true }).click();
+  await expect(selector).toHaveValue('alu-cw');
+  await selector.selectOption('none');
+  await page.getByRole('button', { name: term('Save revised quotation'), exact: true }).click();
+  await expect.poll(() => savedRequests.length).toBe(2);
+  expect(savedRequests[1].catalogSpecificationSelections).toEqual([{ productKey: product.productKey, specificationId: null }]);
+  await expect(page.locator('[data-catalog-specification]')).toHaveCount(0);
+  await expect(page.locator('[data-saved-specification]')).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator('[data-catalog-specification]')).toHaveCount(0);
+  await page.getByRole('button', { name: term('Edit quotation'), exact: true }).click();
+  await expect(selector).toHaveValue('none');
   expect(errors).toEqual([]); expect(unexpected).toEqual([]);
 });

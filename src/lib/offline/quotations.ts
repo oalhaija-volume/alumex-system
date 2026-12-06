@@ -6,6 +6,7 @@ import { normalizeExcludedOpeningIds, quotationOpenings } from '@/lib/workflow/q
 import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { QUOTATION_DISCOUNTS_ENABLED, type AdditionalChoice, type CatalogItem, type OpeningChoice, type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { reviseSharedQuotationPrices } from '@/lib/quotations/sharedPrices';
+import { normalizeCatalogSpecificationSelections } from '@/lib/quotations/catalogSpecificationSelection';
 import { activeFieldUser, readStoredFieldState, updateFieldState, type FieldChangeDetail } from './store';
 import type { FieldState } from './types';
 import type { OfflineQuotationData, OfflineQuotationEntry, OfflineQuotationOperation, OfflineQuotationReview, OfflineQuotationState } from './quotationTypes';
@@ -143,6 +144,10 @@ export function projectOfflineQuotation(data: OfflineQuotationData, body: Record
       ...(exclusions.length ? { excludedOpeningIds: exclusions } : {}),
       branch: data.project.branch, governorate: data.project.governorate ?? null,
     };
+    const specificationSelections = body.catalogSpecificationSelections === undefined
+      ? normalizeCatalogSpecificationSelections(quotation, data.flow?.quotation.catalogSpecificationSelections ?? [], { prune: true })
+      : normalizeCatalogSpecificationSelections(quotation, body.catalogSpecificationSelections, { requireComplete: true });
+    if (specificationSelections.length) quotation.catalogSpecificationSelections = specificationSelections;
     openings = measured;
   }
   quotation.version = (data.flow?.quotation.version ?? (data.flow ? 1 : 0)) + 1;

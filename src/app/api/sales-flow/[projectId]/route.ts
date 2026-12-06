@@ -4,6 +4,7 @@ import { salesProject } from '@/lib/workflow/access';
 import { applyQuotationDiscount, hasPendingSkylightPrices, repriceQuotation, quotationPriceKey, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type OpeningChoice, type AdditionalChoice } from '@/lib/workflow/pricing';
 import { normalizeExcludedOpeningIds, quotationOpenings } from '@/lib/workflow/quotationOpenings';
 import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
+import { normalizeCatalogSpecificationSelections } from '@/lib/quotations/catalogSpecificationSelection';
 import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges, type OpeningSizeChange, type OpeningSizeHistory } from '@/lib/workflow/openingSizeChanges';
 import type { Json } from '@/lib/supabase/database.types';
 import type { SalesFlow } from '@/lib/workflow/types';
@@ -194,7 +195,11 @@ export async function POST(request:Request,context:Context){
    const discountPercent=body.discountPercent===undefined?(QUOTATION_DISCOUNTS_ENABLED?flow?.quotation.discount?.percent??0:0):body.discountPercent;
    // Pricing exceptions can only come from the stored, authorized quotation.
    // Ignore client-supplied policy fields when building a new revision.
-   payload={...priceQuotationWithSizeChanges(measured,body.choices as OpeningChoice[],projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id,(body.additionalItems??[]) as AdditionalChoice[],discountPercent,flow?.quotation,sizeChanges,flow?.quotation.pricingPolicy),...(sizeChanges.length?{openingSizeChanges:sizeChanges,replaceUnsignedContract:body.replaceUnsignedContract===true}:{}),...(excludedOpeningIds.length?{excludedOpeningIds}:{}),branch:project.branch,governorate:project.governorate??null} as unknown as Json;
+   const quotation=priceQuotationWithSizeChanges(measured,body.choices as OpeningChoice[],projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id,(body.additionalItems??[]) as AdditionalChoice[],discountPercent,flow?.quotation,sizeChanges,flow?.quotation.pricingPolicy);
+   const specificationSelections=body.catalogSpecificationSelections===undefined
+    ?normalizeCatalogSpecificationSelections(quotation,flow?.quotation.catalogSpecificationSelections??[],{prune:true})
+    :normalizeCatalogSpecificationSelections(quotation,body.catalogSpecificationSelections,{requireComplete:true});
+   payload={...quotation,...(specificationSelections.length?{catalogSpecificationSelections:specificationSelections}:{}),...(sizeChanges.length?{openingSizeChanges:sizeChanges,replaceUnsignedContract:body.replaceUnsignedContract===true}:{}),...(excludedOpeningIds.length?{excludedOpeningIds}:{}),branch:project.branch,governorate:project.governorate??null} as unknown as Json;
   }
   if(action==='approve' && body.confirmed!==true)throw new Error('Confirm that the client approved this quotation.');
   if(action==='contract'){

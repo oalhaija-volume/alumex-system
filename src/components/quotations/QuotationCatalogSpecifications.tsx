@@ -5,9 +5,7 @@ import { useI18n } from '@/components/i18n/I18nProvider';
 import { DocumentFooter, DocumentHeader } from '@/components/workflow/CommercialDocument';
 import catalogSpecificationData from '@/data/catalogSpecifications.json';
 import { selectedCatalogSpecifications } from '@/lib/quotations/catalogSpecificationSelection';
-import { savedQuotationSpecifications } from '@/lib/quotations/savedSpecificationSelection';
 import type { QuoteSnapshot } from '@/lib/workflow/pricing';
-import { QuotationSavedSpecifications } from './QuotationSavedSpecifications';
 import styles from './QuotationCatalogSpecifications.module.css';
 
 type CatalogText = { en: string; ar: string };
@@ -43,8 +41,7 @@ export function QuotationCatalogSpecifications({ quote, reference }: {
     const specification = catalogById.get(selection.id);
     return specification ? [{ ...selection, specification }] : [];
   });
-  const saved = savedQuotationSpecifications(quote);
-  const sheetCount = selected.length + saved.length;
+  const sheetCount = selected.length;
 
   return <>{selected.map(({ specification, quotedNames }, index) => (
     <section
@@ -115,12 +112,5 @@ export function QuotationCatalogSpecifications({ quote, reference }: {
         <DocumentFooter reference={reference} />
       </div>
     </section>
-  ))}{saved.map((specification, index) => <QuotationSavedSpecifications
-    key={specification.id}
-    specification={specification}
-    quote={quote}
-    reference={reference}
-    sheetNumber={selected.length + index + 1}
-    sheetCount={sheetCount}
-  />)}</>;
+  ))}</>;
 }

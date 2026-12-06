@@ -1,7 +1,7 @@
 "use client";
 import { setFieldUser } from "@/lib/offline/store";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { useI18n } from "@/components/i18n/I18nProvider";
@@ -20,14 +20,16 @@ function getLoginErrorMessage(error: unknown, failedToFetch: string, fallback: s
   return fallback;
 }
 
-export function ProductionLoginForm() {
+export function ProductionLoginForm({
+  requestedRoute,
+  hasMissingConfiguration = false,
+}: {
+  requestedRoute?: string;
+  hasMissingConfiguration?: boolean;
+}) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const { t,errorMessage } = useI18n();
-  const requestedRoute = searchParams.get("redirectTo");
   const redirectTo = requestedRoute?.startsWith("/") && !requestedRoute.startsWith("//") ? requestedRoute : "/";
-  const hasMissingConfiguration =
-    searchParams.get("configuration") === "missing";
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState(

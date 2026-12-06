@@ -21,14 +21,14 @@ export function ContractRevisionActions({ documentRevision, canManage, onUpdated
  const [error, setError] = useState('');
  const status = documentRevision.status;
  const superseded = !!documentRevision.superseded_at;
- async function submit(action: 'approve' | 'sign') {
-  if (busy || !canManage || superseded || action === 'approve' && !approved || action === 'sign' && (!consent || !signer.trim() || method === 'digital' && !signature)) return;
+ async function submit(action: 'approve' | 'sign' | 'discard-skylight-revision') {
+  if (busy || !canManage || superseded || action === 'discard-skylight-revision' && (documentRevision.revision_reason !== 'skylight_removal' || status === 'signed') || action === 'approve' && !approved || action === 'sign' && (!consent || !signer.trim() || method === 'digital' && !signature)) return;
   setBusy(true); setError('');
   try {
    const result = await api<{ documentRevision: ContractDocumentRevision }>(`/api/projects/${documentRevision.project_id}/contract-revisions`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, id: documentRevision.id, revision: documentRevision.revision,
-     ...(action === 'approve' ? { confirmed: true } : { evidence: { method, signer: signer.trim(), confirmed: consent, ...(method === 'digital' ? { signature } : {}) } }),
+     ...(action === 'approve' ? { confirmed: true } : action === 'sign' ? { evidence: { method, signer: signer.trim(), confirmed: consent, ...(method === 'digital' ? { signature } : {}) } } : {}),
     }),
    });
    onUpdated(result.documentRevision);
@@ -41,12 +41,13 @@ export function ContractRevisionActions({ documentRevision, canManage, onUpdated
    <h2 className="font-semibold">{term('Contract revision {number}', { number: formatNumber(documentRevision.document_revision) })}</h2>
    <span className={`rounded-md px-3 py-2 text-sm font-semibold ${superseded ? 'bg-slate-100 text-slate-700' : status === 'signed' ? 'bg-green-50 text-green-800' : status === 'approved' ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>{term(superseded ? 'Superseded revision' : status === 'signed' ? 'Signed' : status === 'approved' ? 'Approved · Awaiting signature' : 'Awaiting approval')}</span>
   </div>
-  <p className="text-sm leading-6 text-slate-600">{term(documentRevision.revision_reason === 'client_name_correction' ? 'This revised copy corrects the client and project names. Prices and terms are retained.' : 'This revised copy adds the opening list and billable areas. The original contract, prices and terms are retained.')}</p>
-  {superseded && <p className="text-sm font-medium text-slate-700">{term('This revision was replaced after a client name correction. Select the latest contract revision.')}</p>}
-  {documentRevision.source_signed_at && <p className="text-sm text-slate-500">{term('Original signed on')}: {formatDateTime(documentRevision.source_signed_at)}</p>}
+  <p className="text-sm leading-6 text-slate-600">{term(documentRevision.revision_reason === 'skylight_removal' ? 'This revision removes the selected skylights and updates the quotation and contract totals. Fresh client approval and signature are required. The original signed documents remain saved.' : documentRevision.revision_reason === 'client_name_correction' ? 'This revised copy corrects the client and project names. Prices and terms are retained.' : 'This revised copy adds the opening list and billable areas. The original contract, prices and terms are retained.')}</p>
+  {superseded && <p className="text-sm font-medium text-slate-700">{term(documentRevision.revision_reason === 'skylight_removal' ? 'This unsigned revision was discarded. Signed documents remain saved.' : 'This revision was replaced after a client name correction. Select the latest contract revision.')}</p>}
+  {documentRevision.source_signed_at && <p className="text-sm text-slate-500">{term(documentRevision.revision_reason === 'skylight_removal' ? 'Source contract signed on' : 'Original signed on')}: {formatDateTime(documentRevision.source_signed_at)}</p>}
   {documentRevision.approved_at && <p className="text-sm text-slate-600">{term('Approved on')}: {formatDateTime(documentRevision.approved_at)}</p>}
   {documentRevision.signed_at && <p className="text-sm font-medium text-green-800">{term('Signed on')}: {formatDateTime(documentRevision.signed_at)} · {documentRevision.evidence?.signer}</p>}
   <Notice error={error}/>
+  {canManage && !superseded && documentRevision.revision_reason === 'skylight_removal' && status !== 'signed' && <div className="rounded-md border border-slate-200 p-4 text-sm leading-6 text-slate-600"><p>{term('Discard this unsigned revision to select skylights again. Signed documents remain saved.')}</p><button type="button" disabled={busy} className={`${secondary} mt-3`} onClick={() => void submit('discard-skylight-revision')}>{term(busy ? 'Saving…' : 'Discard unsigned revision')}</button></div>}
   {canManage && !superseded && status === 'pending_approval' && <fieldset disabled={busy} className="space-y-4">
    <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} className="mt-1 min-h-5 min-w-5"/>{term('I confirm the client approved this revised contract.')}</label>
    <button type="button" disabled={busy || !approved} onClick={() => void submit('approve')} className={button}>{term(busy ? 'Saving…' : 'Approve revised contract')}</button>

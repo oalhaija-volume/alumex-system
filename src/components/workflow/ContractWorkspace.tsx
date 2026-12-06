@@ -29,14 +29,15 @@ export function ContractWorkspace({projectId,canReviewRevisions=false}:{projectI
  const flow=data?.flow,contract=flow?.contract;
  const revisions=revised.data?.documentRevisions??[];
  const correction=revisions.find(row=>row.revision_reason==='client_name_correction'&&!row.superseded_at);
- const version=selectedVersion??correction?.id??'original';
+ const latestRevision=revisions.find(row=>!row.superseded_at);
+ const version=selectedVersion??latestRevision?.id??'original';
  const documentRevision=revisions.find(row=>row.id===version);
  function replaceRevision(updated:ContractDocumentRevision){revised.setData(current=>current?{...current,documentRevisions:current.documentRevisions.map(row=>row.id===updated.id?updated:row)}:current);}
  async function printRevision(){setPrinting(true);setError('');try{await document.fonts.ready;await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.commercial-document img')).map(image=>image.decode()));window.print();}catch{setError('Unable to prepare this document for printing.');}finally{setPrinting(false);}}
  function replaceFlow(updated:SalesFlow){setData(current=>current?{...current,flow:updated}:current);}
  return <Workspace title={term('Client contract')} description={term('Review the complete contract, then sign digitally, upload a signed copy, or record that the client signed a hard copy.')}>
   <ProjectRecord projectId={projectId}/><Notice error={error||revised.error}/>
-  {!!correction&&<label className="mb-5 block text-sm font-medium print:hidden">{term('Contract version')}<select aria-label={term('Contract version')} value={version} onChange={event=>setSelectedVersion(event.target.value)} className={`${field} mt-2 max-w-xl`}><option value="original">{term('Original contract')}</option>{revisions.map(row=><option key={row.id} value={row.id}>{term('Contract revision {number}',{number:formatNumber(row.document_revision)})} · {term(row.superseded_at?'Superseded revision':row.status==='signed'?'Signed':row.status==='approved'?'Approved · Awaiting signature':'Awaiting approval')}</option>)}</select></label>}
+  {!!revisions.length&&<label className="mb-5 block text-sm font-medium print:hidden">{term('Contract version')}<select aria-label={term('Contract version')} value={version} onChange={event=>setSelectedVersion(event.target.value)} className={`${field} mt-2 max-w-xl`}><option value="original">{term('Original contract')}</option>{revisions.map(row=><option key={row.id} value={row.id}>{term('Contract revision {number}',{number:formatNumber(row.document_revision)})} · {term(row.superseded_at?'Superseded revision':row.status==='signed'?'Signed':row.status==='approved'?'Approved · Awaiting signature':'Awaiting approval')}</option>)}</select></label>}
   {correction&&version==='original'&&<div className="mb-5 rounded-md bg-blue-50 p-4 text-sm text-blue-900 print:hidden"><p>{term('Client and project name corrections are shown in the latest contract revision.')}</p><button type="button" className={`${secondary} mt-3`} onClick={()=>setSelectedVersion(correction.id)}>{term('Open latest contract revision')}</button></div>}
   {canReviewRevisions&&contract&&<Link href={`/projects/${projectId}?section=contract`} className={`${secondary} mb-5 inline-flex items-center print:hidden`}>{term('Review contract revisions')}</Link>}
   {notice&&<p role="status" className="mb-5 rounded-md bg-green-50 p-4 text-sm text-green-800 print:hidden">{term(notice)}</p>}

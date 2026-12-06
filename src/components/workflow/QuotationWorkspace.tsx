@@ -15,6 +15,8 @@ import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { applyOpeningSizeChanges,normalizeOpeningSizeChanges,priceQuotationWithSizeChanges,type OpeningSizeChange,type OpeningSizeHistory } from '@/lib/workflow/openingSizeChanges';
 import type { RegistrationOpening } from '@/lib/measurements/registrationOpening';
 import type { QuotationRevision,SalesFlow } from '@/lib/workflow/types';
+import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
+import { SkylightRemovalRevision } from './SkylightRemovalRevision';
 import { applyQuotationGroupRate,quotationRateGroups,type QuotationRateGroupId } from '@/lib/quotations/groupRates';
 import {MeasurementReports} from "@/components/measurements/MeasurementReports";
 import { ProjectRecord } from './ProjectRecord';
@@ -43,6 +45,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const quotationTotal=(quote:QuoteSnapshot)=>hasPendingSkylightPrices(quote)?quote.total>0?`${formatMoney(quote.total)} + TBD`:'TBD':formatMoney(quote.total);
  const rateLabel=(p:CatalogItem,rate=p.unit_price)=>rate>0?`${formatMoney(rate)} / ${term(p.unit)}`:term('Price required');
  const {flow}=data;
+ const revisionResource=useResource<{documentRevisions:ContractDocumentRevision[]}>(`/api/projects/${projectId}/contract-revisions`);
+ const documentRevisions=revisionResource.data?.documentRevisions??[];
+ const latestRemoval=documentRevisions.find(row=>row.revision_reason==='skylight_removal'&&!row.superseded_at);
  const pricingPolicy=flow?.quotation.pricingPolicy;
  const catalog=projectQuotationCatalog({id:projectId,project_number:data.project.project_number},data.catalog).map(normalizeCatalogItem);
  const [newOpenings,setNewOpenings]=useState<RegistrationOpening[]>([]);
@@ -100,7 +105,10 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const [replaceContract,setReplaceContract]=useState(false);
  const [pricePreview,setPricePreview]=useState<PricePreview|null>(null);
  const [previewLoading,setPreviewLoading]=useState(false);
- const [viewVersion,setViewVersion]=useState('current');
+ const [selectedViewVersion,setViewVersion]=useState<string|null>(null);
+ const viewVersion=selectedViewVersion??(latestRemoval?`document-${latestRemoval.id}`:'current');
+ const shownDocumentRevision=documentRevisions.find(row=>`document-${row.id}`===viewVersion);
+ function updateDocumentRevision(updated:ContractDocumentRevision){revisionResource.setData(current=>({documentRevisions:[updated,...(current?.documentRevisions??[]).filter(row=>row.id!==updated.id)]}));setViewVersion(`document-${updated.id}`);}
  const suggestionPreferenceKey=`alumex-quotation-hide-suggestion:${projectId}`;
  const [suggestionHidden,setSuggestionHidden]=useState(()=>{
   try{return typeof window!=='undefined'&&window.localStorage.getItem(suggestionPreferenceKey)==='1';}catch{return false;}
@@ -111,11 +119,11 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const canEdit=!waiting&&!['contract_signed','transferred_to_operations','cancelled','lost','closed'].includes(data.project.sales_status)&&(!flow||(!flow.signed_at&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by&&['quotation','approved','contract'].includes(flow.stage)));
  const canUpdatePrices=!!flow&&canEdit&&!needsRevision&&viewVersion==='current'&&!['contract_signed','transferred_to_operations','cancelled','lost','closed'].includes(data.project.sales_status);
  const archived=viewVersion==='current'?undefined:data.history?.find(h=>String(h.version)===viewVersion);
- const shown=archived?.quotation??flow?.quotation;
+ const shown=shownDocumentRevision?.contract.quotation??archived?.quotation??flow?.quotation;
  let shownCatalogSelections:CatalogSpecificationSelection[]=[];
  if(shown){try{shownCatalogSelections=normalizeCatalogSpecificationSelections(shown,shown.catalogSpecificationSelections??[],{prune:true});}catch{/* Invalid legacy choices stay visibly unresolved. */}}
  const missingCatalogSheets=shown?catalogSpecificationProducts(shown).filter(product=>!product.specificationId&&!shownCatalogSelections.some(selection=>selection.productKey===product.productKey&&selection.specificationId!==null)):[];
- const reference=`QT-${data.project.project_number}-R${archived?.version??shown?.version??1}`;
+ const reference=`QT-${shownDocumentRevision?.contract.project.number??data.project.project_number}-R${archived?.version??shown?.version??1}${shownDocumentRevision?`-A${shownDocumentRevision.document_revision}`:''}`;
  async function printQuotation(){
   setPrinting(true);setError('');
   try{await document.fonts.ready;await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.commercial-document img')).map(image=>image.decode()));window.print();}
@@ -258,6 +266,8 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  async function cancel(){setBusy(true);setError('');try{await reload();setEditing(false);setCatalogSpecificationSelections(shownCatalogSelections);setAddingOpening(false);setAddingFacade(false);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  return <>
   <Notice error={error}/>
+  {flow?.signed_at&&<Notice error={revisionResource.error}/>}
+  {flow?.signed_at&&!revisionResource.loading&&!revisionResource.error&&<SkylightRemovalRevision key={`${flow.revision}:${documentRevisions.map(row=>`${row.id}:${row.revision}`).join(',')}`} projectId={projectId} flow={flow} revisions={documentRevisions} onCreated={updateDocumentRevision}/>}
   {!QUOTATION_DISCOUNTS_ENABLED&&flow?.quotation.discount?.percent===5&&(editing||!!pricePreview)&&<p role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 print:hidden">{term('This saved quotation includes a 5% discount. Saving a revision will remove the discount.')}</p>}
   {needsRevision&&<p role="status" className="mb-5 rounded-md bg-amber-50 p-4 text-sm text-amber-900 print:hidden">{term(waiting?'Additional openings are being measured. Wait for submission before revising the quotation.':'Additional measurements received. Save a quotation revision before approval or contract signing.')}</p>}
   <div className="mb-5 flex flex-wrap gap-3 print:hidden">
@@ -425,7 +435,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
   {flow&&<section className="mt-6">
    {!editing&&missingCatalogSheets.length>0&&<p role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 print:hidden">{locale==='ar'?'لم تُرفق ورقة مواصفات وصورة من الكتالوج لهذه المنتجات: ':'Catalog specifications and product images are not attached for: '}{missingCatalogSheets.map(product=>term(product.name)+(product.systemModel?` · ${product.systemModel}`:'')).join('، ')}.{canEdit&&!archived?' '+(locale==='ar'?'افتح تعديل عرض السعر لاختيار أوراق الكتالوج المطابقة.':'Open Edit quotation to choose the matching catalog sheets.'):''}</p>}
    {!editing&&<div className="mb-5 flex flex-wrap items-end justify-between gap-3 print:hidden">
-    <label className="min-w-0 text-sm">{term("Quotation version")}<select disabled={busy||!!pricePreview} aria-label={term("Quotation version")} value={viewVersion} onChange={e=>{setViewVersion(e.target.value);setApproved(false);setDiscountPercent(QUOTATION_DISCOUNTS_ENABLED?flow.quotation.discount?.percent??0:0);setReplaceContract(false);}} className={field}><option value="current">{term('Revision {number} · Current',{number:formatNumber(flow.quotation.version??1)})}</option>{data.history?.map(h=><option key={h.version} value={h.version}>{term('Revision {number} · Superseded',{number:formatNumber(h.version)})}</option>)}</select></label>
+    <label className="min-w-0 text-sm">{term("Quotation version")}<select disabled={busy||!!pricePreview} aria-label={term("Quotation version")} value={viewVersion} onChange={e=>{setViewVersion(e.target.value);setApproved(false);setDiscountPercent(QUOTATION_DISCOUNTS_ENABLED?flow.quotation.discount?.percent??0:0);setReplaceContract(false);}} className={field}><option value="current">{term('Revision {number} · Current',{number:formatNumber(flow.quotation.version??1)})}</option>{documentRevisions.filter(row=>row.revision_reason==='skylight_removal').map(row=><option key={row.id} value={`document-${row.id}`}>{term('Quotation amendment {number}',{number:formatNumber(row.document_revision)})} · {term(row.superseded_at?'Superseded revision':row.status==='signed'?'Signed':row.status==='approved'?'Approved · Awaiting signature':'Awaiting approval')}</option>)}{data.history?.map(h=><option key={h.version} value={h.version}>{term('Revision {number} · Superseded',{number:formatNumber(h.version)})}</option>)}</select></label>
     {canEdit?<div className="flex flex-wrap gap-3"><button disabled={busy||!!pricePreview} className={button} onClick={()=>{clearActionError();setEditing(true);setViewVersion('current');setApproved(false);}}>{term("Edit quotation")}</button>{canUpdatePrices&&<button disabled={busy||!!pricePreview||discountChanged} className={secondary} onClick={()=>void updatePrices()}>{term(previewLoading?'Loading prices…':'Update prices')}</button>}</div>:waiting?null:<p className="text-sm text-slate-600">{term("Signed contract · Quotation locked")}</p>}
    </div>}
    {sellingSuggestion&&suggestedPricing&&<div className={suggestionHidden?'mb-5 print:hidden':'mb-5 rounded-lg border border-green-200 bg-green-50 p-4 sm:p-5 print:hidden'}>
@@ -456,17 +466,19 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
     <div className="mt-4 flex flex-wrap gap-3"><button disabled={busy||(flow.stage==='contract'&&!replaceContract)} className={button} onClick={()=>void updatePrices(true)}>{term(busy?'Saving…':'Save updated prices')}</button><button disabled={busy} className={secondary} onClick={()=>{setPricePreview(null);setReplaceContract(false);setError('');clearActionError();}}>{term('Cancel')}</button></div>
    </section>}
    {editing&&<p className="mb-3 text-sm text-slate-500 print:hidden">{term("Saved quotation below. Your draft changes will appear after saving.")}</p>}
+   {shownDocumentRevision&&<div className="mb-5 print:hidden"><Link href={`/contract/${projectId}`} className={`${secondary} inline-flex items-center`}>{term('Review and sign revised contract')}</Link></div>}
    {shown&&<DocumentPaper>
     <DocumentHeader kind="Quotation" number={reference} createdAt={shown.createdAt}/>
+    {shownDocumentRevision&&<p className="my-4 rounded-md border border-slate-300 p-3 text-sm font-semibold">{term(shownDocumentRevision.superseded_at?'Superseded revision':shownDocumentRevision.status==='signed'?'Signed quotation amendment':shownDocumentRevision.status==='approved'?'Approved quotation amendment · Awaiting signature':'Draft quotation amendment · Awaiting approval')}</p>}
     {archived&&<p className="my-5 border border-amber-400 bg-amber-50 p-3 font-semibold text-amber-900">{term("SUPERSEDED — For reference only. This quotation cannot be approved or signed.")}{archived.contract?' '+term('Contract {number} was also superseded.',{number:archived.contract.number}):''}</p>}
-    <DocumentParties client={data.client} project={{name:data.project.project_name,number:data.project.project_number,address:data.project.address,governorate:shown.governorate === undefined ? data.project.governorate : shown.governorate,branch:shown.branch === undefined ? data.project.branch : shown.branch}}/>
+    <DocumentParties client={shownDocumentRevision?.contract.client??data.client} project={shownDocumentRevision?{...shownDocumentRevision.contract.project,branch:shownDocumentRevision.contract.branch??shownDocumentRevision.contract.project.branch}:{name:data.project.project_name,number:data.project.project_number,address:data.project.address,governorate:shown.governorate === undefined ? data.project.governorate : shown.governorate,branch:shown.branch === undefined ? data.project.branch : shown.branch}}/>
     <OpeningSchedule quote={shown} areaBasis="billable" showAreaColors showOpeningAreaTotal colorDiscountPercent={QUOTATION_DISCOUNTS_ENABLED&&!archived&&!editing&&canUpdatePrices&&!pricePreview?discountPercent:undefined}/><p className="document-note">{term("Prepared from the recorded initial measurements and selected specifications. Contract terms are presented in the separate client contract.")}</p><DocumentFooter reference={reference}/>
     <QuotationCatalogSpecifications quote={shown} reference={reference}/>
    </DocumentPaper>}
    <div className="mt-6 flex flex-wrap gap-3 print:hidden">
     <button disabled={printing||editing||discountChanged} onClick={()=>void printQuotation()} className={secondary}>{term(printing?'Preparing print…':'Print quotation')}</button>
-    {!editing&&!archived&&!needsRevision&&flow.stage==='quotation'&&<div className="w-full border-t border-slate-200 pt-5"><label className="mb-4 flex items-center gap-3 text-sm"><input type="checkbox" disabled={busy||!!pricePreview||discountChanged} checked={approved} onChange={e=>setApproved(e.target.checked)}/>{term("The client approved this saved quotation.")}</label><button disabled={busy||!!pricePreview||discountChanged||!approved} onClick={()=>void act('approve')} className={button}>{term("Record client approval")}</button></div>}
-    {!editing&&!archived&&!needsRevision&&flow.stage==='approved'&&<section aria-label={term('Contract generation')} className={`${card} w-full space-y-4`}>
+    {!editing&&!archived&&!shownDocumentRevision&&!needsRevision&&flow.stage==='quotation'&&<div className="w-full border-t border-slate-200 pt-5"><label className="mb-4 flex items-center gap-3 text-sm"><input type="checkbox" disabled={busy||!!pricePreview||discountChanged} checked={approved} onChange={e=>setApproved(e.target.checked)}/>{term("The client approved this saved quotation.")}</label><button disabled={busy||!!pricePreview||discountChanged||!approved} onClick={()=>void act('approve')} className={button}>{term("Record client approval")}</button></div>}
+    {!editing&&!archived&&!shownDocumentRevision&&!needsRevision&&flow.stage==='approved'&&<section aria-label={term('Contract generation')} className={`${card} w-full space-y-4`}>
      <h2 className="font-semibold">{term('Choose the contract type')}</h2>
      <label className="block text-sm font-medium">{term('Contract type')}<select required disabled={busy||!!pricePreview} aria-label={term('Contract type')} aria-describedby={`contract-generation-help-${projectId}`} value={template} onChange={event=>setTemplate(event.target.value==='residential'||event.target.value==='commercial'?event.target.value:'')} className={`${field} block sm:max-w-sm`}>
       <option value="">{term('Choose contract type')}</option>

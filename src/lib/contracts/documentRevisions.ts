@@ -10,7 +10,7 @@ export type ContractDocumentRevision = {
  source_workflow_revision: number;
  source_signed_at: string | null;
  format_version: typeof CONTRACT_DOCUMENT_FORMAT;
- revision_reason?: 'opening_schedule' | 'client_name_correction';
+ revision_reason?: 'opening_schedule' | 'client_name_correction' | 'skylight_removal';
  superseded_at?: string | null;
  status: ContractDocumentRevisionStatus;
  revision: number;

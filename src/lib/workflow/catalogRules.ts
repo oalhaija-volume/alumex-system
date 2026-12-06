@@ -8,7 +8,7 @@ export function catalogKind(product: Pick<CatalogProduct, 'name' | 'category'>):
   if (['windows doors', 'windows and doors', 'reynaers system', 'aluman system', 'photocell doors', 'fiber cement', 'fibre cement'].includes(name)) return 'removed';
   if (name === 'skylight') return 'calculator';
   if (facadeNames.has(name)) return 'facade';
-  if (isCurtainWallArch(product) || isPushout(product) || ['photocell door', 'a swing door', 'swing door'].includes(name) || name.startsWith('photocell door ')) return 'standalone';
+  if (isCurtainWallArch(product) || isPushout(product) || isDiecut(product) || ['photocell door', 'a swing door', 'swing door'].includes(name) || name.startsWith('photocell door ')) return 'standalone';
   if (['louver', 'louvres', 'louvers', 'lift slide', 'lift and slide'].includes(name)) return 'opening';
   if (['sandblasted glass', 'low e glass', 'saint gobain glass'].includes(name)) return 'glass';
   if (isRollerShutter(product) || isShutterBox(product) || ['tilt turn', 'tilt and turn', 'glass film shades', 'glass film shading', 'georgian bars', 'georgien bars'].includes(name) || name.startsWith('hydraulic door closer')) return 'addon';
@@ -24,6 +24,7 @@ export function catalogKind(product: Pick<CatalogProduct, 'name' | 'category'>):
 export function isRollerShutter(product: Pick<CatalogProduct, 'name'>) { return /^roller shutters?(?:$| )/.test(key(product.name)) && !isShutterBox(product); }
 export function isShutterBox(product: Pick<CatalogProduct, 'name'>) { return ['roller shutter box', 'shutter box'].includes(key(product.name)); }
 export function isPushout(product: Pick<CatalogProduct, 'name'>) { return key(product.name) === 'curtain wall pushout'; }
+export function isDiecut(product: Pick<CatalogProduct, 'name'> | null | undefined) { return !!product && ['diecut', 'die cut', 'طبعة'].includes(key(product.name)); }
 export function isCurtainWallArch(product: Pick<CatalogProduct, 'name'>) { return key(product.name) === 'curtain wall arch'; }
 export function isCurtainWall(product: Pick<CatalogProduct, 'name'>) { return key(product.name) === 'curtain wall'; }
 export function isLouver(product: Pick<CatalogProduct, 'name'>) { return ['louver', 'louvres', 'louvers'].includes(key(product.name)); }
@@ -31,7 +32,7 @@ export function isAvailable(product: CatalogProduct) { return product.is_active 
 export function normalizeCatalogItem<T extends CatalogProduct>(product: T): T {
   const kind = catalogKind(product);
   const category = ({facade:'facade_service',standalone:'standalone_product',opening:'opening_product',glass:'glass_option',addon:'addon'} as Partial<Record<CatalogKind,string>>)[kind];
-  return {...product, category:category ?? product.category, unit:isRollerShutter(product) ? 'sqm' : isPushout(product) || isCurtainWallArch(product) ? 'item' : kind === 'facade' ? 'sqm' : product.unit, is_active:product.is_active && kind !== 'removed'};
+  return {...product, category:category ?? product.category, unit:isRollerShutter(product) ? 'sqm' : isPushout(product) || isCurtainWallArch(product) || isDiecut(product) ? 'item' : kind === 'facade' ? 'sqm' : product.unit, is_active:product.is_active && kind !== 'removed'};
 }
 export const catalogGroups: {kind:CatalogKind;label:string;description:string}[] = [
   {kind:'system',label:'Window & door systems',description:'Base products selected for measured window and door openings.'},

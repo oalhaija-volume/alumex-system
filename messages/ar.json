@@ -1362,6 +1362,9 @@
     "generating": "جاري الإنشاء..."
   },
   "terms": {
+    "Diecut": "طبعة",
+    "Enter the Diecut quantity in whole pieces.": "أدخل كمية الطبعة بعدد قطع صحيح.",
+    "Diecut total: {count} × {price} = {total}": "إجمالي الطبعة: {count} × {price} = {total}",
     "Review scheduled follow-ups and record the next action for each project.": "راجع المتابعات المجدولة وسجّل الإجراء التالي لكل مشروع.",
     "Showing {count} projects": "عرض {count} من المشاريع",
     "Close follow-up panel": "إغلاق لوحة المتابعة",

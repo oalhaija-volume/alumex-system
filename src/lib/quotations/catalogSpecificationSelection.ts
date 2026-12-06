@@ -73,7 +73,7 @@ export const catalogSpecificationIds: readonly string[] = Object.freeze(catalogA
 const supportedSpecifications = new Set(catalogSpecificationIds);
 
 function excluded(name: string): boolean {
- return /push[\s-]*out|\barch(?:es|ed)?\b|\barcs?\b|\bcurv(?:e[sd]?|ing)\b|^\s*(?:louver|louvers|louvres)\s*$|تقويس|مقوس|منحني|منحنى|أقواس|اقواس|قوس/i.test(name.normalize('NFKC'));
+ return /push[\s-]*out|\barch(?:es|ed)?\b|\barcs?\b|\bcurv(?:e[sd]?|ing)\b|^\s*(?:louver|louvers|louvres|die[\s-]*cut|طبعة)\s*$|تقويس|مقوس|منحني|منحنى|أقواس|اقواس|قوس/i.test(name.normalize('NFKC'));
 }
 
 type SpecificationQuote = Pick<QuoteSnapshot, 'lines' | 'additionalItems'>;

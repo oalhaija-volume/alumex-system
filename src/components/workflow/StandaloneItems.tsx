@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
-import { catalogKind, isCurtainWall, isCurtainWallArch, isPushout } from '@/lib/workflow/catalogRules';
+import { catalogKind, isCurtainWall, isCurtainWallArch, isDiecut, isPushout } from '@/lib/workflow/catalogRules';
 import { additionalOptions, facadeAddonOptions, isFrontek, isQuotationProductRateEditable, quotationChargeTotal, CURTAIN_WALL_ARCH_PRICE, type AdditionalChoice, type SurfaceMeasurement, type CatalogItem, type QuotationPricingPolicy } from '@/lib/workflow/pricing';
 import { card, field, secondary } from './ui';
 import { CurtainWallGlassTypeField } from './CurtainWallGlassTypeField';
@@ -20,11 +20,13 @@ export function StandaloneItems({items,catalog,onChange,recordedAreas=[],focusRe
  const rateLabel=(product:CatalogItem)=>product.unit_price>0?`${formatMoney(product.unit_price)} / ${term(product.unit)}`:term('Price required');
  return <section className={`${card} space-y-5`}>
   <div><h2 className="font-semibold">{term('Standalone products, project add-ons & facade services')}</h2><p className="mt-2 text-sm text-slate-500">{term('Enter total m² for Frontek, measured dimensions for other facade services, and the appropriate quantity for project products and add-ons.')}</p></div>
-  <label className="block text-sm">{term('Add product or service')}<select ref={productPicker} aria-label={term('Add product or service')} className={field} value="" onChange={e=>{const product=products.find(p=>p.id===e.target.value);if(product)onChange([...items,{id:product.id,quantity:isFrontek(product)?0:1,...(isFrontek(product)?{areaInput:'total' as const}:catalogKind(product)==='facade'?{measurements:recordedAreas.length?recordedAreas.map(a=>({...a})):[{label:'',width:0,height:0,quantity:1}]}:{}),extras:[]}]);}}><option value="">{term('Choose from the price catalog')}</option>{products.filter(p=>!items.some(item=>item.id===p.id)).map(p=><option key={p.id} value={p.id}>{term(p.name)} · {rateLabel(p)}</option>)}</select></label>
+  <label className="block text-sm">{term('Add product or service')}<select ref={productPicker} aria-label={term('Add product or service')} className={field} value="" onChange={e=>{const product=products.find(p=>p.id===e.target.value);if(product)onChange([...items,{id:product.id,quantity:isFrontek(product)||isDiecut(product)?0:1,...(isFrontek(product)?{areaInput:'total' as const}:catalogKind(product)==='facade'?{measurements:recordedAreas.length?recordedAreas.map(a=>({...a})):[{label:'',width:0,height:0,quantity:1}]}:{}),extras:[]}]);}}><option value="">{term('Choose from the price catalog')}</option>{products.filter(p=>!items.some(item=>item.id===p.id)).map(p=><option key={p.id} value={p.id}>{term(p.name)} · {rateLabel(p)}</option>)}</select></label>
   {items.map(item=>{
    const product=products.find(p=>p.id===item.id)??catalog.find(p=>p.id===item.id);
    const facade=product&&catalogKind(product)==='facade';
    const frontek=isFrontek(product);
+   const diecut=isDiecut(product);
+   const validCount=Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=1000000;
    const validArea=Number.isFinite(item.quantity)&&item.quantity>0&&item.quantity<=1000000;
    const areas=item.measurements??[];
    const extras=item.extras??[];
@@ -53,7 +55,8 @@ export function StandaloneItems({items,catalog,onChange,recordedAreas=[],focusRe
       </div>
      </fieldset>)}
      <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" disabled={areas.length>=100} className={secondary} onClick={()=>update(item.id,{measurements:[...areas,{label:'',width:0,height:0,quantity:1}]})}>{term('+ Add measured area')}</button><p className="text-sm font-semibold">{term('Total area')}: {formatNumber(areas.reduce((sum,a)=>sum+a.width*a.height*a.quantity,0),3)} {term('m²')}</p></div>
-    </>:<label className="block text-sm">{term(product&&isPushout(product)?'Number of pushouts':product?.unit==='sqm'?'Area (m²)':product?.unit==='meter'?'Length (m)':'Quantity')}<input aria-label={term('{name} project quantity',{name:term(product?.name)})} className={`${field} block max-w-40`} type="number" min={product?.unit==='item'?1:0.01} max="1000000" step={product?.unit==='item'?1:0.01} value={item.quantity||''} onChange={e=>update(item.id,{quantity:Number(e.target.value)})}/></label>}
+    </>:<label className="block text-sm">{term(product&&isPushout(product)?'Number of pushouts':product?.unit==='sqm'?'Area (m²)':product?.unit==='meter'?'Length (m)':'Quantity')}<input required={diecut} aria-invalid={diecut?!validCount:undefined} aria-describedby={diecut?`diecut-quantity-help-${item.id}`:undefined} aria-label={term('{name} project quantity',{name:term(product?.name)})} className={`${field} block max-w-40`} type="number" inputMode={product?.unit==='item'?'numeric':'decimal'} min={product?.unit==='item'?1:0.01} max="1000000" step={product?.unit==='item'?1:0.01} value={item.quantity||''} onChange={e=>update(item.id,{quantity:Number(e.target.value)})}/></label>}
+    {diecut&&<div className="space-y-2 text-sm text-slate-700"><p id={`diecut-quantity-help-${item.id}`}>{term('Enter the Diecut quantity in whole pieces.')}</p>{validCount&&displayTotal(item.quantity)!==null&&<p role="status" className="font-semibold text-slate-900">{term('Diecut total: {count} × {price} = {total}',{count:formatNumber(item.quantity),price:formatMoney(unitRate!),total:formatMoney(displayTotal(item.quantity)!)})}</p>}</div>}
     {product&&(isCurtainWallArch(product)||isPushout(product))&&<p className="text-xs leading-5 text-slate-600">{term('Enter the total quantity for the whole project. This quantity is independent of curtain wall counts and areas.')}</p>}
     {product&&isPushout(product)&&<div className="space-y-1 text-sm text-blue-900"><p>{term('Pushouts are priced per piece, independently of the curtain wall area.')}</p>{Number.isSafeInteger(item.quantity)&&item.quantity>0&&item.quantity<=1000000&&displayTotal(item.quantity)!==null&&<p className="font-semibold">{term('Pushout total: {count} × {price} = {total}',{count:formatNumber(item.quantity),price:formatMoney(unitRate!),total:formatMoney(displayTotal(item.quantity)!)})}</p>}</div>}
     {!!allowed.length&&<label className="block text-sm">{term('Facade add-on')}<select aria-label={term('Facade add-on')} className={field} value="" onChange={e=>{if(e.target.value)update(item.id,{extras:[...extras,{id:e.target.value,quantity:1}]});}}><option value="">{term('Choose add-on')}</option>{allowed.filter(p=>!extras.some(e=>e.id===p.id)).map(p=><option key={p.id} value={p.id}>{term(p.name)} · {rateLabel(p)}</option>)}</select></label>}

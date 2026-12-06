@@ -1362,6 +1362,9 @@
     "generating": "Generating..."
   },
   "terms": {
+    "Diecut": "Diecut",
+    "Enter the Diecut quantity in whole pieces.": "Enter the Diecut quantity in whole pieces.",
+    "Diecut total: {count} × {price} = {total}": "Diecut total: {count} × {price} = {total}",
     "Review scheduled follow-ups and record the next action for each project.": "Review scheduled follow-ups and record the next action for each project.",
     "Showing {count} projects": "Showing {count} projects",
     "Close follow-up panel": "Close follow-up panel",

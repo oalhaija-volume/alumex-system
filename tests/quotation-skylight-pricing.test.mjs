@@ -200,8 +200,8 @@ test('catalog refresh of a legacy quotation does not invent a skylight charge',(
  assert.equal(refreshed.skylightsPricedSeparately,true);
 });
 
-test('skylights retain the existing database exclusion policy',()=>{
- assert.throws(()=>normalizeExcludedOpeningIds([skylight],[skylight.id]));
+test('recorded skylights support quotation-only exclusions without changing their measurements',()=>{
+ assert.deepEqual(normalizeExcludedOpeningIds([skylight],[skylight.id]),[skylight.id]);
  assert.throws(()=>normalizeExcludedOpeningIds([{...skylight,opening_type:'Facade'}],[skylight.id]));
  assert.deepEqual(skylight,{id:'roof',floor:'F3',room:'Atrium',width:73,height:252,quantity:1,opening_type:'Skylight',opening_direction:null});
 });

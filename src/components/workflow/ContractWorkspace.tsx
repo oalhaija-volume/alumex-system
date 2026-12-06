@@ -154,6 +154,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
    </div>
   </section>}
   <div className={editingDetails?'print:hidden':undefined}><DocumentPaper>
+   {(flow.stage==='quotation'||flow.stage==='approved')&&!flow.signed_at&&<p role="status" data-contract-draft className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950 print:border-black print:bg-white print:text-black">{term('Revised copy · Awaiting approval and new signature')}</p>}
    {!sourceDocument&&<DocumentHeader kind="Contract" number={contract.number} createdAt={contract.createdAt}/>}
    {agreement?<Agreement2027Document contract={contract} signedAt={flow.signed_at} evidence={flow.evidence}/>:<>
     <DocumentParties client={contract.client} project={{...contract.project,branch:contract.branch??contract.project.branch}}/>

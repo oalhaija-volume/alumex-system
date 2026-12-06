@@ -41,13 +41,13 @@ const choices = openings.map((opening, index) => ({
 }));
 const original = () => pricing.priceQuotation(openings, choices, catalog, 'original-author');
 
-function fixture({ role = 'Indoor Sales', stage = 'quotation', signed = false, status = 'quotation_in_progress', excluded = [], additionalState = null, missingFlow = false } = {}) {
+function fixture({ role = 'Indoor Sales', stage = 'quotation', signed = false, status = 'quotation_in_progress', excluded = [], additionalState = null, missingFlow = false, measured = openings, selected = choices, priceCatalog = catalog } = {}) {
   const calls = [], reads = [];
   const project = {
     id: projectId, branch: 'Karkh', building_type: 'commercial_building', project_name: 'Removal fixture',
     project_number: 'PRJ-REMOVE', created_by: 'outdoor', sales_status: status, additional_openings_state: additionalState,
   };
-  const snapshot = original();
+  const snapshot = pricing.priceQuotation(measured, selected, priceCatalog, 'original-author');
   if (excluded.length) {
     snapshot.lines = snapshot.lines.filter(line => !excluded.includes(line.opening.id));
     snapshot.excludedOpeningIds = [...excluded];
@@ -58,7 +58,7 @@ function fixture({ role = 'Indoor Sales', stage = 'quotation', signed = false, s
     contract: stage === 'contract' ? { quotation: structuredClone(snapshot) } : null,
     signed_at: signed ? '2026-11-04T08:00:00Z' : null,
   };
-  const tables = { projects: [project], openings: structuredClone(openings), sales_workflows: missingFlow ? [] : [stored], product_price_settings: structuredClone(catalog) };
+  const tables = { projects: [project], openings: structuredClone(measured), sales_workflows: missingFlow ? [] : [stored], product_price_settings: structuredClone(priceCatalog) };
   const admin = {
     from(table) {
       const filters = [];
@@ -104,7 +104,8 @@ test('quotation exclusions accept only unique IDs of current quotable measuremen
   const existing = [...openings, { ...openings[0], id: ids[3], opening_type: 'Facade' }, { ...openings[0], id: ids[4], opening_type: 'Skylight' }];
   assert.deepEqual(normalizeExcludedOpeningIds(existing), []);
   assert.deepEqual(normalizeExcludedOpeningIds(existing, [ids[2], ids[0]]), [ids[2], ids[0]]);
-  for (const invalid of [null, {}, '', [null], [ids[0], ids[0]], [ids[3]], [ids[4]], [ids[5]]]) {
+  assert.deepEqual(normalizeExcludedOpeningIds(existing, [ids[4], ids[0]]), [ids[4], ids[0]]);
+  for (const invalid of [null, {}, '', [null], [ids[0], ids[0]], [ids[3]], [ids[5]]]) {
     assert.throws(() => normalizeExcludedOpeningIds(existing, invalid));
   }
 });
@@ -131,6 +132,65 @@ test('removing the first opening preserves the remaining opening-specific rates 
   assert.deepEqual(x.calls[0].args.p_payload.lines, original().lines.slice(1));
 });
 
+function curtainWallFixture(excluded = []) {
+  const measured = openings.map((opening, index) => index === 1 ? {
+    ...opening, opening_type: 'Curtain Wall', opening_direction: null, width: 300, height: 200,
+    has_arch: true, curtain_wall_capture: { note: 'Keep the site drawing and photo', photo: 'original-photo' },
+  } : opening);
+  const selected = choices.map((choice, index) => index === 1 ? {
+    openingId: choice.openingId, systemId: 'curtain', systemRate: 275000, glassId: 'glass',
+    curtainWallGlassType: 'double', hasCurtainWallArch: true, curtainWallArchRate: 175000,
+    extras: [{ id: 'pushout', quantity: 2, unitRate: 85000 }],
+  } : choice);
+  const priceCatalog = [...catalog,
+    { id: 'curtain', name: 'Curtain Wall', category: 'facade_service', unit: 'sqm', unit_price: 250000, is_active: true },
+    { id: 'pushout', name: 'Curtain Wall Pushout', category: 'standalone_product', unit: 'item', unit_price: 90000, is_active: true },
+  ];
+  return { ...fixture({ measured, selected, priceCatalog, excluded }), selected, measured, priceCatalog };
+}
+
+test('Indoor Sales removes a measured Curtain Wall together with its glass, pushouts and arch without changing other openings or the saved snapshot', async () => {
+  const x = curtainWallFixture();
+  const before = structuredClone(x.tables);
+  const previous = before.sales_workflows[0].quotation;
+  const wall = previous.lines.find(line => line.opening.id === ids[1]);
+  assert.equal(wall.system.rate, 275000);
+  assert.equal(wall.curtainWallGlassType, 'double');
+  assert.deepEqual(wall.extras.map(extra => extra.id), ['pushout', pricing.CURTAIN_WALL_ARCH_ID]);
+
+  assert.equal((await x.post(removal)).status, 200);
+  assert.equal(x.calls.length, 1);
+  const { name, args } = x.calls[0];
+  assert.equal(name, 'advance_sales_flow', 'Removal must use the transaction that archives the preceding quotation revision');
+  assert.equal(args.p_actor, actorId);
+  assert.equal(args.p_revision, 4);
+  assert.deepEqual(args.p_payload.excludedOpeningIds, [ids[1]]);
+  assert.deepEqual(args.p_payload.lines, previous.lines.filter(line => line.opening.id !== ids[1]));
+  assert.equal(args.p_payload.total, previous.total - wall.total);
+  assert.deepEqual(args.p_payload.additionalItems, []);
+  assert.deepEqual(x.tables, before, 'Measurements, site captures and the previous quotation snapshot must remain intact');
+});
+
+test('Indoor Sales restores a removed measured Curtain Wall with its chosen rate, glass type, pushouts and arch', async () => {
+  const x = curtainWallFixture([ids[1]]);
+  const before = structuredClone(x.tables);
+  assert.equal((await x.post({ ...removal, excludedOpeningIds: [], choices: x.selected })).status, 200);
+  assert.equal(x.calls.length, 1);
+  const restored = x.calls[0].args.p_payload;
+  const expected = pricing.priceQuotation(x.measured, x.selected, x.priceCatalog, 'original-author');
+  assert.deepEqual(restored.excludedOpeningIds ?? [], []);
+  assert.deepEqual(restored.lines, expected.lines);
+  assert.equal(restored.total, expected.total);
+  const wall = restored.lines.find(line => line.opening.id === ids[1]);
+  assert.equal(wall.system.rate, 275000);
+  assert.equal(wall.curtainWallGlassType, 'double');
+  assert.deepEqual(wall.extras.map(extra => [extra.id, extra.rate, extra.quantity]), [
+    ['pushout', 85000, 4], [pricing.CURTAIN_WALL_ARCH_ID, 175000, 2],
+  ]);
+  assert.deepEqual(restored.lines.filter(line => line.opening.id !== ids[1]), before.sales_workflows[0].quotation.lines);
+  assert.deepEqual(x.tables, before, 'Restoring must preserve measurements and the preceding removed-opening snapshot');
+});
+
 for (const invalid of [null, '', {}, [null], [3], [ids[0], ids[0]], [ids[5]], ['not-an-opening']]) {
   test(`invalid quotation exclusions fail before the save transaction: ${JSON.stringify(invalid)}`, async () => {
     const x = fixture();
@@ -139,10 +199,9 @@ for (const invalid of [null, '', {}, [null], [3], [ids[0], ids[0]], [ids[5]], ['
   });
 }
 
-test('excluded IDs cannot refer to a new unsaved draft opening, facade, or separately priced skylight', async () => {
+test('excluded IDs cannot refer to a new unsaved draft opening or a recorded facade', async () => {
   for (const row of [
     { ...openings[0], id: ids[3], opening_type: 'Facade', work_area: 'facade', facade_number: 1 },
-    { ...openings[0], id: ids[3], opening_type: 'Skylight' },
   ]) {
     const x = fixture();
     x.tables.openings.push(row);
@@ -176,15 +235,16 @@ test('removing every opening requires another billable product or facade service
 test('a new quotation opening can be saved alongside an excluded measured opening', async () => {
   const x = fixture();
   const draft = { id: ids[3], floor: 'GF', room: 'Kitchen', width: 120, height: 100, structuralType: 'Window', openingType: 'Sliding' };
-  assert.equal((await x.post({ ...removal, newOpenings: [draft], choices: [...removal.choices, { openingId: draft.id, systemId: 'system', extras: [] }] })).status, 200);
+  assert.equal((await x.post({ ...removal, newOpenings: [draft], choices: [...removal.choices, { openingId: draft.id, systemId: 'system', systemModel: 'A16', extras: [] }] })).status, 200);
   assert.deepEqual(x.calls[0].args.p_payload.lines.map(line => line.opening.id), [ids[0], ids[2], draft.id]);
   assert.deepEqual(x.calls[0].args.p_payload.excludedOpeningIds, [ids[1]]);
 });
 
 test('explicitly restoring a removed opening saves it with its own chosen pricing', async () => {
   const x = fixture({ excluded: [ids[1]] });
-  assert.equal((await x.post({ ...removal, excludedOpeningIds: [], choices })).status, 200);
-  assert.deepEqual(x.calls[0].args.p_payload.lines, original().lines);
+  const restoredChoices = choices.map(choice => choice.openingId === ids[1] ? { ...choice, systemModel: 'A16' } : choice);
+  assert.equal((await x.post({ ...removal, excludedOpeningIds: [], choices: restoredChoices })).status, 200);
+  assert.deepEqual(x.calls[0].args.p_payload.lines, pricing.priceQuotation(openings, restoredChoices, catalog, 'original-author').lines);
   assert.deepEqual(x.calls[0].args.p_payload.excludedOpeningIds ?? [], []);
 });
 
@@ -199,18 +259,102 @@ test('an older client omitting exclusions keeps the current removal instead of s
 
 test('a first quotation can exclude a measured opening without deleting it', async () => {
   const x = fixture({ missingFlow: true, status: 'ready_for_quotation' });
-  assert.equal((await x.post({ ...removal, revision: 0 })).status, 200);
+  assert.equal((await x.post({ ...removal, revision: 0, choices: removal.choices.map(choice => ({ ...choice, systemModel: 'A16' })) })).status, 200);
   assert.deepEqual(x.calls[0].args.p_payload.excludedOpeningIds, [ids[1]]);
   assert.equal(x.tables.openings.length, 3);
 });
 
-test('removal retains recorded facade metadata and separately priced skylight information', async () => {
+test('removal retains recorded facade metadata and includes the entered skylight price', async () => {
   const x = fixture();
   const facade = { ...openings[0], id: ids[3], opening_type: 'Facade', work_area: 'facade', facade_number: 1 };
   x.tables.openings.push(facade, { ...openings[0], id: ids[4], opening_type: 'Skylight' });
-  assert.equal((await x.post(removal)).status, 200);
+  assert.equal((await x.post({ ...removal, choices: [...removal.choices, { openingId: ids[4], systemId: '', skylightUnitPrice: 1_250_000, extras: [] }] })).status, 200);
   assert.deepEqual(x.calls[0].args.p_payload.facadeMeasurements, [facade]);
-  assert.equal(x.calls[0].args.p_payload.skylightsPricedSeparately, true);
+  const skylight = x.calls[0].args.p_payload.lines.find(line => line.opening.id === ids[4]);
+  assert.equal(skylight.system.rate, 1_250_000);
+  assert.equal(skylight.total, 1_250_000);
+  assert.equal(x.calls[0].args.p_payload.skylightsPricedSeparately, undefined);
+});
+
+function skylightFixture({ priced = false, excluded = [], stage = 'quotation', status = 'quotation_in_progress' } = {}) {
+  const skylights = [ids[3], ids[4]].map((id, index) => ({
+    ...openings[0], id, width: 202 + index * 170, height: 142 + index * 56,
+    opening_type: 'Skylight', opening_direction: null,
+    skylight_capture: { drawing: `original-drawing-${index}`, photo: `original-photo-${index}` },
+  }));
+  const selected = [...choices, ...skylights.map((opening, index) => ({
+    openingId: opening.id, systemId: '', extras: [], ...(priced ? { skylightUnitPrice: 5610000 - index * 178000 } : {}),
+  }))];
+  return { ...fixture({ measured: [...openings, ...skylights], selected, excluded, stage, status }), skylights, selected };
+}
+
+for (const priced of [false, true]) {
+  test(`Indoor Sales removes two saved ${priced ? 'priced' : 'TBD'} Skylights without deleting measurements, media or other opening prices`, async () => {
+    const x = skylightFixture({ priced, stage: 'approved', status: 'quotation_approved' });
+    const before = structuredClone(x.tables);
+    const quotation = before.sales_workflows[0].quotation;
+    const excluded = x.skylights.map(opening => opening.id);
+    const result = await x.post({ action: 'save', revision: 4, choices, excludedOpeningIds: excluded, additionalItems: [] });
+    assert.equal(result.status, 200);
+    assert.equal(x.calls.length, 1);
+    const { name, args } = x.calls[0];
+    assert.equal(name, 'advance_sales_flow');
+    assert.equal(args.p_actor, actorId);
+    assert.equal(args.p_revision, 4);
+    assert.deepEqual(args.p_payload.excludedOpeningIds, excluded);
+    assert.deepEqual(args.p_payload.lines, quotation.lines.filter(line => !excluded.includes(line.opening.id)));
+    assert.equal(args.p_payload.total, quotation.total - quotation.lines.filter(line => excluded.includes(line.opening.id)).reduce((sum, line) => sum + line.total, 0));
+    assert.equal(pricing.hasPendingSkylightPrices(args.p_payload), false);
+    assert.deepEqual(x.tables, before, 'The previous quotation and original Skylight measurements, photos and drawings remain intact');
+  });
+
+  test(`Indoor Sales restores a removed ${priced ? 'priced' : 'TBD'} Skylight and preserves its entered price state`, async () => {
+    const x = skylightFixture({ priced, excluded: [ids[3], ids[4]] });
+    const before = structuredClone(x.tables);
+    const result = await x.post({ action: 'save', revision: 4, choices: x.selected, excludedOpeningIds: [], additionalItems: [] });
+    assert.equal(result.status, 200);
+    assert.equal(x.calls.length, 1);
+    const quotation = x.calls[0].args.p_payload;
+    assert.deepEqual(quotation.excludedOpeningIds ?? [], []);
+    assert.deepEqual(quotation.lines, pricing.priceQuotation([...openings, ...x.skylights], x.selected, catalog, 'original-author').lines);
+    assert.equal(pricing.hasPendingSkylightPrices(quotation), !priced);
+    assert.deepEqual(x.tables, before);
+  });
+}
+
+test('an older client preserves saved Skylight exclusions instead of restoring removed TBD lines', async () => {
+  const x = skylightFixture({ excluded: [ids[3], ids[4]] });
+  assert.equal((await x.post({ action: 'save', revision: 4, choices, additionalItems: [] })).status, 200);
+  assert.deepEqual(x.calls[0].args.p_payload.excludedOpeningIds, [ids[3], ids[4]]);
+  assert.deepEqual(x.calls[0].args.p_payload.lines, x.stored.quotation.lines);
+});
+
+test('Skylight exclusions reject foreign projects, duplicate IDs and overlap with quoted lines', async () => {
+  for (const exclusions of [[ids[5]], [ids[3], ids[3]], [ids[3]]]) {
+    const x = skylightFixture();
+    x.tables.openings.push({ ...x.skylights[0], id: ids[5], project_id: 'ffffffff-ffff-4fff-8fff-ffffffffffff' });
+    assert.equal((await x.post({ action: 'save', revision: 4, choices: x.selected, excludedOpeningIds: exclusions, additionalItems: [] })).status, 400);
+    assert.equal(x.calls.length, 0);
+  }
+});
+
+test('saved Skylight removal patches only exclusion eligibility and preserves the legacy measured-set exemption', () => {
+  const migration = readFileSync(new URL('../supabase/migrations/20261206030000_saved_skylight_quotation_removal.sql', import.meta.url), 'utf8');
+  const reviewed = readFileSync(new URL('./fixtures/history-aware-quotation-workflow.sql', import.meta.url), 'utf8');
+  const predecessor = migration.match(/predecessor text := \$previous\$([\s\S]*?)\$previous\$;/)?.[1];
+  const replacement = migration.match(/replacement text := \$replacement\$([\s\S]*?)\$replacement\$;/)?.[1];
+  assert.ok(predecessor && replacement);
+  assert.equal(reviewed.split(predecessor).length, 2, 'Only the exclusion lookup is eligible for replacement');
+  assert.equal(reviewed.split(replacement).length, 1);
+  assert.equal(replacement, predecessor.replace("o.opening_type is distinct from 'Skylight' and ", ''));
+  const patched = reviewed.replace(predecessor, replacement);
+  assert.equal(patched.replace(replacement, predecessor), reviewed);
+  for (const guard of migration.matchAll(/\$guard\$([\s\S]*?)\$guard\$/g)) assert.ok(patched.includes(guard[1]), guard[1]);
+  assert.match(migration, /cardinality\(string_to_array\(definition,predecessor\)\)=1\s+and cardinality\(string_to_array\(definition,replacement\)\)=2 then\s+return;/);
+  assert.match(migration, /cardinality\(string_to_array\(definition,predecessor\)\)<>2\s+or cardinality\(string_to_array\(definition,replacement\)\)<>1 then/);
+  assert.equal((migration.match(/^\s*execute\s/gm) ?? []).length, 1);
+  assert.match(migration, /execute replace\(definition,predecessor,replacement\);/);
+  assert.doesNotMatch(migration, /\b(?:drop|alter|create)\s+table\b|\b(?:grant|revoke)\b/i);
 });
 
 for (const role of ['Outdoor Sales', 'HR', 'Operations Manager']) test(`${role} cannot remove a quotation opening`, async () => {

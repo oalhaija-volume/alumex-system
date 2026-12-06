@@ -3,7 +3,7 @@ import type { MeasuredOpening } from './pricing';
 
 // Removal changes the quotation only. Recorded site measurements remain intact.
 export function normalizeExcludedOpeningIds(existing: MeasuredOpening[], input: unknown = []): string[] {
- const eligible = new Set(existing.filter(opening => opening.opening_type !== 'Facade' && opening.opening_type !== 'Skylight').map(opening => opening.id));
+ const eligible = new Set(existing.filter(opening => opening.opening_type !== 'Facade').map(opening => opening.id));
  if (!Array.isArray(input) || input.some(id => typeof id !== 'string' || !eligible.has(id)) || new Set(input).size !== input.length) {
   throw new Error('Invalid removed openings. Reload the quotation.');
  }

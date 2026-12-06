@@ -4,8 +4,9 @@ do $$
 declare
   indoor uuid:=gen_random_uuid(); manager uuid:=gen_random_uuid(); outdoor uuid:=gen_random_uuid(); other_branch uuid:=gen_random_uuid(); inactive uuid:=gen_random_uuid();
   site uuid:=gen_random_uuid(); foreign_site uuid:=gen_random_uuid(); legacy_site uuid:=gen_random_uuid(); legacy_id uuid:=gen_random_uuid(); client uuid;
-  window_id uuid:=gen_random_uuid(); curtain_id uuid:=gen_random_uuid(); louver_id uuid:=gen_random_uuid(); skylight_id uuid:=gen_random_uuid(); facade_id uuid:=gen_random_uuid(); foreign_id uuid:=gen_random_uuid(); added_id uuid:=gen_random_uuid();
+  window_id uuid:=gen_random_uuid(); curtain_id uuid:=gen_random_uuid(); louver_id uuid:=gen_random_uuid(); skylight_id uuid:=gen_random_uuid(); facade_id uuid:=gen_random_uuid(); foreign_id uuid:=gen_random_uuid(); foreign_skylight_id uuid:=gen_random_uuid(); added_id uuid:=gen_random_uuid();
   quote jsonb; removed jsonb; proposed jsonb; original_rows jsonb; rows_before jsonb; old_quote jsonb; old_contract jsonb; history_before integer;
+  skylight_quote jsonb; skylight_line jsonb; skylight_price integer;
   flow public.sales_workflows; previous_flow public.sales_workflows; invalid record;
 begin
   insert into auth.users(id,email) values
@@ -26,7 +27,8 @@ begin
       (louver_id,site,'OP-'||louver_id,'F1','Office',100,100,1,'Louver','Hinged','ready',outdoor,false,'internal',null,null,null),
       (skylight_id,site,'OP-'||skylight_id,'Roof','Office',100,100,1,'Skylight',null,'ready',outdoor,false,'internal',null,null,'{"drawing":"original-drawing","sections":[]}'),
       (facade_id,site,'OP-'||facade_id,'Whole building','Facade 1',1650,390,1,'Facade',null,'ready',outdoor,false,'facade',1,null,null),
-      (foreign_id,foreign_site,'OP-'||foreign_id,'GF','Office',100,100,1,'Window','Sliding','ready',outdoor,false,'internal',null,null,null);
+      (foreign_id,foreign_site,'OP-'||foreign_id,'GF','Office',100,100,1,'Window','Sliding','ready',outdoor,false,'internal',null,null,null),
+      (foreign_skylight_id,foreign_site,'OP-'||foreign_skylight_id,'Roof','Office',100,100,1,'Skylight',null,'ready',outdoor,false,'internal',null,null,null);
   update projects set sales_status='ready_for_quotation',status='Quotation' where id=site;
   select jsonb_build_object('total',300000,'subtotal',300000,'branch','Karkh','additionalItems','[]'::jsonb,
     'facadeMeasurements',(select jsonb_agg(to_jsonb(o)) from openings o where o.id=facade_id),
@@ -50,6 +52,31 @@ begin
   assert jsonb_array_length(flow.quotation->'lines')=3,'Restoring a measured opening failed';
   assert (select quotation->'excludedOpeningIds'=jsonb_build_array(curtain_id) from quotation_revisions where project_id=site and version=2),'Removed-opening revision history changed';
 
+  -- Saved Skylights can be removed whether their entered price is TBD or known.
+  -- Their source measurements and media, other prices and preceding versions stay intact.
+  for skylight_price in select value from (values (0),(125000)) prices(value) loop
+    skylight_line:=jsonb_build_object('opening',(select to_jsonb(o) from openings o where o.id=skylight_id),
+      'area',1,'total',skylight_price,'glass',null,'extras','[]'::jsonb,
+      'system',jsonb_build_object('id','skylight:'||skylight_id,'name','Skylight','unit','item',
+        'quantity',1,'rate',skylight_price,'total',skylight_price,'rateSource','quotation')
+        ||case when skylight_price=0 then '{"pricePending":true}'::jsonb else '{}'::jsonb end);
+    skylight_quote:=quote||jsonb_build_object('lines',(quote->'lines')||jsonb_build_array(skylight_line),
+      'total',300000+skylight_price,'subtotal',300000+skylight_price,'excludedOpeningIds','[]'::jsonb);
+    flow:=advance_sales_flow(site,'save',flow.revision,skylight_quote,indoor);
+    old_quote:=flow.quotation;
+    flow:=advance_sales_flow(site,'save',flow.revision,quote||jsonb_build_object('excludedOpeningIds',jsonb_build_array(skylight_id)),indoor);
+    assert flow.quotation->'excludedOpeningIds'=jsonb_build_array(skylight_id),'Saved Skylight exclusion was not persisted';
+    assert flow.quotation->'lines'=quote->'lines' and flow.quotation->'total'=quote->'total','Skylight removal changed other prices';
+    assert (select quotation=old_quote from quotation_revisions where project_id=site and version=(old_quote->>'version')::integer),'Skylight removal changed its preceding snapshot';
+    assert (select jsonb_agg(to_jsonb(o) order by o.id)=original_rows from openings o where o.project_id=site),'Skylight removal changed measurements or media';
+    flow:=advance_sales_flow(site,'save',flow.revision,skylight_quote,indoor);
+    assert flow.quotation->'lines'=skylight_quote->'lines','Restoring a Skylight changed its price or specifications';
+    assert public.quotation_has_pending_skylights(flow.quotation)=(skylight_price=0),'Restoring a Skylight changed its TBD price state';
+  end loop;
+  -- Legacy snapshots can still omit separately priced Skylights without exclusions.
+  flow:=advance_sales_flow(site,'save',flow.revision,quote,indoor);
+  assert flow.quotation->'lines'=quote->'lines','Legacy separately priced Skylight compatibility changed';
+
   previous_flow:=flow;
   select count(*) into history_before from quotation_revisions where project_id=site;
   for invalid in select * from (values
@@ -62,7 +89,9 @@ begin
     ('duplicate item',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(curtain_id,curtain_id)),'Invalid removed openings. Reload the quotation.'),
     ('unknown item',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(gen_random_uuid())),'Invalid removed openings. Reload the quotation.'),
     ('foreign item',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(foreign_id)),'Invalid removed openings. Reload the quotation.'),
-    ('unpriced skylight',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(skylight_id)),'Invalid removed openings. Reload the quotation.'),
+    ('foreign skylight',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(foreign_skylight_id)),'Invalid removed openings. Reload the quotation.'),
+    ('duplicate skylight',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(skylight_id,skylight_id)),'Invalid removed openings. Reload the quotation.'),
+    ('skylight overlap',skylight_quote||jsonb_build_object('excludedOpeningIds',jsonb_build_array(skylight_id)),'Invalid removed openings. Reload the quotation.'),
     ('facade item',removed||jsonb_build_object('excludedOpeningIds',jsonb_build_array(facade_id)),'Invalid removed openings. Reload the quotation.'),
     ('line overlap',quote||jsonb_build_object('excludedOpeningIds',jsonb_build_array(curtain_id)),'Invalid removed openings. Reload the quotation.'),
     ('silent omission',removed-'excludedOpeningIds','Measurements changed. Reload the quotation.'),

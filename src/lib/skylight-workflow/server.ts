@@ -1,0 +1,126 @@
+import 'server-only';
+
+import { NextResponse } from 'next/server';
+import { requireRole, type RoleCheck } from '@/lib/auth/adminServer';
+import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
+import type { Database } from '@/lib/supabase/database.types';
+import type { SkylightCalculation, SkylightCalculationContext, SkylightQueueItem } from './types';
+import { quotationSkylight, sameSkylightOpening, skylightFlowIsReadOnly } from './validation';
+
+const allowedRoles = ['Admin', 'Sales Director', 'Company Owner', 'CEO', 'Sales Manager', 'Indoor Sales', 'Project Engineer'] as const;
+const managingRoles: readonly string[] = ['Admin', 'Sales Director', 'Company Owner'];
+export const skylightMigrationRequired = 'The skylight calculation database update is required. Ask the administrator to apply the prepared migration.';
+
+type Authenticated = Extract<RoleCheck, { ok: true }>;
+type Admin = ReturnType<typeof createAdminClient>;
+type Project = Pick<Database['public']['Tables']['projects']['Row'],
+  'id' | 'project_name' | 'project_number' | 'project_engineer_id' | 'branch' | 'governorate' | 'governorate_office'
+  | 'created_by' | 'assigned_outdoor_sales_id' | 'archived_at' | 'sales_status' | 'additional_openings_state'>;
+type Session = { auth: Authenticated; admin: Admin };
+export type SkylightProjectSession = Session & { project: Project; canCalculate: boolean; canViewQuotation: boolean };
+
+export function skylightJson(body: unknown, status = 200, actorId?: string) {
+  return NextResponse.json(body, { status, headers: {
+    'Cache-Control': 'private, no-store',
+    ...(actorId ? { 'X-Alumex-Actor': actorId } : {}),
+  } });
+}
+
+export function skylightFailure(error: { code?: string; message?: string }) {
+  if (['42P01', '42883', 'PGRST202', 'PGRST205'].includes(error.code ?? '')) {
+    return skylightJson({ error: skylightMigrationRequired }, 503);
+  }
+  const status = error.code === '42501' ? 403 : error.code === '22023' ? 400
+    : ['P0001', '40001', '23505'].includes(error.code ?? '') ? 409 : 500;
+  return skylightJson({ error: status === 500 ? 'Unable to save the skylight calculation.' : error.message ?? 'Unable to save the skylight calculation.' }, status);
+}
+
+export async function requireSkylightSession(): Promise<Session | { response: NextResponse }> {
+  const auth = await requireRole(allowedRoles);
+  if (!auth.ok) return { response: skylightJson({ error: auth.error }, auth.status) };
+  if (!hasSupabaseServiceRoleKey()) return { response: skylightJson({ error: 'Service unavailable.' }, 503) };
+  return { auth, admin: createAdminClient(auth.user.id) };
+}
+
+export async function skylightProjectAccess(projectId: string, authenticatedSession?: Session): Promise<SkylightProjectSession | { response: NextResponse }> {
+  const session = authenticatedSession ?? await requireSkylightSession();
+  if ('response' in session) return session;
+  const { admin, auth } = session;
+  const result = await admin.from('projects').select('id,project_name,project_number,project_engineer_id,branch,governorate,governorate_office,created_by,assigned_outdoor_sales_id,archived_at,sales_status,additional_openings_state')
+    .eq('id', projectId).maybeSingle();
+  if (result.error) return { response: skylightJson({ error: 'Unable to load the skylight project.' }, 503) };
+  const project = result.data;
+  const engineer = auth.role === 'Project Engineer';
+  if (!project || project.archived_at || (engineer
+    ? project.project_engineer_id !== auth.user.id
+    : !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch }, project))) {
+    return { response: skylightJson({ error: 'Project not found.' }, 404) };
+  }
+  return { ...session, project, canCalculate: engineer || managingRoles.includes(auth.role), canViewQuotation: !engineer };
+}
+
+export async function syncPendingSkylightRequests(admin: Admin, projectId: string) {
+  return admin.rpc('sync_pending_skylight_requests', { p_project: projectId });
+}
+
+export async function loadSkylightContext(access: SkylightProjectSession, openingId: string): Promise<SkylightCalculationContext | { response: NextResponse }> {
+  const { admin, project, canCalculate, canViewQuotation } = access;
+  const synced = await syncPendingSkylightRequests(admin, project.id);
+  if (synced.error) return { response: skylightFailure(synced.error) };
+  const [workflow, calculation] = await Promise.all([
+    admin.from('sales_workflows').select('revision,stage,quotation,contract,evidence,signed_at,accepted_at,accepted_by').eq('project_id', project.id).maybeSingle(),
+    admin.from('skylight_calculations').select('*').eq('project_id', project.id).eq('opening_id', openingId).maybeSingle(),
+  ]);
+  if (workflow.error || calculation.error) return { response: skylightFailure(workflow.error ?? calculation.error!) };
+  const target = quotationSkylight(workflow.data?.quotation, openingId);
+  if (!target || !workflow.data) return { response: skylightJson({ error: 'Skylight not found in the current quotation.' }, 404) };
+  const job = calculation.data as SkylightCalculation | null;
+  if (job && !sameSkylightOpening(job.opening_snapshot, target.openingSnapshot)) {
+    return { response: skylightJson({ error: 'The skylight measurements changed. Reload before continuing.' }, 409) };
+  }
+  return {
+    calculation: job,
+    projectLabel: project.project_name || project.project_number,
+    quotationRevision: workflow.data.revision,
+    canCalculate,
+    canViewQuotation,
+    readOnly: skylightFlowIsReadOnly(workflow.data, project) || !target.pending
+      || !job || !['pending', 'draft'].includes(job.status),
+    opening: target.opening,
+  };
+}
+
+export async function loadSkylightQueue(session: Session): Promise<{ calculations: SkylightQueueItem[] } | { response: NextResponse }> {
+  const { admin, auth } = session;
+  if (auth.role !== 'Project Engineer' && !managingRoles.includes(auth.role)) {
+    return { response: skylightJson({ error: 'Open a skylight from its project quotation.' }, 403) };
+  }
+  let query = admin.from('skylight_calculations')
+    .select('id,project_id,opening_id,opening_snapshot,status,revision,request_cycle,source_workflow_revision,assigned_to,requested_by,requested_at,selling_price_iqd,engine_version,completed_by,completed_at,updated_at')
+    .in('status', ['pending', 'draft']).order('requested_at').limit(200);
+  if (auth.role === 'Project Engineer') query = query.eq('assigned_to', auth.user.id);
+  const jobs = await query;
+  if (jobs.error) return { response: skylightFailure(jobs.error) };
+  if (!jobs.data.length) return { calculations: [] };
+  const ids = [...new Set(jobs.data.map(job => job.project_id))];
+  const [projects, workflows] = await Promise.all([
+    admin.from('projects').select('id,project_name,project_number,project_engineer_id,archived_at,sales_status,additional_openings_state').in('id', ids),
+    admin.from('sales_workflows').select('project_id,quotation,stage,signed_at,contract,evidence,accepted_at,accepted_by').in('project_id', ids),
+  ]);
+  if (projects.error || workflows.error) return { response: skylightJson({ error: 'Unable to load skylight requests.' }, 503) };
+  const projectMap = new Map(projects.data.map(project => [project.id, project]));
+  const flowMap = new Map(workflows.data.map(flow => [flow.project_id, flow]));
+  const calculations: SkylightQueueItem[] = [];
+  for (const job of jobs.data) {
+    const project = projectMap.get(job.project_id), flow = flowMap.get(job.project_id);
+    if (!project || project.archived_at || !flow || skylightFlowIsReadOnly(flow, project)
+      || auth.role === 'Project Engineer' && project.project_engineer_id !== auth.user.id) continue;
+    const target = quotationSkylight(flow.quotation, job.opening_id);
+    if (!target?.pending) continue;
+    calculations.push({ ...job, projectLabel: project.project_name || project.project_number,
+      openingLabel: [target.opening.floor, target.opening.room].filter(Boolean).join(' · ') || 'Skylight' });
+  }
+  return { calculations };
+}

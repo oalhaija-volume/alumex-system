@@ -1,0 +1,129 @@
+.skylight-studio { width: 100%; max-width: 1600px; margin-inline: auto; padding: 1rem; min-width: 0; color: var(--foreground); font-size: .9375rem; line-height: 1.65; }
+.skylight-studio *, .skylight-studio *::before, .skylight-studio *::after { box-sizing: border-box; }
+.skylight-studio h1, .skylight-studio h2, .skylight-studio h3, .skylight-studio p { margin: 0; }
+.skylight-studio h1 { font-size: clamp(1.45rem, 3vw, 2rem); font-weight: 750; line-height: 1.5; }
+.skylight-studio h2 { font-size: 1.05rem; font-weight: 700; }
+.skylight-studio h3 { font-size: .9375rem; font-weight: 700; }
+.skylight-studio .ss-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; margin-block-end: 1.5rem; }
+.skylight-studio .ss-heading > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.skylight-studio .ss-heading p:not(.ss-eyebrow), .skylight-studio .ss-section-heading p { color: var(--muted); margin-block-start: .35rem; }
+.skylight-studio .ss-eyebrow { color: var(--alumex-blue); font-size: .75rem; font-weight: 700; letter-spacing: .12em; direction: ltr; text-align: right; }
+.skylight-studio .ss-badge { display: inline-flex; border: 1px solid var(--border); border-radius: .375rem; padding: .4rem .75rem; background: var(--info-surface); color: var(--info-text); font-size: .8125rem; font-weight: 600; }
+.skylight-studio .ss-overview { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; margin-block-end: 1rem; }
+.skylight-studio .ss-overview article { border: 1px solid var(--border); background: var(--surface); border-radius: .65rem; padding: 1rem; }
+.skylight-studio .ss-overview article > span { color: var(--muted); font-size: .8125rem; }
+.skylight-studio .ss-overview strong { display: block; font-size: 1.55rem; line-height: 1.7; font-variant-numeric: tabular-nums; text-align: right; }
+.skylight-studio .ss-overview small { color: var(--muted); font-size: .8125rem; font-weight: 400; }
+.skylight-studio .ss-layout { display: grid; gap: 1rem; align-items: start; min-width: 0; }
+.skylight-studio .ss-main { display: grid; gap: 1rem; min-width: 0; }
+.skylight-studio .ss-panel { min-width: 0; border: 1px solid var(--border); border-radius: .65rem; background: var(--surface); padding: 1rem; margin-block-end: 1rem; }
+.skylight-studio .ss-main > .ss-panel, .skylight-studio .ss-design-inputs { margin-block-end: 0; }
+.skylight-studio .ss-design-inputs { display: grid; gap: 1rem; }
+.skylight-studio .ss-field { display: grid; min-width: 0; gap: .4rem; font-size: .875rem; font-weight: 600; }
+.skylight-studio .ss-field-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.skylight-studio input:not([type=checkbox]):not([type=radio]):not([type=file]), .skylight-studio select, .skylight-studio .ss-input { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--border); border-radius: .4rem; background: var(--surface); color: var(--foreground); padding: .55rem .65rem; font: inherit; font-weight: 400; font-size: 1rem; }
+.skylight-studio input[type=number] { font-variant-numeric: tabular-nums; }
+.skylight-studio input[type=checkbox], .skylight-studio input[type=radio] { accent-color: var(--alumex-blue); width: 1.1rem; height: 1.1rem; flex-shrink: 0; }
+.skylight-studio :is(button,input,select,summary,[tabindex]):focus-visible { outline: 2px solid var(--alumex-blue); outline-offset: 3px; }
+.skylight-studio :is(button,input,select):disabled { opacity: .55; cursor: not-allowed; }
+.skylight-studio .ss-button { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-height: 44px; border: 1px solid var(--alumex-blue); border-radius: .4rem; background: var(--alumex-blue); color: var(--button-foreground); font-weight: 600; font-size: .875rem; padding: .55rem .9rem; cursor: pointer; touch-action: manipulation; }
+.skylight-studio .ss-button-outline { border-color: var(--border); background: var(--surface); color: var(--foreground); }
+.skylight-studio .ss-button-ghost { border-color: transparent; background: transparent; color: var(--foreground); }
+.skylight-studio .ss-button-icon { width: 44px; padding: .55rem; }
+.skylight-studio .ss-button svg { flex-shrink: 0; width: 18px; height: 18px; }
+.skylight-studio .ss-button:active { filter: brightness(.94); }
+.skylight-studio .ss-details { border-block-start: 1px solid var(--border); padding-block-start: .75rem; }
+.skylight-studio summary { min-height: 44px; padding-block: .5rem; cursor: pointer; font-weight: 650; overflow-wrap: anywhere; }
+.skylight-studio details[open] > summary { margin-block-end: .75rem; }
+.skylight-studio .ss-details > :not(summary) + :not(summary) { margin-block-start: .75rem; }
+.skylight-studio .ss-muted { color: var(--muted); font-size: .8125rem; line-height: 1.7; }
+.skylight-studio .ss-error, .skylight-studio .cad-error { color: var(--danger-text); background: var(--danger-surface); border-radius: .4rem; padding: .75rem; overflow-wrap: anywhere; }
+.skylight-studio .ss-warning { background: var(--warning-surface); }
+.skylight-studio .ss-warning-text { color: var(--warning-text); background: var(--warning-surface); border-radius: .4rem; padding: .75rem; margin-block-start: .75rem; }
+.skylight-studio .ss-view-toolbar, .skylight-studio .ss-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-block-end: 1rem; }
+.skylight-studio .ss-view-toolbar > div, .skylight-studio .ss-actions, .skylight-studio .ss-pagination { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.skylight-studio .ss-canvas { width: 100%; min-height: 280px; min-width: 0; overflow: hidden; background: #f8fafc; color: #1c3042; border: 1px solid var(--border); border-radius: .4rem; }
+.skylight-studio .software-model { width: 100%; position: relative; }
+.skylight-studio .software-model > svg { display: block; width: 100%; height: clamp(280px,40vw,520px); touch-action: none; }
+.skylight-studio .model-tools { display: flex; flex-wrap: wrap; gap: .35rem; position: relative; justify-content: center; padding: .5rem; }
+.skylight-studio .orbit-hint { display: block; text-align: center; font-size: .75rem; color: #475569; padding: .25rem .5rem .75rem; }
+.skylight-studio .plan-view-wrap { width: 100%; }
+.skylight-studio .engineering-svg { width: 100%; height: clamp(280px,40vw,520px); display: block; }
+.skylight-studio .plan-view-picker { display: flex; flex-wrap: wrap; gap: .4rem; padding: .5rem; }
+.skylight-studio .plan-view-picker button { min-height: 44px; border: 1px solid #cbd5e1; padding: .35rem .65rem; background: #fff; color: #334155; border-radius: .35rem; cursor: pointer; font-size: .8125rem; }
+.skylight-studio .plan-view-picker button.active { border-color: #2563eb; color: #1d4ed8; background: #eff6ff; }
+.skylight-studio .profile-hit, .skylight-studio .pane-hit { cursor: pointer; }
+.skylight-studio .ss-invalid { display: grid; align-content: center; gap: .75rem; min-height: 280px; text-align: center; padding: 1.5rem; color: #991b1b; }
+.skylight-studio .ss-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; border: 1px solid var(--border); background: var(--info-surface); padding: .75rem; margin-block-start: .75rem; border-radius: .4rem; font-size: .875rem; }
+.skylight-studio .ss-selection > label { display: flex; gap: .5rem; align-items: center; }
+.skylight-studio .ss-selection > label select { width: auto; }
+.skylight-studio .ss-view-hint { padding-block-start: .75rem; }
+.skylight-studio .ss-selling { display: grid; gap: .75rem; }
+.skylight-studio .ss-price-totals { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.skylight-studio .ss-price-totals > div { border: 1px solid var(--border); border-radius: .4rem; padding: .85rem; }
+.skylight-studio .ss-price-totals span { display: block; color: var(--muted); font-size: .8125rem; }
+.skylight-studio .ss-price-totals strong { display: block; font-size: clamp(1.1rem,2.2vw,1.65rem); line-height: 1.7; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; text-align: right; }
+.skylight-studio .ss-completion { border-block-start: 1px solid var(--border); padding-block-start: 1rem; }
+.skylight-studio .ss-materials { margin-block-start: 1rem; }
+.skylight-studio .ss-table-scroll { width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; direction: rtl; }
+.skylight-studio table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.skylight-studio th, .skylight-studio td { padding: .85rem .75rem; text-align: start; vertical-align: top; border-block-end: 1px solid var(--border); }
+.skylight-studio thead th { color: var(--muted-strong); background: var(--surface-muted); font-weight: 650; white-space: nowrap; }
+.skylight-studio th[scope=row] { min-width: 190px; font-weight: 600; }
+.skylight-studio th[scope=row] > span, .skylight-studio th[scope=row] small { display: block; text-align: right; }
+.skylight-studio th small, .skylight-studio th details { color: var(--muted); font-size: .75rem; font-weight: 400; }
+.skylight-studio th details p { max-width: 330px; }
+.skylight-studio td[dir=ltr] { text-align: right; font-variant-numeric: tabular-nums; }
+.skylight-studio td input { min-width: 115px !important; }
+.skylight-studio .ss-stock { padding-block: .65rem; border-block-end: 1px solid var(--border); }
+.skylight-studio .ss-pagination { justify-content: end; margin-block-start: .75rem; }
+.skylight-studio .ss-link, .skylight-studio .text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--alumex-blue); cursor: pointer; text-decoration: underline; text-underline-offset: .2em; }
+.skylight-studio .ss-checkbox, .skylight-studio .side-controls label, .skylight-studio .survey-mode-options label { display: flex; align-items: center; gap: .6rem; min-height: 44px; font-weight: 500; cursor: pointer; }
+.skylight-studio .side-controls { border: 0; min-width: 0; padding: .75rem 0 0; }
+.skylight-studio .side-controls legend { font-weight: 650; }
+.skylight-studio .side-controls-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .25rem .65rem; }
+.skylight-studio .side-controls p, .skylight-studio .side-controls small { color: var(--muted); font-size: .8125rem; }
+.skylight-studio .opening-dimensions { display: grid; gap: .75rem; }
+.skylight-studio .opening-dimensions .field { display: grid; gap: .35rem; font-size: .875rem; }
+.skylight-studio .opening-dimensions .field-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.skylight-studio .unit-input { position: relative; }
+.skylight-studio .unit-input input { padding-inline-end: 2rem !important; }
+.skylight-studio .unit-input em { position: absolute; inset-inline-end: .7rem; top: .7rem; color: var(--muted); font-style: normal; font-size: .8125rem; }
+.skylight-studio .survey-mode { padding: .65rem; border: 1px solid var(--border); border-radius: .35rem; }
+.skylight-studio .survey-mode small, .skylight-studio .field-help, .skylight-studio .survey-warning { color: var(--muted); font-size: .8125rem; }
+.skylight-studio .survey-diagram { width: 100%; min-height: 150px; background: #f8fafc; border-radius: .35rem; }
+.skylight-studio .opening-area { display: flex; justify-content: space-between; gap: 1rem; background: var(--surface-muted); padding: .75rem; }
+.skylight-studio .opening-equation { color: var(--muted); font-size: .875rem; }
+.skylight-studio .cad-import-panel { display: grid; gap: 1rem; }
+.skylight-studio .cad-title { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.skylight-studio .cad-title > div { flex: 1; min-width: 180px; }
+.skylight-studio .cad-title p, .skylight-studio .cad-help, .skylight-studio .cad-warnings { color: var(--muted); font-size: .8125rem; }
+.skylight-studio .cad-file-name, .skylight-studio .cad-apply, .skylight-studio .cad-success, .skylight-studio .cad-height-fields { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.skylight-studio .cad-file-name b { overflow-wrap: anywhere; }
+.skylight-studio .cad-success { color: var(--success-text); }
+.skylight-studio .cad-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.skylight-studio .cad-controls label, .skylight-studio .cad-height-fields label { display: grid; gap: .4rem; font-size: .875rem; }
+.skylight-studio .cad-layer-table { width: 100%; overflow-x: auto; }
+.skylight-studio .cad-layer-head, .skylight-studio .cad-layer-row { display: grid; grid-template-columns: minmax(120px,1fr) 70px minmax(180px,1.5fr); gap: .5rem; padding: .6rem; align-items: center; border-block-end: 1px solid var(--border); min-width: 450px; }
+.skylight-studio .cad-layer-row > span:first-child { overflow-wrap: anywhere; }
+.skylight-studio .cad-audit-report { padding: 1rem; background: var(--surface-muted); border-radius: .4rem; }
+.skylight-studio .cad-audit-report > svg { width: 100%; height: 220px; }
+.skylight-studio .audit-findings { display: grid; gap: .5rem; }
+.skylight-studio .audit-findings button { border: 1px solid var(--border); background: var(--surface); border-radius: .35rem; padding: .65rem; text-align: start; min-height: 44px; }
+.skylight-studio .audit-findings .selected-finding { border-color: var(--alumex-blue); }
+.skylight-studio ul { list-style: disc; padding-inline-start: 1.25rem; }
+@media (min-width: 768px) {
+  .skylight-studio .ss-overview { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .skylight-studio .ss-panel { padding: 1.25rem; }
+}
+@media (min-width: 1024px) {
+  .skylight-studio { padding: 1.5rem; }
+  .skylight-studio .ss-layout { grid-template-columns: 325px minmax(0,1fr); }
+}
+@media print {
+  .skylight-studio .ss-design-inputs, .skylight-studio .ss-exports, .skylight-studio .ss-completion, .skylight-studio .model-tools, .skylight-studio .orbit-hint { display: none !important; }
+  .skylight-studio .ss-layout { display: block; }
+  .skylight-studio .ss-panel { break-inside: avoid; }
+  .skylight-studio .ss-table-scroll { overflow: visible; }
+  .skylight-studio table { font-size: 10px; }
+}

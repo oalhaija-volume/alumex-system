@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
-import { SkylightCalculator } from "@/components/skylight/SkylightCalculator";
+import { SkylightProjectWorkspace } from "@/components/skylight/SkylightProjectWorkspace";
 
 export const metadata: Metadata = {
   title: "Skylight Calculator | Alumex Experts",
-  description: "Alumex skylight cost calculator and quotation.",
+  description: "Alumex skylight design, calculation and project pricing.",
   robots: { index: false, follow: false, noarchive: true },
   referrer: "no-referrer",
 };
 
-export default function SkylightPage() {
-  return <SkylightCalculator />;
+export default async function SkylightPage({ searchParams }: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const query = await searchParams;
+  return <SkylightProjectWorkspace
+    key={`${String(query.projectId ?? '')}:${String(query.openingId ?? '')}:${query.requests === '1'}`}
+    projectId={typeof query.projectId === 'string' ? query.projectId : undefined}
+    openingId={typeof query.openingId === 'string' ? query.openingId : undefined}
+    requests={query.requests === '1'} />;
 }

@@ -1,0 +1,8 @@
+'use client';
+import {useState} from 'react';
+import type {CadAudit} from '@/lib/skylight-engine/cad-audit';
+export function CadAuditReport({audit}:{audit:CadAudit}){
+ const [selected,setSelected]=useState(0),items=[...audit.issues,...audit.duplicates],item=items[Math.min(selected,items.length-1)];if(!item)return null;
+ const all=item.geometry.flat(),axes=[0,1,2].sort((a,b)=>(Math.max(...all.map(p=>p[b]))-Math.min(...all.map(p=>p[b])))-(Math.max(...all.map(p=>p[a]))-Math.min(...all.map(p=>p[a])))).slice(0,2),xs=all.map(p=>p[axes[0]]),ys=all.map(p=>p[axes[1]]),x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y,pad=Math.max(w,h,.1)*.12;
+ return <section className="cad-audit-report" aria-label="تقرير تدقيق CAD"><strong>{audit.issues.length?'التداخلات تحتاج مراجعة':'اكتمل تدقيق التكرار'} · {audit.duplicates.length} تكرار مطابق · {audit.issues.length} تعارض</strong><p>التكرار المطابق يُحسب مرة واحدة. التداخل الجزئي أو اختلاف المادة في الموضع نفسه يحتاج تصحيح الرسم أو ربط الطبقات.</p><svg viewBox={`${x-pad} ${y-pad} ${w+pad*2} ${h+pad*2}`} role="img" aria-label={`العناصر ${item.a} و${item.b}`}>{item.geometry.map((points,i)=><polyline key={i} points={points.map(p=>`${p[axes[0]]},${p[axes[1]]}`).join(' ')+(points.length>2?` ${points[0][axes[0]]},${points[0][axes[1]]}`:'')} fill={points.length>2?(i?'#e99e5830':'#348c9530'):'none'} stroke={i?'#d57a2e':'#147984'} strokeWidth={pad*.08} strokeDasharray={i?`${pad*.3} ${pad*.15}`:undefined}/>)}</svg><div className="audit-findings">{items.map((finding,i)=><button key={i} onClick={()=>setSelected(i)} className={i===selected?'selected-finding':''}>{finding.message}</button>)}</div></section>;
+}

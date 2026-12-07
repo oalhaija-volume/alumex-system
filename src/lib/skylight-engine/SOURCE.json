@@ -1,0 +1,13 @@
+{
+  "repository": "ghadeeralumex-maker/-Alumex-Skylight",
+  "commit": "cfd6a08b4a57dbfe964aee3e415cbe544aec24ea",
+  "archive_sha256": "97528043a9935a176dfb760ceecf93ab461376d521bfece228917a851e50a3c9",
+  "engine_version": "53",
+  "adaptations": [
+    "Relative TypeScript import extensions removed for the existing Next.js build.",
+    "Default company logo points at the existing Alumex logo; validation permits that local logo.",
+    "Lint-only const declarations and removal of unused imports or variables.",
+    "profile-sections.ts uses local strip triangulation for the same original profile outlines and holes instead of Three.js ShapeUtils; calculation quantities and stock/pricing rules are unchanged.",
+    "snapshot.ts is the new Alumex integration boundary; it validates inputs, rebuilds imported CAD centerline lengths and recomputes one-skylight selling prices with the original engine."
+  ]
+}

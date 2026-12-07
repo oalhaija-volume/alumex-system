@@ -180,6 +180,18 @@ export type Database = {
         Update: { stage?: string; revision?: number; quotation?: Json; contract?: Json | null; evidence?: Json | null };
         Relationships: [];
       };
+      skylight_calculations: {
+        Row: {id:string;project_id:string;opening_id:string;opening_snapshot:Json;status:'pending'|'draft'|'completed'|'cancelled';revision:number;request_cycle:number;source_workflow_revision:number;assigned_to:string|null;requested_by:string|null;requested_at:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;completed_by:string|null;completed_at:string|null;updated_at:string};
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      skylight_calculation_versions: {
+        Row: {calculation_id:string;revision:number;request_cycle:number;status:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;recorded_by:string;recorded_at:string};
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       profiles: {
         Row: {
           id: string;
@@ -1626,6 +1638,9 @@ export type Database = {
       sync_field_change: { Args: { p_operation: string; p_actor: string; p_project: string; p_action: string; p_payload: Json; p_recorded_at: string; p_expected_updated_at: string | null }; Returns: Json };
       commercial_privacy_ready: { Args: Record<string, never>; Returns: boolean };
       advance_sales_flow: { Args: { p_project: string; p_action: string; p_revision: number; p_payload: Json; p_actor: string }; Returns: Database["public"]["Tables"]["sales_workflows"]["Row"] };
+      sync_pending_skylight_requests: { Args: {p_project:string}; Returns: undefined };
+      save_skylight_calculation: { Args: {p_project:string;p_opening:string;p_calculation_revision:number;p_workflow_revision:number;p_snapshot:Json;p_actor:string}; Returns: Database['public']['Tables']['skylight_calculations']['Row'] };
+      complete_skylight_calculation: { Args: {p_project:string;p_opening:string;p_calculation_revision:number;p_workflow_revision:number;p_snapshot:Json;p_actor:string;p_selling_price_iqd:number;p_engine_version:string}; Returns: Database['public']['Tables']['skylight_calculations']['Row'] };
       save_quotation_with_opening_sizes: { Args: { p_project: string; p_revision: number; p_payload: Json; p_actor: string }; Returns: Database["public"]["Tables"]["sales_workflows"]["Row"] };
       delete_projects_as_admin: {
         Args: {

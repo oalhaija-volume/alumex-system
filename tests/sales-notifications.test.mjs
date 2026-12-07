@@ -62,6 +62,7 @@ const employeeId = '11111111-1111-4111-8111-111111111111';
 const notificationId = '22222222-2222-4222-8222-222222222222';
 function routeHarness(auth = { ok: true, user: { id: employeeId }, role: 'Indoor Sales' }) {
   const calls = [];
+  const requiredRoles = [];
   let connections = 0;
   const client = () => {
     connections++;
@@ -77,14 +78,14 @@ function routeHarness(auth = { ok: true, user: { id: employeeId }, role: 'Indoor
   };
   const route = load('../src/app/api/notifications/route.ts', {
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200, headers: options?.headers }) } },
-    '@/lib/auth/adminServer': { requireRole: async () => auth },
+    '@/lib/auth/adminServer': { requireRole: async allowed => { requiredRoles.push(allowed); return auth; } },
     '@/lib/workflow/access': { salesRoles: ['Indoor Sales', 'Outdoor Sales'] },
     '@/lib/auth/roles': roles,
     '@/lib/supabase/config': { hasSupabaseServiceRoleKey: () => true },
     '@/lib/supabase/admin': { createAdminClient: id => { assert.equal(id, employeeId); assert.equal(roles.isFinanceRole(auth.role), true); return client(); } },
     '@/lib/supabase/server': { createClient: async () => { assert.equal(roles.isFinanceRole(auth.role), false); return client(); } },
   });
-  return { route, calls, connections: () => connections };
+  return { route, calls, requiredRoles, connections: () => connections };
 }
 
 test('notifications API rejects unauthenticated reads and writes before database access', async () => {
@@ -136,4 +137,23 @@ test('mark-read validates requests and cannot update another employee notificati
   assert.ok(query.some(operation => JSON.stringify(operation) === JSON.stringify(['eq', 'recipient_id', employeeId])));
   assert.ok(query.some(operation => JSON.stringify(operation) === JSON.stringify(['eq', 'id', notificationId])));
   assert.deepEqual(Object.keys(query.find(operation => operation[0] === 'update')[1]), ['read_at']);
+});
+
+test('Project Engineer reads and marks only their own notifications without running sales reminders', async () => {
+  const { route, calls, requiredRoles } = routeHarness({ ok: true, user: { id: employeeId }, role: 'Project Engineer' });
+  assert.equal((await route.GET()).status, 200);
+  assert.equal((await route.PATCH({ json: async () => ({ notificationId, recipientId: 'another-engineer' }) })).status, 200);
+  assert.ok(requiredRoles.every(allowed => allowed.includes('Project Engineer')));
+  assert.equal(calls.length, 3);
+  for (const query of calls) {
+    assert.notEqual(query[0], 'rpc');
+    assert.ok(query.some(operation => JSON.stringify(operation) === JSON.stringify(['eq', 'recipient_id', employeeId])));
+  }
+});
+
+test('skylight notifications distinguish calculation requests from completed quotation prices', () => {
+  assert.equal(delivery.notificationTitle('notifications.skylightCalculationRequested'), 'Skylight calculation awaiting you');
+  assert.equal(delivery.notificationTitle('notifications.skylightCalculationCompleted'), 'Skylight price added to quotation');
+  const link = `/skylight?projectId=${employeeId}&openingId=${notificationId}`;
+  assert.equal(delivery.notificationLink({ link_path: link }), link);
 });

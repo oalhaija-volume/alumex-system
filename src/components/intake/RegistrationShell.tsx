@@ -26,6 +26,7 @@ const links = [
   ["/contract-sales", "Contract sales", "مبيعات العقود"],
   ["/mini-crm", "Follow-ups", "المتابعات"],
   ["/catalog", "Price catalog", "دليل الأسعار"],
+  ["/skylight", "Skylight calculator", "حاسبة السكايلايت"],
   ["/hr", "Employees", "الموظفون"],
   ["/finance", "Finance", "المالية"],
   ["/exceptions", "Exceptions", "الاستثناءات"],
@@ -113,7 +114,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
       <header className="flex h-28 items-center justify-between border-b border-slate-200 bg-white px-5 lg:hidden print:hidden">
         <Brand small />
         <div className="flex items-center gap-3">
-        {role !== "Outdoor Sales" && (["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) || isFinanceRole(role)) && <NotificationCenter compact />}
+        {role !== "Outdoor Sales" && (["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager", "Project Engineer"].includes(role) || isFinanceRole(role)) && <NotificationCenter compact />}
         <button type="button" aria-label={menuLabel} aria-haspopup="dialog" aria-controls="workspace-menu" aria-expanded={menuOpen}
           onClick={() => { drawer.current?.showModal(); setMenuOpen(true); }}
           className="flex min-h-12 items-center gap-3 rounded-md border border-slate-200 px-4 text-sm font-semibold text-slate-700 focus-visible:outline-2 focus-visible:outline-blue-600">
@@ -135,7 +136,7 @@ export function RegistrationShell({ children, role, mobileOutdoor = false, userN
       </dialog>
 
       <main className="min-w-0 lg:ps-64 print:ps-0">
-        {role !== "Outdoor Sales" && (["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager"].includes(role) || isFinanceRole(role)) && <div className="hidden border-b border-slate-200 bg-white lg:block print:hidden"><div className="mx-auto flex max-w-5xl justify-end px-8 py-3"><NotificationCenter compact /></div></div>}
+        {role !== "Outdoor Sales" && (["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager", "Project Engineer"].includes(role) || isFinanceRole(role)) && <div className="hidden border-b border-slate-200 bg-white lg:block print:hidden"><div className="mx-auto flex max-w-5xl justify-end px-8 py-3"><NotificationCenter compact /></div></div>}
         {userName && (
           <div className="border-b border-slate-200 bg-white print:hidden">
             <div className="mx-auto flex max-w-5xl flex-wrap items-baseline gap-x-2 gap-y-1 px-5 py-4 sm:px-8">

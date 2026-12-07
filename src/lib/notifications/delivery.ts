@@ -8,6 +8,8 @@ export type NotificationItem = {
 };
 
 export function notificationTitle(key: string) {
+  if (key.endsWith('skylightCalculationRequested')) return 'Skylight calculation awaiting you';
+  if (key.endsWith('skylightCalculationCompleted')) return 'Skylight price added to quotation';
   if (key.endsWith('paymentExceptionRequested')) return 'Payment exception awaiting your approval';
   if (key.endsWith('paymentExceptionApproved')) return 'Payment exception approved';
   if (key.endsWith('paymentExceptionRejected')) return 'Payment exception rejected';

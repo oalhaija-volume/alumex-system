@@ -10,7 +10,7 @@ const headers = { "Cache-Control": "private, no-store" };
 const paymentExceptionTitles = ['paymentExceptionRequested', 'paymentExceptionApproved', 'paymentExceptionRejected'];
 
 async function notificationAccess() {
-  const auth = await requireRole([...salesRoles, ...financeRoles], { allowFinance: true });
+  const auth = await requireRole([...salesRoles, ...financeRoles, 'Project Engineer'], { allowFinance: true });
   if (!auth.ok) return { response: NextResponse.json({ error: auth.error }, { status: auth.status, headers }) };
   const finance = isFinanceRole(auth.role);
   if (finance && !hasSupabaseServiceRoleKey()) return { response: NextResponse.json({ error: 'Notifications are unavailable.' }, { status: 503, headers }) };
@@ -26,7 +26,7 @@ export async function GET() {
   const client = finance ? createAdminClient(auth.user.id) : await createClient();
   // The authenticated RPC delivers only this employee's due reminders and
   // uses the existing unique recipient/deduplication key to handle parallel tabs.
-  const reminder = finance ? { error: null } : await client.rpc("deliver_due_follow_up_notifications");
+  const reminder = finance || auth.role === 'Project Engineer' ? { error: null } : await client.rpc("deliver_due_follow_up_notifications");
   let itemsQuery = client.from("notifications").select("id,title_key,link_path,payload,read_at,created_at")
     .eq("recipient_id", auth.user.id).order("created_at", { ascending: false }).limit(50);
   let unreadQuery = client.from("notifications").select("id", { count: "exact", head: true })

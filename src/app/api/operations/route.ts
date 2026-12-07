@@ -1,6 +1,6 @@
 import { leadershipRoles } from '@/lib/auth/permissions';
-import { operationalSpecifications,operationalAdditionalItems } from '@/lib/workflow/operations';
-import type { QuoteSnapshot } from '@/lib/workflow/pricing';
+import { operationalContract } from '@/lib/workflow/operations';
+import type { ContractSnapshot } from '@/lib/workflow/types';
 import { NextResponse } from 'next/server';
 import { requireRole } from '@/lib/auth/adminServer';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -19,17 +19,31 @@ export async function GET(){
  if(!allowedProjects.length)return NextResponse.json({projects:[],canAccept:false},{headers:{'Cache-Control':'private, no-store'}});
  // Finance confirmation transfers the project atomically. A signed contract
  // awaiting payment must never appear in Operations before that transaction.
- const flows=await admin.from('sales_workflows').select('project_id,stage,revision,signed_at,accepted_at,quotation').in('project_id',allowedProjects.map(project=>project.id)).in('stage',['operations']).not('signed_at','is',null).not('contract','is',null).neq('contract','null').order('signed_at',{ascending:false});
+ const flows=await admin.from('sales_workflows').select('project_id,stage,revision,signed_at,accepted_at,contract').in('project_id',allowedProjects.map(project=>project.id)).in('stage',['operations']).not('signed_at','is',null).not('contract','is',null).neq('contract','null').order('signed_at',{ascending:false});
  if(flows.error)return NextResponse.json({error:'The operations database update is required.'},{status:503});
- const safeFlows=(flows.data??[]).filter(flow=>flow.stage==='operations'&&allowedProjects.some(project=>project.id===flow.project_id)).map(f=>({project_id:f.project_id,stage:f.stage,revision:f.revision,signed_at:f.signed_at,accepted_at:f.accepted_at,specifications:operationalSpecifications(f.quotation as unknown as QuoteSnapshot),additionalItems:operationalAdditionalItems(f.quotation as unknown as QuoteSnapshot)}));
- const ids=safeFlows.map(f=>f.project_id);
+ const candidates=(flows.data??[]).filter(flow=>flow.stage==='operations'&&allowedProjects.some(project=>project.id===flow.project_id));
+ if(!candidates.length)return NextResponse.json({projects:[],canAccept:false},{headers:{'Cache-Control':'private, no-store'}});
+ const candidateIds=candidates.map(flow=>flow.project_id);
+ const [payments,ledger,revisions]=await Promise.all([
+  admin.from('finance_first_payments').select('project_id,contract_number,amount,confirmed_at').in('project_id',candidateIds).gt('amount',0).not('confirmed_at','is',null),
+  admin.from('finance_project_payments').select('project_id,contract_number,amount,confirmed_at').in('project_id',candidateIds).gt('amount',0).not('confirmed_at','is',null),
+  admin.from('contract_document_revisions').select('project_id,document_revision,contract,signed_at,status,superseded_at').in('project_id',candidateIds).eq('status','signed').is('superseded_at',null).not('signed_at','is',null).order('document_revision',{ascending:false}),
+ ]);
+ if(payments.error||ledger.error||revisions.error)return NextResponse.json({error:'Unable to verify the signed contract and Finance handover.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+ const released=candidates.filter(flow=>[...(payments.data??[]),...(ledger.data??[])].some(payment=>payment.project_id===flow.project_id&&Number(payment.amount)>0&&payment.confirmed_at&&payment.contract_number===(flow.contract as unknown as ContractSnapshot)?.number));
+ const ids=released.map(flow=>flow.project_id);
  if(!ids.length)return NextResponse.json({projects:[],canAccept:false},{headers:{'Cache-Control':'private, no-store'}});
  const projects=allowedProjects.filter(project=>ids.includes(project.id));
- const openings=await admin.from('openings').select('id,project_id,floor,room,width,height,quantity,opening_type,opening_direction').in('project_id',ids);
- if(openings.error)return NextResponse.json({error:'Unable to load operations projects.'},{status:500});
- const clients=await admin.from('clients').select('id,name:client_name,mobile').in('id',[...new Set(projects.map(p=>p.client_id))]);
+ const clients=await admin.from('clients').select('id,name:client_name,mobile').in('id',[...new Set(projects.map(project=>project.client_id))]);
  if(clients.error)return NextResponse.json({error:'Unable to load client contacts.'},{status:500});
- return NextResponse.json({canAccept:false,projects:projects.map(p=>({...p,client:clients.data.find(c=>c.id===p.client_id),handoff:safeFlows.find(f=>f.project_id===p.id),openings:openings.data.filter(o=>o.project_id===p.id)}))},{headers:{'Cache-Control':'private, no-store'}});
+ try{
+  return NextResponse.json({canAccept:false,projects:projects.map(project=>{
+   const flow=released.find(flow=>flow.project_id===project.id)!;
+   const latest=revisions.data?.find(revision=>revision.project_id===project.id&&revision.status==='signed'&&!revision.superseded_at&&revision.signed_at);
+   const contract=operationalContract((latest?.contract??flow.contract) as unknown as ContractSnapshot,latest?.signed_at??flow.signed_at!,latest?.document_revision??null);
+   return {...project,client:clients.data.find(client=>client.id===project.client_id),handoff:{project_id:flow.project_id,stage:flow.stage,revision:flow.revision,signed_at:contract.signedAt,accepted_at:flow.accepted_at,specifications:contract.specifications,additionalItems:contract.additionalItems},openings:contract.openings,contract};
+  })},{headers:{'Cache-Control':'private, no-store'}});
+ }catch{return NextResponse.json({error:'Unable to load the signed project scope.'},{status:503,headers:{'Cache-Control':'private, no-store'}});}
 }
 export async function POST(request:Request){
  const auth=await requireRole(['Admin','CEO','Company Owner','Operations Manager']);if(!auth.ok)return NextResponse.json({error:auth.error},{status:auth.status});
@@ -40,13 +54,9 @@ export async function POST(request:Request){
  const pending=await admin.from('finance_payment_exception_requests').select('id').eq('project_id',body.projectId).eq('status','pending').maybeSingle();
  if(pending.error)return NextResponse.json({error:'Unable to verify payment exception approval.'},{status:['42P01','PGRST205'].includes(pending.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
  if(pending.data)return NextResponse.json({error:'The selected exception approver must approve this payment exception before the project can move to Operations.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
- const receipt=await admin.from('finance_first_payments').select('project_id').eq('project_id',body.projectId).maybeSingle();
+ const receipt=await admin.from('finance_first_payments').select('project_id,amount,confirmed_at').eq('project_id',body.projectId).maybeSingle();
  if(receipt.error)return NextResponse.json({error:'Unable to verify the Finance payment confirmation.'},{status:['42P01','PGRST205'].includes(receipt.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
- if(!receipt.data){
-  const exception=await admin.from('finance_first_payment_exceptions').select('project_id').eq('project_id',body.projectId).maybeSingle();
-  if(exception.error)return NextResponse.json({error:'Unable to verify the Finance release.'},{status:['42P01','PGRST205'].includes(exception.error.code)?503:500,headers:{'Cache-Control':'private, no-store'}});
-  if(!exception.data)return NextResponse.json({error:'Finance must confirm the first payment or record an authorized exception before the project can move to Operations.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
- }
+ if(!receipt.data||!Number.isFinite(Number(receipt.data.amount))||Number(receipt.data.amount)<=0||!receipt.data.confirmed_at)return NextResponse.json({error:'Finance must confirm an actual first payment before the project can move to Operations.'},{status:409,headers:{'Cache-Control':'private, no-store'}});
  const result=await admin.rpc('advance_sales_flow',{p_project:body.projectId,p_action:'accept',p_revision:body.revision,p_payload:{},p_actor:auth.user.id});
  // The RPC returns commercial data internally; the response deliberately does not.
  return result.error?NextResponse.json({error:'Unable to start work. Reload and check the Finance payment confirmation.'},{status:409}):NextResponse.json({ok:true});

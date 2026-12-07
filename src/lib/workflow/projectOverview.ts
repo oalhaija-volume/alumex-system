@@ -5,6 +5,7 @@ import type { FollowUpHistory } from './followUps';
 import type { OpeningSizeHistory } from './openingSizeChanges';
 import type { QuotationRevision, SalesFlow } from './types';
 import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
+import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 
 export const overviewUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const overviewHeaders = { 'Cache-Control': 'private, no-store' };
@@ -29,6 +30,7 @@ export type ProjectOverviewData = {
  contacts: ProjectOverviewContact[];
  openings: ProjectOverviewOpening[];
  flow: SalesFlow | null;
+ contractPayment?: ContractPaymentStatus;
  history: QuotationRevision[];
  followUps: FollowUpHistory;
  measurementReports: MeasurementReport[];

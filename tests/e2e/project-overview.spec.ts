@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { PDFDocument } from 'pdf-lib';
 import type { ProjectOverviewData } from '../../src/lib/workflow/projectOverview';
 import type { QuoteSnapshot } from '../../src/lib/workflow/pricing';
 import type { ContractSnapshot } from '../../src/lib/workflow/types';
@@ -244,7 +243,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
     if (url.pathname === endpoint && url.searchParams.get('report') === reportId) return route.fulfill({ json: { photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6l8AAAAASUVORK5CYII=' } });
     if (url.pathname === endpoint && url.searchParams.get('download') === 'signed') {
       downloadReads.push(url.pathname + url.search);
-      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4\nFixture signed contract\n%%EOF' });
+      return route.fulfill({ status: 403, json: { error: 'Printed contract copies are issued by Finance after confirming the first payment.' } });
     }
     if (url.pathname === endpoint && url.searchParams.has('opening')) {
       const id = url.searchParams.get('opening')!;
@@ -306,6 +305,12 @@ for (const locale of ['en', 'ar'] as const) for (const branch of ['Karkh', 'Rasa
   await page.getByRole('tab', { name: state.term('Quotation'), exact: true }).click();
   const paper = page.locator('.commercial-document');
   await expect(paper).toContainText('1,259,160');
+  await page.evaluate(() => { window.print = () => { document.documentElement.dataset.quotationPrintCalled = 'true'; }; });
+  await page.getByRole('button', { name: state.term('Print quotation'), exact: true }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-quotation-print-called', 'true');
+  await page.emulateMedia({ media: 'print' });
+  await expect(paper).toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
   await page.getByRole('combobox', { name: state.term('Quotation version'), exact: true }).selectOption('2');
   await expect(paper).toContainText('600,000');
   await expect(paper).not.toContainText('1,259,160');
@@ -314,15 +319,12 @@ for (const locale of ['en', 'ar'] as const) for (const branch of ['Karkh', 'Rasa
   await expect(paper).toContainText('Saved contract client');
   await expect(paper).toContainText('2,700,000');
   await expect(paper).not.toContainText('1,259,160');
-  const signed = page.getByRole('link', { name: state.term('Download signed copy'), exact: true });
-  await expect(signed).toHaveAttribute('href', `${endpoint}?download=signed`);
-  const file = await page.evaluate(async path => {
-    const response = await fetch(path); return { status: response.status, type: response.headers.get('Content-Type'), text: await response.text() };
-  }, `${endpoint}?download=signed`);
-  expect(file).toEqual({ status: 200, type: 'application/pdf', text: '%PDF-1.4\nFixture signed contract\n%%EOF' });
-  await page.evaluate(() => { window.print = () => { document.documentElement.dataset.projectPrintCalled = 'true'; }; });
-  await page.getByRole('button', { name: state.term('Print contract'), exact: true }).click();
-  await expect(page.locator('html')).toHaveAttribute('data-project-print-called', 'true');
+  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: state.term('Print contract'), exact: true })).toHaveCount(0);
+  await page.emulateMedia({ media: 'print' });
+  await expect(paper).not.toBeVisible();
+  await page.emulateMedia({ media: 'screen' });
+  await expect(paper).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath(`${locale}-${branch}-branch-manager-contract.png`), fullPage: true });
   await page.getByRole('combobox', { name: state.term('Contract version'), exact: true }).selectOption('2');
   await expect(paper).toContainText('CT-ARCHIVED-FIXTURE');
@@ -334,7 +336,7 @@ for (const locale of ['en', 'ar'] as const) for (const branch of ['Karkh', 'Rasa
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(state.dashboardReads()).toBe(1);
   expect(state.sectionReads).toEqual(['overview', 'measurements', 'follow-ups', 'quotation', 'contract']);
-  expect(state.downloadReads).toEqual([`${endpoint}?download=signed`]);
+  expect(state.downloadReads).toEqual([]);
   expect(state.state).toEqual(state.before); expect(state.actions).toEqual([]);
   expect(state.errors).toEqual([]);
   expect(state.unexpected).toEqual([]);
@@ -396,7 +398,8 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: complete project vi
   await expect(paper).toContainText('Saved contract client');
   await expect(paper).toContainText('2,700,000');
   await expect(paper).not.toContainText('1,259,160');
-  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveAttribute('href', `${endpoint}?download=signed`);
+  await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: state.term('Print contract'), exact: true })).toHaveCount(0);
   const contractVersion = page.getByRole('combobox', { name: state.term('Contract version'), exact: true });
   const oldContract = await contractVersion.locator('option').last().getAttribute('value');
   assert.ok(oldContract);
@@ -455,10 +458,10 @@ test('a failed project load can be retried from the read-only overview', async (
   expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) for (const method of ['hard_copy', 'digital'] as const) {
-  test(`${locale}: revised contract requires fresh approval and ${method} signature while retaining the signed original`, async ({ page, context }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) for (const revisionRole of ['Admin', 'Company Owner'] as const) {
+  test(`${locale}: ${revisionRole} revised contract requires fresh approval and digital signature while retaining the signed original`, async ({ page, context }, testInfo) => {
     if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 375, height: 950 });
-    const state = await mount(page, context, locale, { documentRevisionRole: method === 'hard_copy' ? 'Admin' : 'Company Owner' });
+    const state = await mount(page, context, locale, { documentRevisionRole: revisionRole });
     await page.getByRole('tab', { name: state.term('Contract'), exact: true }).click();
     const version = page.getByRole('combobox', { name: state.term('Contract version'), exact: true });
     await expect(version).toHaveValue(`document-${documentRevisionId}`);
@@ -472,22 +475,13 @@ for (const locale of ['en', 'ar'] as const) for (const method of ['hard_copy', '
     await expect(paper).not.toContainText('2.23');
     await expect(paper).not.toContainText('Original signed client');
     await expect(paper.getByRole('img', { name: state.term('Client signature'), exact: true })).toHaveCount(0);
-    await review.screenshot({ path: testInfo.outputPath(`${locale}-${method}-pending-review.png`) });
-    if (method === 'hard_copy') {
-      await page.emulateMedia({ media: 'print' });
-      try {
-        await expect(paper.locator('[data-contract-revision-status="pending_approval"]')).toBeVisible();
-        await expect(paper.locator('[data-contract-revision-status="pending_approval"]')).toHaveCSS('position', 'fixed');
-        await expect(paper.locator('.document-schedule')).toBeVisible();
-        await expect(paper.locator('[data-group-subtotal="hinged"]')).toContainText('4.1972');
-        await expect(review).not.toBeVisible();
-        await expect(version).not.toBeVisible();
-        if (testInfo.project.name === 'desktop-chromium') {
-          const bytes = await page.pdf({ path: testInfo.outputPath(`${locale}-pending-contract-revision.pdf`), format: 'A4', printBackground: true });
-          expect((await PDFDocument.load(bytes)).getPageCount()).toBeGreaterThan(0);
-        }
-      } finally { await page.emulateMedia({ media: 'screen' }); }
-    }
+    await review.screenshot({ path: testInfo.outputPath(`${locale}-${revisionRole}-pending-review.png`) });
+    await page.emulateMedia({ media: 'print' });
+    await expect(paper).not.toBeVisible();
+    await expect(review).not.toBeVisible();
+    await expect(version).not.toBeVisible();
+    await page.emulateMedia({ media: 'screen' });
+    await expect(paper).toBeVisible();
     const approve = review.getByRole('button', { name: state.term('Approve revised contract'), exact: true });
     await expect(approve).toBeDisabled();
     await review.getByRole('checkbox', { name: state.term('I confirm the client approved this revised contract.'), exact: true }).check();
@@ -497,9 +491,9 @@ for (const locale of ['en', 'ar'] as const) for (const method of ['hard_copy', '
     await expect(approve).toHaveCount(0);
     const save = review.getByRole('button', { name: state.term('Save revised contract signature'), exact: true });
     await expect(save).toBeDisabled();
-    if (method === 'hard_copy') await review.getByRole('button', { name: state.term('Client signed hard copy'), exact: true }).click();
+    await expect(review.getByRole('button', { name: state.term('Client signed hard copy'), exact: true })).toHaveCount(0);
     await review.getByRole('textbox', { name: state.term('Client signer’s full name') }).fill('Revised contract signer');
-    if (method === 'digital') {
+    {
       const canvas = review.locator('canvas');
       await canvas.scrollIntoViewIfNeeded();
       const bounds = await canvas.boundingBox();
@@ -519,17 +513,17 @@ for (const locale of ['en', 'ar'] as const) for (const method of ['hard_copy', '
     await expect(save).toHaveCount(0);
     expect(state.actions).toHaveLength(2);
     expect(state.actions[1]).toMatchObject({ action: 'sign', id: documentRevisionId, revision: 2,
-      evidence: { method, signer: 'Revised contract signer', confirmed: true } });
+      evidence: { method: 'digital', signer: 'Revised contract signer', confirmed: true } });
     const evidence = state.actions[1].evidence as Record<string, unknown>;
-    if (method === 'digital') expect(String(evidence.signature)).toMatch(/^data:image\/png;base64,/);
-    else expect('signature' in evidence).toBe(false);
+    expect(String(evidence.signature)).toMatch(/^data:image\/png;base64,/);
     expect(state.state.flow).toEqual(state.before.flow);
     expect(state.state.documentRevisions?.[0].contract).toEqual(state.before.documentRevisions?.[0].contract);
     expect(state.state.documentRevisions?.[0].revision).toBe(3);
     await version.selectOption('current');
     await expect(paper).toContainText('Original signed client');
     await expect(paper.getByRole('img', { name: state.term('Client signature'), exact: true })).toHaveCount(1);
-    await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveAttribute('href', `${endpoint}?download=signed`);
+    await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: state.term('Print contract'), exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(state.errors).toEqual([]);
     expect(state.unexpected).toEqual([]);

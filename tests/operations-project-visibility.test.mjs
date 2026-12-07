@@ -11,7 +11,7 @@ test.beforeEach(context => {
 
 const actorId = 'operations-manager';
 const timestamp = '2026-10-20T08:00:00Z';
-const privateContract = { privateTerms: 'CONFIDENTIAL_CONTRACT', total: 12345 };
+const privateContract = {number:'CT-SAFE',createdAt:timestamp,client:{name:'Client',mobile:'07700000000'},project:{name:'Project',number:'PRJ',address:'Baghdad'},quotation:{lines:[],total:99999,currency:'IQD'},privateTerms:'CONFIDENTIAL_CONTRACT',total:12345};
 
 // Execute the real routes and shared modules; replace only authentication,
 // response serialization and the Supabase transport.
@@ -55,12 +55,15 @@ function workflow(projectId, stage, overrides = {}) {
 }
 
 function fixture({ role = 'Operations Manager', projectRows = [], contractRows = [],
-  workflowRows = [], errors = {} } = {}) {
+  workflowRows = [], paymentRows = [], ledgerRows = [], revisionRows = [], errors = {} } = {}) {
   const reads = [];
   const tables = {
     projects: projectRows,
     contracts: contractRows,
     sales_workflows: workflowRows,
+    contract_document_revisions: revisionRows,
+    finance_first_payments: paymentRows,
+    finance_project_payments: ledgerRows,
     profiles: projectRows.map(row => ({ id: row.created_by, full_name: `Creator ${row.id}` })),
     clients: projectRows.map(row => ({ id: row.client_id, client_name: `Client ${row.id}`, mobile: '07700000000' })),
     openings: projectRows.map(row => ({ id: `opening-${row.id}`, project_id: row.id, width: 100, height: 150 })),
@@ -73,6 +76,7 @@ function fixture({ role = 'Operations Manager', projectRows = [], contractRows =
       const query = {
         select(selected) { fields = selected; return this; },
         eq(key, expected) { predicates.push(row => row[key] === expected); return this; },
+        gt(key, expected) { predicates.push(row => Number(row[key]) > expected); return this; },
         is(key, expected) { predicates.push(row => row[key] === expected); return this; },
         in(key, expected) { predicates.push(row => expected.includes(row[key])); return this; },
         not(key, operator, expected) {
@@ -116,7 +120,7 @@ function fixture({ role = 'Operations Manager', projectRows = [], contractRows =
     '@/lib/supabase/config': { hasSupabaseServiceRoleKey: () => true },
     '@/lib/contracts/uploadedTerms': { uploadedContractTerms: () => { throw Error('Unexpected contract access'); } },
   });
-  return { reads, load, get: path => load(`src/app/api/${path}/route`).GET() };
+  return { reads, load, tables, get: path => load(`src/app/api/${path}/route`).GET() };
 }
 
 function assertProjectIds(response, expected) {
@@ -135,44 +139,41 @@ test('dashboard hides projects without contracts regardless of status or early w
   assert.equal(x.reads.some(read => read.table === 'profiles'), false);
 });
 
-test('dashboard includes generated, signed, operations and legacy Draft contracts once, excluding archived projects', async () => {
-  const visible = ['generated', 'signed', 'operations', 'legacy', 'both'];
+for (const role of ['Operations Manager', 'Project Manager']) test(`${role} dashboard includes only paid signed Finance handovers`, async () => {
+  const ids = ['generated', 'signed', 'operations', 'legacy', 'unpaid-exception', 'unsigned', 'zero', 'negative', 'invalid-amount', 'invalid-date', 'missing-date', 'archived'];
   const x = fixture({
-    projectRows: [...visible.map(id => project(id)), project('hidden'), project('archived', { archived_at: timestamp })],
-    workflowRows: [workflow('generated', 'contract'), workflow('signed', 'signed'),
-      workflow('operations', 'operations'), workflow('both', 'contract'), workflow('archived', 'contract')],
-    contractRows: [
-      { project_id: 'legacy', status: 'Draft', privateTerms: 'CONFIDENTIAL_CONTRACT' },
-      { project_id: 'both', status: 'Draft' }, { project_id: 'both', status: 'Signed' },
-      { project_id: 'archived', status: 'Draft' },
-    ],
+    role, projectRows: ids.map(id => project(id, id === 'archived' ? { archived_at: timestamp } : {})),
+    workflowRows: ids.filter(id => id !== 'legacy').map(id => workflow(id, id === 'generated' ? 'contract' : id === 'signed' ? 'signed' : 'operations', id === 'unsigned' ? { signed_at: null } : {})),
+    contractRows: [{ project_id: 'legacy', status: 'Signed', privateTerms: 'CONFIDENTIAL_CONTRACT' }],
+    paymentRows: ids.filter(id => id !== 'unpaid-exception').map(id => ({ project_id: id,
+      amount: id === 'zero' ? 0 : id === 'negative' ? -10 : id === 'invalid-amount' ? 'invalid' : '150000.00',
+      confirmed_at: id === 'invalid-date' ? 'not a timestamp' : id === 'missing-date' ? null : timestamp })),
   });
   const response = await x.get('dashboard');
-  assertProjectIds(response, visible);
+  assertProjectIds(response, ['operations']);
   assert.match(response.headers['Cache-Control'], /no-store/);
-  assert.equal(response.body.projects[0].registeredBy, 'Creator generated');
-  assert.deepEqual(x.reads.find(read => read.table === 'profiles').rows.map(row => row.id), visible.map(id => `creator-${id}`));
-  const contractReads = x.reads.filter(read => ['contracts', 'sales_workflows'].includes(read.table));
-  assert.equal(contractReads.length, 2);
-  assert.ok(contractReads.every(read => read.fields === 'project_id'));
-  assert.ok(contractReads.every(read => read.rows.every(row => row.project_id !== 'archived')));
+  assert.equal(response.body.projects[0].registeredBy, 'Creator operations');
+  assert.deepEqual(x.reads.find(read => read.table === 'profiles').rows.map(row => row.id), ['creator-operations']);
+  assert.equal(x.reads.some(read => read.table === 'contracts'), false, 'Legacy contract rows cannot bypass Finance');
+  assert.equal(x.reads.find(read => read.table === 'sales_workflows').fields, 'project_id');
   assert.equal(JSON.stringify(response.body).includes('CONFIDENTIAL_CONTRACT'), false);
-  assert.ok(response.body.projects.every(row => !('contract' in row) && !('quotation' in row)));
+  assert.ok(response.body.projects.every(row => !('contract' in row) && !('quotation' in row) && !('amount' in row)));
+  assert.ok(x.reads.filter(read => read.table === 'finance_first_payments').every(read => read.rows.every(row => row.project_id !== 'archived')));
 });
 
-test('dashboard skips contract and creator lookups when no active projects exist', async () => {
+test('dashboard skips Finance and creator lookups when no active projects exist', async () => {
   for (const projectRows of [[], [project('archived', { archived_at: timestamp })]]) {
-    const x = fixture({ projectRows, errors: { contracts: { message: 'unavailable' }, sales_workflows: { message: 'unavailable' } } });
+    const x = fixture({ projectRows, errors: { finance_first_payments: { message: 'unavailable' }, sales_workflows: { message: 'unavailable' } } });
     assertProjectIds(await x.get('dashboard'), []);
     assert.deepEqual(x.reads.map(read => read.table), ['projects']);
   }
 });
 
-for (const table of ['contracts', 'sales_workflows']) {
-  test(`dashboard fails closed when the ${table} contract lookup fails`, async () => {
+for (const table of ['finance_first_payments', 'finance_project_payments', 'sales_workflows']) {
+  test(`dashboard fails closed when the ${table} handover lookup fails`, async () => {
     const x = fixture({ projectRows: [project('known')],
-      contractRows: [{ project_id: 'known', status: 'Draft' }],
-      workflowRows: [workflow('known', 'contract')], errors: { [table]: { message: 'PRIVATE_DATABASE_DETAIL' } } });
+      paymentRows: [{ project_id: 'known', amount: 100, confirmed_at: timestamp }],
+      workflowRows: [workflow('known', 'operations')], errors: { [table]: { message: 'PRIVATE_DATABASE_DETAIL' } } });
     const response = await x.get('dashboard');
     assert.equal(response.status, 500);
     assert.equal(response.body.projects, undefined);
@@ -181,12 +182,12 @@ for (const table of ['contracts', 'sales_workflows']) {
   });
 }
 
-for (const role of ['Admin', 'CEO', 'Company Owner', 'Sales Director', 'Sales Manager', 'Indoor Sales', 'Outdoor Sales', 'Project Manager']) {
+for (const role of ['Admin', 'CEO', 'Company Owner', 'Sales Director', 'Sales Manager', 'Indoor Sales', 'Outdoor Sales']) {
   test(`dashboard preserves ${role} visibility of projects without contracts`, async () => {
     const x = fixture({ role, projectRows: [project('new'), project('approved'), project('archived', { archived_at: timestamp })],
-      errors: { contracts: { message: 'unavailable' }, sales_workflows: { message: 'unavailable' } } });
+      errors: { finance_first_payments: { message: 'unavailable' }, sales_workflows: { message: 'unavailable' } } });
     assertProjectIds(await x.get('dashboard'), ['new', 'approved']);
-    assert.equal(x.reads.some(read => ['contracts', 'sales_workflows'].includes(read.table)), false);
+    assert.equal(x.reads.some(read => ['finance_first_payments', 'contracts', 'sales_workflows'].includes(read.table)), false);
   });
 }
 
@@ -195,6 +196,7 @@ test('operations excludes unpaid signed contracts and retains completed Finance 
   const x = fixture({
     projectRows: ids.map(id => project(id)),
     contractRows: [{ project_id: 'legacy', status: 'Draft' }],
+    paymentRows:[{project_id:'operations',contract_number:'CT-SAFE',amount:100,confirmed_at:timestamp}],
     workflowRows: [workflow('generated', 'contract'), workflow('unsigned-signed', 'signed', { signed_at: null }),
       workflow('unsigned-operations', 'operations', { signed_at: null }),
       workflow('sql-null', 'signed', { contract: undefined }), workflow('json-null', 'operations', { contract: null }),
@@ -226,6 +228,7 @@ test('operations returns work requirements while stripping nested commercial and
   const confidential = { rate: 123456, total: 987654, terms: 'PRIVATE_TERMS', signature: 'PRIVATE_SIGNATURE' };
   const x = fixture({
     projectRows: [project('requirements')],
+    paymentRows:[{project_id:'requirements',contract_number:'CT-SAFE',amount:100,confirmed_at:timestamp}],
     workflowRows: [workflow('requirements', 'operations', {
       evidence: { path: 'PRIVATE_SIGNED_FILE', signer: 'PRIVATE_SIGNER' },
       quotation: {
@@ -245,6 +248,7 @@ test('operations returns work requirements while stripping nested commercial and
       },
     })],
   });
+  const flow=x.tables.sales_workflows[0];flow.contract={...privateContract,quotation:flow.quotation};
   const response = await x.get('operations');
   assertProjectIds(response, ['requirements']);
   assert.deepEqual(response.body.projects[0].handoff, {
@@ -257,7 +261,7 @@ test('operations returns work requirements while stripping nested commercial and
   });
   assert.doesNotMatch(JSON.stringify(response.body), /PRIVATE_|CONFIDENTIAL_CONTRACT|123456|987654/);
   assert.ok(x.reads.filter(read => read.table === 'sales_workflows')
-    .every(read => !read.fields.split(',').some(field => ['contract', 'evidence'].includes(field))));
+    .every(read => !read.fields.split(',').some(field => ['evidence'].includes(field))));
 });
 
 test('Operations Manager cannot read contracts, download signed copies or modify the commercial workflow', async () => {
@@ -276,4 +280,33 @@ test('Operations Manager cannot read contracts, download signed copies or modify
   const permissions = x.load('src/lib/auth/permissions');
   assert.equal(permissions.canAccessRoute(`/contract/${projectId}`, 'Operations Manager'), false);
   assert.equal(permissions.canAccessRoute(`/quotation/${projectId}`, 'Operations Manager'), false);
+});
+
+test('operations publishes the latest signed addition and excludes an unsigned later draft',async()=>{
+ const original={...privateContract,quotation:{lines:[],additionalItems:[{name:'Original product',quantity:1,unit:'item',rate:80000,total:80000}],total:80000}};
+ const added={...privateContract,quotation:{lines:[],additionalItems:[{name:'Signed added product',quantity:2,unit:'item',rate:90000,total:180000}],total:180000}};
+ const x=fixture({projectRows:[project('revision')],workflowRows:[workflow('revision','operations',{contract:original})],
+  paymentRows:[{project_id:'revision',contract_number:'CT-SAFE',amount:100,confirmed_at:timestamp}],
+  revisionRows:[{project_id:'revision',document_revision:3,contract:{...added,client:{name:'UNSIGNED_CLIENT'}},signed_at:null,status:'approved',superseded_at:null},
+   {project_id:'revision',document_revision:2,contract:added,signed_at:timestamp,status:'signed',superseded_at:null}]});
+ const response=await x.get('operations');assertProjectIds(response,['revision']);
+ assert.equal(response.body.projects[0].contract.documentRevision,2);
+ assert.equal(response.body.projects[0].contract.additionalItems[0].name,'Signed added product');
+ assert.doesNotMatch(JSON.stringify(response.body),/UNSIGNED_CLIENT|90000|180000|80000|Original product/);
+});
+
+for(const receipt of [{amount:0,contract_number:'CT-SAFE'},{amount:100,contract_number:'OTHER-CONTRACT'},{amount:100,contract_number:'CT-SAFE',confirmed_at:null}])test(`operations requires a real receipt matching the signed contract ${JSON.stringify(receipt)}`,async()=>{
+ const x=fixture({projectRows:[project('unpaid')],workflowRows:[workflow('unpaid','operations')],paymentRows:[{project_id:'unpaid',confirmed_at:timestamp,...receipt}]});
+ assertProjectIds(await x.get('operations'),[]);assert.ok(!x.reads.some(row=>row.table==='clients'));
+});
+
+for(const table of ['finance_first_payments','finance_project_payments','contract_document_revisions'])test(`operations fails closed if ${table} cannot be verified`,async()=>{
+ const x=fixture({projectRows:[project('error')],workflowRows:[workflow('error','operations')],errors:{[table]:{message:'PRIVATE_ERROR'}}});
+ const response=await x.get('operations');assert.equal(response.status,503);assert.doesNotMatch(JSON.stringify(response.body),/PRIVATE_ERROR/);
+});
+
+test('legacy operations projects become visible after Finance records an actual ledger payment',async()=>{
+ const options={projectRows:[project('legacy-paid')],workflowRows:[workflow('legacy-paid','operations')],ledgerRows:[{project_id:'legacy-paid',contract_number:'CT-SAFE',amount:150,confirmed_at:timestamp}]};
+ assertProjectIds(await fixture(options).get('dashboard'),['legacy-paid']);
+ const response=await fixture(options).get('operations');assertProjectIds(response,['legacy-paid']);assert.doesNotMatch(JSON.stringify(response.body),/amount|payment|99999/);
 });

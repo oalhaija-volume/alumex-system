@@ -28,23 +28,26 @@ export async function GET() {
   const { data, error } = await query;
   if (error) return NextResponse.json({ error: 'Unable to load project stages.' }, { status: 500 });
   let projects = (data ?? []).filter(project => canAccessProjectRow(actor, project));
-  if (auth.role === 'Operations Manager' && projects.length) {
-    // This service-role query bypasses RLS. Verify an actual current or legacy
-    // contract exists; project status alone can be stale or manually changed.
+  if (['Operations Manager', 'Project Manager'].includes(auth.role) && projects.length) {
+    // This service-role query bypasses RLS. Operations only receives signed
+    // work released by Finance after an actual positive first payment.
     const projectIds = projects.map(project => project.id);
-    const [contracts, workflows] = await Promise.all([
-      admin.from('contracts').select('project_id').in('project_id', projectIds),
+    const [receipts, ledger, workflows] = await Promise.all([
+      admin.from('finance_first_payments').select('project_id,amount,confirmed_at').in('project_id', projectIds),
+      admin.from('finance_project_payments').select('project_id,amount,confirmed_at').in('project_id', projectIds),
       admin.from('sales_workflows').select('project_id').in('project_id', projectIds)
-        .in('stage', ['contract', 'signed', 'operations']).not('contract', 'is', null).neq('contract', 'null'),
+        .eq('stage', 'operations').not('signed_at', 'is', null).not('contract', 'is', null).neq('contract', 'null'),
     ]);
-    if (contracts.error || workflows.error) {
-      return NextResponse.json({ error: 'Unable to verify project contracts.' }, { status: 500 });
+    if (receipts.error || ledger.error || workflows.error) {
+      return NextResponse.json({ error: 'Unable to verify Finance project handovers.' }, { status: 500 });
     }
-    const contractedProjectIds = new Set([
-      ...(contracts.data ?? []).map(contract => contract.project_id),
-      ...(workflows.data ?? []).map(workflow => workflow.project_id),
-    ]);
-    projects = projects.filter(project => contractedProjectIds.has(project.id));
+    const paidProjectIds = new Set([...(receipts.data ?? []),...(ledger.data ?? [])].filter(receipt => {
+      const amount = Number(receipt.amount);
+      return Number.isFinite(amount) && amount > 0 && typeof receipt.confirmed_at === 'string'
+        && Number.isFinite(Date.parse(receipt.confirmed_at));
+    }).map(receipt => receipt.project_id));
+    const releasedProjectIds = new Set((workflows.data ?? []).map(workflow => workflow.project_id));
+    projects = projects.filter(project => paidProjectIds.has(project.id) && releasedProjectIds.has(project.id));
   }
   const creatorIds = [...new Set(projects.map(project => project.created_by).filter((id): id is string => !!id))];
   const creators = creatorIds.length ? await admin.from('profiles').select('id,full_name,username').in('id', creatorIds) : { data: [], error: null };

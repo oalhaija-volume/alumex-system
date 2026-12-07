@@ -3,6 +3,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { SavedContractDocument } from '@/components/contracts/SavedContractDocument';
+import { ContractPrintRestriction } from '@/components/contracts/ContractPrintRestriction';
 import { ContractRevisionActions } from '@/components/contracts/ContractRevisionActions';
 import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
 import { canPrepareQuotation } from '@/lib/auth/permissions';
@@ -14,7 +15,7 @@ import { QuotationCatalogSpecifications } from '@/components/quotations/Quotatio
 export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: ProjectOverviewData; kind: 'quotation' | 'contract'; onRevisionUpdated: (revision: ContractDocumentRevision) => void }) {
  const { term, formatNumber, formatDateTime } = useI18n();
  const [selectedVersion, setVersion] = useState<string | null>(null);
- const visibleRevisions = (data.documentRevisions??[]).filter(row=>kind==='contract'||row.revision_reason==='skylight_removal');
+ const visibleRevisions = (data.documentRevisions??[]).filter(row=>kind==='contract'||['skylight_removal','scope_addition'].includes(row.revision_reason??''));
  const latestRevision = visibleRevisions.find(row=>!row.superseded_at);
  const version = selectedVersion ?? (latestRevision ? `document-${latestRevision.id}` : 'current');
  const [printing, setPrinting] = useState(false);
@@ -27,12 +28,14 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
  const present = kind === 'quotation' ? quote : contract;
  const history = data.history.filter(row => kind === 'quotation' || row.contract);
  async function printDocument() {
+  if (kind !== 'quotation') return;
   setPrinting(true); setError('');
   try { await document.fonts.ready; await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>('.commercial-document img')).map(image => image.decode())); window.print(); }
   catch { setError('Unable to prepare this document for printing.'); }
   finally { setPrinting(false); }
  }
- return <div className="space-y-5">
+ return <div className={kind === 'contract' ? 'space-y-5 print:hidden' : 'space-y-5'} data-project-document={kind}>
+  {kind === 'contract' && <ContractPrintRestriction/>}
   <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
    <label className="block text-sm font-medium">{term(kind === 'quotation' ? 'Quotation version' : 'Contract version')}
     <select aria-label={term(kind === 'quotation' ? 'Quotation version' : 'Contract version')} value={version} onChange={event => { setVersion(event.target.value); setError(''); }} className="mt-2 block min-h-11 max-w-full rounded-md border border-slate-300 bg-white px-3 py-2">
@@ -42,8 +45,7 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
     </select>
    </label>
    <div className="flex flex-wrap gap-3">
-    {kind === 'contract' && version === 'current' && data.signedCopyAvailable && <a href={`/api/projects/${data.project.id}?download=signed`} className={`${secondary} inline-flex items-center`}>{term('Download signed copy')}</a>}
-    {present && <button type="button" disabled={printing} onClick={() => void printDocument()} className={secondary}>{term(printing ? 'Preparing print…' : kind === 'quotation' ? 'Print quotation' : 'Print contract')}</button>}
+    {present && kind === 'quotation' && <button type="button" disabled={printing} onClick={() => void printDocument()} className={secondary}>{term(printing ? 'Preparing print…' : 'Print quotation')}</button>}
    </div>
   </div>
   <Notice error={error}/>
@@ -56,7 +58,7 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
    <DocumentParties client={documentRevision?.contract.client??{ name: data.client?.name ?? data.project.client_name ?? '—', mobile: data.client?.mobile ?? null }} project={documentRevision?{...documentRevision.contract.project,branch:documentRevision.contract.branch??documentRevision.contract.project.branch}:{ name: data.project.project_name, number: data.project.project_number, address: data.project.address, branch: data.project.branch, governorate: data.project.governorate }}/>
    <OpeningSchedule quote={quote} areaBasis="billable"/><DocumentFooter reference={quotationReference}/>
    <QuotationCatalogSpecifications quote={quote} reference={quotationReference}/>
-  </DocumentPaper> : contract ? <SavedContractDocument contract={contract} signedAt={documentRevision ? documentRevision.signed_at : version === 'current' ? data.flow?.signed_at : null} evidence={documentRevision ? documentRevision.evidence : version === 'current' ? data.flow?.evidence : null} documentRevision={documentRevision}/> : null}
+  </DocumentPaper> : contract ? <SavedContractDocument contract={contract} signedAt={documentRevision ? documentRevision.signed_at : version === 'current' ? data.flow?.signed_at : null} evidence={documentRevision ? documentRevision.evidence : version === 'current' ? data.flow?.evidence : null} documentRevision={documentRevision} payment={documentRevision&&['skylight_removal','scope_addition'].includes(documentRevision.revision_reason??'')?undefined:data.contractPayment}/> : null}
  </div>;
 }
 

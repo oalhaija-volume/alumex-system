@@ -20,6 +20,17 @@ export type FinanceReceipt = {
   revision: number;
 };
 
+export type FinancePayment = FinanceReceipt & { id: string; note: string | null; firstPayment: boolean };
+export type FinancePaymentRow = FinanceReceiptRow & { id: string; note: string | null; first_payment: boolean };
+export type FinanceBalance = {
+  originalTotal: number | null;
+  addedCost: number;
+  pendingAddedCost: number;
+  totalPaid: number;
+  remainingAmount: number | null;
+  installmentCount: number;
+};
+
 export const financeExceptionAuthorizerRoles = ['Sales Director', 'CFO', 'Company Owner'] as const;
 export type FinanceExceptionAuthorizerRole = typeof financeExceptionAuthorizerRoles[number];
 export type FinanceExceptionApprover = { id: string; name: string; role: FinanceExceptionAuthorizerRole };
@@ -112,6 +123,7 @@ export type FinanceProjectSummary = {
   receipt: FinanceReceipt | null;
   exception: FinancePaymentException | null;
   exceptionRequest?: FinanceExceptionRequest | null;
+  balance?: FinanceBalance;
 };
 
 export type FinanceQueueData = {
@@ -131,6 +143,10 @@ export type FinanceProjectData = {
   signedEvidence: SignedEvidence | null;
   signedCopyAvailable: boolean;
   canConfirm: boolean;
+  payments?: FinancePayment[];
+  canRecordPayment?: boolean;
+  canPrint?: boolean;
+  documentRevision?: number | null;
 };
 
 export type FinanceReceiptRow = {

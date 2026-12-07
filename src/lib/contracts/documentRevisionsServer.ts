@@ -74,8 +74,7 @@ export function normalizedRevisionEvidence(input: unknown): Json {
  const value = input as Record<string, unknown>;
  if (value.confirmed !== true) throw new Error('Confirm the client signed this revised contract.');
  const signer = typeof value.signer === 'string' ? value.signer.trim() : '';
- if (signer.length < 2 || signer.length > 200 || !['digital', 'hard_copy'].includes(String(value.method))) throw new Error('Enter the client signer and choose a supported signing method.');
- if (value.method === 'hard_copy') return { method: 'hard_copy', signer, confirmed: true };
+ if (signer.length < 2 || signer.length > 200 || value.method !== 'digital') throw new Error('Enter the client signer and sign digitally on the iPad.');
  const signature = typeof value.signature === 'string' ? value.signature : '';
  if (signature.length < 500 || signature.length > 2000000 || !/^data:image\/png;base64,[A-Za-z0-9+/]*={0,2}$/.test(signature)) throw new Error('Please sign in the signature box.');
  if (Buffer.from(signature.split(',')[1], 'base64').subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') throw new Error('Invalid signature image.');

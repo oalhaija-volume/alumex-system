@@ -108,7 +108,7 @@ export function OpeningSchedule({quote,showAreaColors=false,showOpeningAreaTotal
    })}
   </table>
  </div>}
- {group.additionalItems.map(item=><section key={item.id} className="document-opening">
+ {group.additionalItems.map((item,index)=><section key={`${item.id}:${index}`} className="document-opening">
   <div className="document-opening-heading"><h4>{term(item.name)}</h4>{item.curtainWallGlassType&&<span className="document-table-detail">{term(item.curtainWallGlassType==='single'?'Single Glass':'Double Glass')}</span>}</div>
   {!!item.measurements?.length&&<table><caption className="sr-only">{term('Measured facade areas')}</caption><thead><tr><th>{term('Area / elevation name')}</th><th>{term('Dimensions (m)')}</th><th>{term('Quantity')}</th><th>{term('Area (m²)')}</th></tr></thead><tbody>{item.measurements.map((area,index)=><tr key={index}><td dir="auto">{term(area.label)}</td><td><bdi>{formatNumber(area.width,3)} × {formatNumber(area.height,3)}</bdi></td><td>{formatNumber(area.quantity)}</td><td>{formatNumber(area.width*area.height*area.quantity,3)}</td></tr>)}</tbody></table>}
   <table><caption className="sr-only">{term('Project products and services')}</caption><thead><tr><th>{term('Product / service')}</th><th>{term('Basis')}</th><th>{term('Rate · IQD')}</th><th>{term('Amount · IQD')}</th></tr></thead><tbody><ChargeRows items={[item,...(item.extras??[])]}/></tbody></table>

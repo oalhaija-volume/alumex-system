@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { useNavigationState } from '@/components/navigation/useNavigationState';
-import { financeExceptionPaymentAmount, financePaymentAmount, type FinanceExceptionApprover, type FinanceExceptionRequest, type FinancePaymentException, type FinanceProjectData, type FinanceProjectSummary, type FinanceQueueData, type FinanceReceipt } from '@/lib/finance/types';
+import { financeExceptionPaymentAmount, financePaymentAmount, type FinanceExceptionApprover, type FinanceExceptionRequest, type FinancePayment, type FinancePaymentException, type FinanceProjectData, type FinanceProjectSummary, type FinanceQueueData, type FinanceReceipt } from '@/lib/finance/types';
 import { api, button, card, field, Notice, secondary, useResource, Workspace } from './ui';
 import { FinanceContractPrintButton } from './FinanceContractPrint';
 
@@ -34,6 +34,57 @@ function Receipt({ receipt }: { receipt: FinanceReceipt }) {
       <div><dt className="text-green-800">{term('Confirmed by')}</dt><dd className="mt-1 break-words font-medium text-green-950">{receipt.confirmedByName || term('Finance employee')}</dd></div>
       <div><dt className="text-green-800">{term('Confirmed on')}</dt><dd className="mt-1 font-medium text-green-950"><time dateTime={receipt.confirmedAt}>{formatDateTime(receipt.confirmedAt)}</time></dd></div>
     </dl>
+  </section>;
+}
+
+function PaymentHistory({ payments }: { payments: FinancePayment[] }) {
+  const { term, formatDateTime } = useI18n();
+  return <section className="mt-6" aria-label={term('Payment history')}>
+    <h3 className="font-semibold text-slate-950">{term('Payment history')}</h3>
+    {!payments.length ? <p className="mt-3 text-sm text-slate-600">{term('No payments have been recorded.')}</p> : <ol className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200">{payments.map(payment => <li key={payment.id} className="p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2"><span className="font-semibold"><Money amount={payment.amount} currency={payment.currency}/></span><time className="text-sm text-slate-600" dateTime={payment.confirmedAt}>{formatDateTime(payment.confirmedAt)}</time></div>
+      <p className="mt-2 text-sm text-slate-600" dir="auto">{term('Confirmed by')}: {payment.confirmedByName || term('Finance employee')}</p>
+      {payment.note && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700" dir="auto">{payment.note}</p>}
+    </li>)}</ol>}
+  </section>;
+}
+
+function AdditionalPayment({ project, onSaved }: { project: FinanceProjectSummary; onSaved: () => void }) {
+  const { term, errorMessage } = useI18n();
+  const [amount, setAmount] = useState('');
+  const [note, setNote] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const paymentId = useRef<string | null>(null);
+  const submitting = useRef(false);
+  const input = useRef<HTMLInputElement>(null);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const value = financePaymentAmount(amount);
+    if (!value || Number(value) > (project.balance?.remainingAmount ?? 0)) { setError('Enter a payment greater than zero that does not exceed the remaining balance.'); input.current?.focus(); return; }
+    if (!confirmed) { setError('Confirm that this payment has actually been received.'); return; }
+    submitting.current = true; setBusy(true); setError('');
+    paymentId.current ??= crypto.randomUUID();
+    try {
+      await api('/api/finance/payments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId: project.id, revision: project.revision, paymentId: paymentId.current, amount: value, note: note.trim() || null, confirmed: true }) });
+      paymentId.current = null; setAmount(''); setNote(''); setConfirmed(false); onSaved();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to record the payment.'); }
+    finally { submitting.current = false; setBusy(false); }
+  }
+  return <section className="mt-6 rounded-lg border border-blue-200 bg-blue-50/50 p-5" aria-label={term('Record another payment')}>
+    <h3 className="font-semibold text-slate-950">{term('Record another payment')}</h3>
+    <p className="mt-2 text-sm leading-6 text-slate-600">{term('Record each amount actually received, including partial installments. Every confirmed payment reduces the remaining balance.')}</p>
+    <form onSubmit={event => void save(event)} className="mt-4 max-w-xl" noValidate>
+      {error && <p role="alert" className="mb-4 text-sm font-medium text-red-800">{errorMessage(error)}</p>}
+      <label className="block text-sm font-medium text-slate-800" htmlFor={`payment-amount-${project.id}`}>{term('Amount received')} · <bdi>{project.currency}</bdi></label>
+      <input ref={input} id={`payment-amount-${project.id}`} className={field} type="text" inputMode="decimal" dir="ltr" autoComplete="off" maxLength={18} value={amount} disabled={busy} onChange={event => { setAmount(event.target.value); setConfirmed(false); }}/>
+      <label className="mt-4 block text-sm font-medium text-slate-800" htmlFor={`payment-note-${project.id}`}>{term('Payment note')} · {term('Optional')}</label>
+      <textarea id={`payment-note-${project.id}`} className={field} maxLength={2000} rows={2} dir="auto" value={note} disabled={busy} onChange={event => setNote(event.target.value)}/>
+      <label className="mt-4 flex min-h-12 cursor-pointer items-start gap-3 text-sm font-medium text-slate-800"><input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-blue-700" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)}/><span>{term('I confirm that this payment has actually been received.')}</span></label>
+      <button type="submit" disabled={busy || !confirmed} className={`${button} mt-4 w-full sm:w-auto`}>{term(busy ? 'Recording payment…' : 'Record payment')}</button>
+    </form>
   </section>;
 }
 
@@ -95,7 +146,7 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
     if (submitting.current) return;
     setError('');
     const value = exception ? financeExceptionPaymentAmount(amount) : financePaymentAmount(amount);
-    const invalid = !value ? exception ? 'Enter a valid amount received, or leave it blank when no payment was received.' : 'Enter a payment amount greater than zero with no more than two decimal places.'
+    const invalid = !value || Number(value) <= 0 ? 'Enter a payment amount greater than zero with no more than two decimal places.'
       : Number(value) > 0 && (project.contractTotal === null || Number(value) > project.contractTotal) ? 'The first payment cannot exceed the signed contract value.' : '';
     if (invalid) { setAmountError(invalid); amountInput.current?.focus(); return; }
     setAmountError('');
@@ -131,12 +182,12 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
         <span>{term('Exception')}</span>
       </label>
       {exception && <p id={`finance-exception-hint-${project.id}`} className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">{term('Submit the exception to the selected person for approval. This project stays in Finance while the request is pending.')}</p>}
-      <label htmlFor={`finance-amount-${project.id}`} className="block text-sm font-medium text-slate-800">{term('First payment amount')} · <bdi>{project.currency}</bdi>{exception && <> · {term('Optional')}</>}</label>
+      <label htmlFor={`finance-amount-${project.id}`} className="block text-sm font-medium text-slate-800">{term('First payment amount')} · <bdi>{project.currency}</bdi></label>
       <input ref={amountInput} id={`finance-amount-${project.id}`} name="amount" type="text" inputMode="decimal" autoComplete="off"
-        required={!exception} maxLength={18} dir="ltr" value={amount} disabled={busy} placeholder="0.00"
+        required maxLength={18} dir="ltr" value={amount} disabled={busy} placeholder="0.00"
         aria-invalid={!!amountError} aria-describedby={`finance-amount-hint-${project.id}${amountError ? ` finance-amount-error-${project.id}` : ''}`}
         onChange={event => { setAmount(event.target.value); setAmountError(''); setError(''); if (exception) setConsent(false); }} className={`${field} max-w-sm tabular-nums disabled:bg-slate-100`}/>
-      <p id={`finance-amount-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term(exception ? 'Enter the amount actually received. Leave blank or enter zero if no payment was received.' : 'Use digits and a decimal point, for example 250000 or 250000.50.')}</p>
+      <p id={`finance-amount-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term(exception ? 'An actual first payment is required before Operations handoff.' : 'Use digits and a decimal point, for example 250000 or 250000.50.')}</p>
       {amountError && <p id={`finance-amount-error-${project.id}`} role="alert" className="mt-2 text-sm font-medium text-red-800">{errorMessage(amountError)}</p>}
       {exception && <div className="mt-5">
         <label htmlFor={`finance-authorizer-${project.id}`} className="block text-sm font-medium text-slate-800">{term('Exception from')} · {term('Required')}</label>
@@ -165,11 +216,13 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
   </section>;
 }
 
-function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string; onClose: () => void; onConfirmed: (result: FinanceConfirmation) => void }) {
+function FinanceProject({ projectId, onClose, onConfirmed, onPaymentRecorded }: { projectId: string; onClose: () => void; onConfirmed: (result: FinanceConfirmation) => void; onPaymentRecorded: () => void }) {
   const { term, formatDateTime } = useI18n();
   const endpoint = `/api/finance?projectId=${encodeURIComponent(projectId)}`;
   const { data, setData, error, loading, reload } = useResource<FinanceProjectData>(endpoint);
   const record = error ? null : data;
+  const paymentReceipt = record?.receipt ?? record?.payments?.[0] ?? null;
+  const payment = { status: paymentReceipt ? 'confirmed' as const : 'unconfirmed' as const, receipt: paymentReceipt, totalPaid: record?.project.balance?.totalPaid, paymentCount: record?.payments?.length, effectiveContractNumber: record?.contract.number };
   const [preview, setPreview] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { if (record?.project.id) heading.current?.focus(); }, [record?.project.id]);
@@ -180,9 +233,11 @@ function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string
       ...('request' in result ? { exceptionRequest: result.request } : 'exception' in result ? { receipt: result.receipt ?? null, exception: result.exception } : { receipt: result.receipt }),
     } : current);
     onConfirmed(result);
+    void reload().catch(() => {});
   }
 
-  return <section id="finance-project-detail" aria-label={term('Finance contract review')} className={`${card} mt-6 scroll-mt-5`}>
+  return <section id="finance-project-detail" data-finance-unpaid-contract={record && !record.canPrint ? '' : undefined} aria-label={term('Finance contract review')} className={`${card} mt-6 scroll-mt-5`}>
+    {record && !record.canPrint && <style>{'@media print { body:has([data-finance-unpaid-contract]) { display: none !important; } }'}</style>}
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
       <h2 ref={heading} tabIndex={-1} className="min-w-0 break-words text-xl font-semibold text-slate-950 outline-none">{term('Contract & first payment')}</h2>
       <div className="flex flex-wrap gap-2"><button type="button" className={secondary} disabled={loading} onClick={() => void reload().catch(() => {})}>{term('Refresh records')}</button><button type="button" className={secondary} onClick={onClose}>{term('Close review')}</button></div>
@@ -199,18 +254,28 @@ function FinanceProject({ projectId, onClose, onConfirmed }: { projectId: string
           <div><dt className="text-slate-500">{term('Signed contract value')}</dt><dd className="mt-1 break-words font-semibold"><Money amount={record.project.contractTotal} currency={record.project.currency}/></dd></div>
           <div><dt className="text-slate-500">{term('Signed on')}</dt><dd className="mt-1"><time dateTime={record.project.signedAt}>{formatDateTime(record.project.signedAt)}</time></dd></div>
         </dl>
+        {record.project.balance && <dl className="mt-5 grid gap-4 border-t border-slate-100 pt-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div><dt className="text-slate-500">{term('Added contract charges')}</dt><dd className="mt-1 font-semibold"><Money amount={record.project.balance.addedCost} currency={record.project.currency}/></dd></div>
+          <div><dt className="text-slate-500">{term('Total paid')}</dt><dd className="mt-1 font-semibold text-green-800"><Money amount={record.project.balance.totalPaid} currency={record.project.currency}/></dd></div>
+          <div><dt className="text-slate-500">{term('Remaining balance')}</dt><dd className="mt-1 font-semibold"><Money amount={record.project.balance.remainingAmount} currency={record.project.currency}/></dd></div>
+          <div><dt className="text-slate-500">{term('Scheduled installments')}</dt><dd className="mt-1 font-semibold">{record.project.balance.installmentCount}</dd></div>
+        </dl>}
+        {!!record.project.balance?.pendingAddedCost && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{term('Additional charges awaiting client signature')}: <Money amount={record.project.balance.pendingAddedCost} currency={record.project.currency}/></p>}
       </div>
       {record.exceptionRequest?.status === 'pending' ? <ExceptionRequest request={record.exceptionRequest}/> : record.receipt || record.exception ? <div className="space-y-4">{record.receipt && <Receipt receipt={record.receipt}/>} {record.exception && <PaymentException exception={record.exception} receipt={record.receipt}/>}</div> : record.project.status === 'already_in_operations'
         ? <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-6 text-slate-700"><h3 className="font-semibold">{term('Already in Operations')}</h3><p className="mt-2">{term('This project entered Operations before first-payment confirmation was introduced. No first-payment receipt is recorded here.')}</p></div>
         : record.canConfirm && record.project.contractTotal !== null && record.project.currency ? <div className="space-y-4">{record.exceptionRequest?.status === 'rejected' && <ExceptionRequest request={record.exceptionRequest}/>}<PaymentConfirmation key={`${projectId}:${record.project.revision}`} project={record.project} approvers={record.approvers ?? []} onSaved={saved}/></div>
           : <p className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">{term('This contract cannot receive a payment confirmation. Refresh the records or ask Admin to review the signed contract.')}</p>}
+      <PaymentHistory payments={record.payments ?? []}/>
+      {record.canRecordPayment && <AdditionalPayment key={`${projectId}:${record.project.balance?.totalPaid}`} project={record.project} onSaved={() => { void reload().catch(() => {}); onPaymentRecorded(); }}/>}
       <section className="mt-6 border-t border-slate-100 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
           <button type="button" className={secondary} aria-expanded={preview} aria-controls={`finance-contract-${projectId}`} onClick={() => setPreview(current => !current)}>{term(preview ? 'Hide signed contract' : 'View signed contract')}</button>
-          <FinanceContractPrintButton contract={record.contract} signedAt={record.project.signedAt} evidence={record.signedEvidence}/>
-          {record.signedCopyAvailable && <a href={`${endpoint}&download=signed`} className={`${secondary} inline-flex items-center`}>{term('Download signed copy')}</a>}
+          {record.canPrint && <FinanceContractPrintButton contract={record.contract} signedAt={record.project.signedAt} evidence={record.signedEvidence} payment={payment}/>}
+          {record.canPrint && record.signedCopyAvailable && <a href={`${endpoint}&download=signed`} className={`${secondary} inline-flex items-center`}>{term('Download signed copy')}</a>}
         </div>
-        {preview && <div id={`finance-contract-${projectId}`} className="mt-5 min-w-0 overflow-x-auto"><Suspense fallback={<p role="status" className="text-sm text-slate-600">{term('Loading contract…')}</p>}><SavedContract contract={record.contract} signedAt={record.project.signedAt} evidence={record.signedEvidence}/></Suspense></div>}
+        {!record.canPrint && <p className="mt-3 text-sm leading-6 text-amber-900">{term('Finance must confirm a payment before printing or downloading the contract.')}</p>}
+        {preview && <div id={`finance-contract-${projectId}`} className="mt-5 min-w-0 overflow-x-auto"><Suspense fallback={<p role="status" className="text-sm text-slate-600">{term('Loading contract…')}</p>}><SavedContract contract={record.contract} signedAt={record.project.signedAt} evidence={record.signedEvidence} payment={payment}/></Suspense></div>}
       </section>
     </>}
   </section>;
@@ -238,7 +303,7 @@ export function FinanceWorkspace({ initialProjectId = null }: { initialProjectId
     void reload().catch(() => {});
   }
 
-  return <Workspace title="Finance" description="Review signed contracts, record first payments and request approval for payment exceptions." action={<button type="button" className={secondary} disabled={loading} onClick={() => void reload().catch(() => {})}>{term('Refresh records')}</button>}>
+  return <Workspace title="Finance" description="Review contracts, record project payments and track the remaining balance." action={<button type="button" className={secondary} disabled={loading} onClick={() => void reload().catch(() => {})}>{term('Refresh records')}</button>}>
     <Notice error={error}/>
     {loading && !report ? <p role="status" className={card}>{term('Loading finance records…')}</p> : report && <>
       <section aria-label={term('Finance queue summary')} className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -259,13 +324,13 @@ export function FinanceWorkspace({ initialProjectId = null }: { initialProjectId
             <span className={`max-w-full rounded-md px-3 py-1.5 text-xs font-semibold ${project.status === 'awaiting_payment' || project.status === 'exception_pending' || project.status === 'payment_deferred' ? 'bg-amber-50 text-amber-900' : project.status === 'received' ? 'bg-green-50 text-green-900' : 'bg-slate-100 text-slate-700'}`}>{term(statusLabels[project.status])}</span>
           </div>
           <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-            <dl className="grid min-w-0 gap-x-8 gap-y-3 text-sm sm:grid-cols-2"><div><dt className="text-slate-500">{term('Client name')}</dt><dd className="mt-1 break-words font-medium" dir="auto">{project.clientName || term('Not recorded')}</dd></div><div><dt className="text-slate-500">{term('Signed contract value')}</dt><dd className="mt-1 break-words font-semibold"><Money amount={project.contractTotal} currency={project.currency}/></dd></div></dl>
+            <dl className="grid min-w-0 gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-slate-500">{term('Client name')}</dt><dd className="mt-1 break-words font-medium" dir="auto">{project.clientName || term('Not recorded')}</dd></div><div><dt className="text-slate-500">{term('Signed contract value')}</dt><dd className="mt-1 break-words font-semibold"><Money amount={project.contractTotal} currency={project.currency}/></dd></div>{project.balance && <><div><dt className="text-slate-500">{term('Total paid')}</dt><dd className="mt-1 font-semibold"><Money amount={project.balance.totalPaid} currency={project.currency}/></dd></div><div><dt className="text-slate-500">{term('Remaining balance')}</dt><dd className="mt-1 font-semibold"><Money amount={project.balance.remainingAmount} currency={project.currency}/></dd></div></>}</dl>
             <button ref={node => { queueButtons.current[project.id] = node; }} type="button" aria-expanded={selected === project.id} aria-controls="finance-project-detail" onClick={() => setSelected(project.id)} className={`${secondary} w-full sm:w-auto`}>{term('Review contract & payment')}</button>
           </div>
         </article>)}</div>}
         {pageCount > 1 && <nav aria-label={term('Finance contract pages')} className="mt-5 flex flex-wrap items-center justify-between gap-3"><button type="button" className={secondary} disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>{term('Previous')}</button><p className="text-sm text-slate-600">{term('Page {page} of {pages}', { page: formatNumber(currentPage), pages: formatNumber(pageCount) })}</p><button type="button" className={secondary} disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>{term('Next')}</button></nav>}
       </section>
-      {selected && <FinanceProject key={selected} projectId={selected} onConfirmed={confirmed} onClose={() => { const previous = selected; setSelected(null); requestAnimationFrame(() => queueButtons.current[previous]?.focus()); }}/>}
+      {selected && <FinanceProject key={selected} projectId={selected} onConfirmed={confirmed} onPaymentRecorded={() => { void reload().catch(() => {}); }} onClose={() => { const previous = selected; setSelected(null); requestAnimationFrame(() => queueButtons.current[previous]?.focus()); }}/>} 
     </>}
   </Workspace>;
 }

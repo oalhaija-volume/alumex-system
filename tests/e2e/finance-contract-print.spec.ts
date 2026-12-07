@@ -56,7 +56,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   state?: SavedState; denyDetail?: boolean; delayedSignature?: boolean; failedSignature?: boolean; delayedFonts?: boolean; sourceLayout?: boolean;
 } = {}) {
   if ((page.viewportSize()?.width ?? 0) < 600) await page.setViewportSize({ width: 375, height: 812 });
-  const state = options.state ?? 'pending';
+  const state = options.state ?? 'partial';
   const role: AppRole = state === 'pending' ? 'Accountant' : state === 'partial' ? 'Finance Manager' : state === 'deferred' ? 'CFO' : 'Finance / Accountant';
   const terms = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8')).terms as Record<string, string>;
   const term = (value: string) => terms[value] ?? value;
@@ -73,7 +73,8 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   const actor = { id: actorId, role, name: 'PRIVATE FINANCE STAFF', branch: 'Rasafa' };
   const queue: FinanceQueueData = { actor, projects: [project], canConfirm: true };
   const data: FinanceProjectData = { actor, project, receipt, exception, approvers: [{ id: authorizerId, name: 'PRIVATE EXCEPTION AUTHORIZER', role: 'Sales Director' }],
-    canConfirm: state === 'pending', signedCopyAvailable: true,
+    canConfirm: state === 'pending', signedCopyAvailable: !!receipt, canPrint: !!receipt,
+    payments: receipt ? [{ ...receipt, id: actorId, note: null, firstPayment: true }] : [],
     signedEvidence: { method: 'digital', signer: 'FROZEN SAVED SIGNER', signature: '/qa/signature.svg' },
     contract: { number: contractNumber, createdAt: date, branch: 'Rasafa', template: 'residential',
       client: { name: 'FROZEN SIGNED CLIENT', mobile: '07700000191', client_type: 'individual' },
@@ -123,6 +124,8 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
       return route.fulfill({ contentType: 'image/svg+xml', body: options.failedSignature ? 'invalid image' : '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="60"><path d="M10 42 Q35 4 60 36 T160 22" fill="none" stroke="#182e3b" stroke-width="3"/></svg>' });
     }
     if (url.pathname === '/api/auth/session') return route.fulfill({ json: { actor } });
+    if (url.pathname === '/api/notifications') return route.fulfill({ json: { userId: actorId, role, notifications: [], unreadCount: 0 } });
+    if (url.pathname === '/api/finance/exceptions' && request.method() === 'HEAD') return route.fulfill({ status: role === 'CFO' ? 204 : 403 });
     if (url.pathname === '/api/contract-sales' && request.method() === 'HEAD') return route.fulfill({ status: role === 'CFO' ? 204 : 403 });
     if (url.pathname === '/api/finance') {
       if (!url.search) return route.fulfill({ json: queue });
@@ -137,7 +140,10 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   await expect(page.getByRole('heading', { name: term('Finance'), exact: true })).toBeVisible();
   await page.getByRole('combobox', { name: term('Payment status'), exact: true }).selectOption('all');
   await page.getByRole('button', { name: term('Review contract & payment'), exact: true }).click();
-  if (!denyDetail) await expect(page.getByRole('button', { name: term('Print contract'), exact: true })).toBeVisible();
+  if (!denyDetail) {
+    if (receipt) await expect(page.getByRole('button', { name: term('Print contract'), exact: true })).toBeVisible();
+    else await expect(page.getByRole('button', { name: term('Print contract'), exact: true })).toHaveCount(0);
+  }
   return { term, errors, unexpected, businessWrites, setDenied: () => { denyDetail = true; }, releaseSignature,
     signatureRequested: () => signatureRequested, calls: () => page.evaluate(() => (window as unknown as ProbeWindow).__financePrintCalls) };
 }
@@ -163,7 +169,20 @@ async function finishPrint(page: Page) {
   await expect(page.locator('[data-finance-contract-print]')).toHaveCount(0);
 }
 
-for (const locale of ['en', 'ar'] as const) for (const state of ['pending', 'partial', 'deferred', 'historical'] as const) test(`${locale}: ${state} Finance review prints the frozen contract from a closed preview without business writes`, async ({ page, context }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) for (const state of ['pending', 'deferred', 'historical'] as const) test(`${locale}: ${state} unpaid Finance contract has no print action and remains blank in print media`, async ({ page, context }) => {
+  const fixture = await mount(page, context, locale, { state });
+  await expect(page.getByRole('button', { name: fixture.term('Print contract'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: fixture.term('Download signed copy'), exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: fixture.term('View signed contract'), exact: true }).click();
+  await expect(page.locator('.commercial-document')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  expect(await page.locator('body').evaluate(element => getComputedStyle(element).display)).toBe('none');
+  expect(await fixture.calls()).toEqual([]); expect(fixture.businessWrites).toEqual([]);
+  expect(fixture.errors).toEqual([]); expect(fixture.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: paid Finance review prints the frozen contract from a closed preview without business writes`, async ({ page, context }, testInfo) => {
+  const state = 'partial';
   const fixture = await mount(page, context, locale, { state });
   await expect(page.locator('.commercial-document')).toHaveCount(0);
   await page.getByRole('button', { name: fixture.term('Print contract'), exact: true }).click();
@@ -171,7 +190,7 @@ for (const locale of ['en', 'ar'] as const) for (const state of ['pending', 'par
   const [probe] = await fixture.calls(); expect(probe.imagesReady).toBe(true); expect(probe.fontsReady).toBe(true); expect(probe.documents).toBe(1);
   expect(probe.text).toContain('SIGNED FINAL CLAUSE'); expect(probe.text).not.toContain('PRIVATE');
   await assertIsolatedPrint(page);
-  if (state === 'pending') {
+  if (locale === 'en') {
     test.setTimeout(60000);
     const path = testInfo.outputPath(`${locale}-finance-contract.pdf`);
     await page.screenshot({ path: testInfo.outputPath(`${locale}-finance-print-media.png`), fullPage: true });
@@ -228,7 +247,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: an unreadable saved
   await expect(page.getByRole('alert')).toContainText(fixture.term('Unable to prepare this document for printing.'));
   expect(await fixture.calls()).toEqual([]); await expect(page.locator('[data-finance-contract-print]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: fixture.term('Print contract'), exact: true })).toBeEnabled();
-  await expect(page.getByRole('textbox', { name: new RegExp(fixture.term('First payment amount')) })).toBeVisible();
+  await expect(page.getByRole('heading', { name: fixture.term('First payment confirmed'), exact: true })).toBeVisible();
   expect(fixture.businessWrites).toEqual([]); expect(fixture.errors).toEqual([]);
 });
 

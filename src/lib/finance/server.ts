@@ -6,7 +6,7 @@ import { employeeBranches } from '@/lib/intake/projectBranch';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
-import type { ExceptionsQueueData, FinanceActor, FinanceExceptionApprover, FinanceExceptionRequest, FinanceExceptionRequestRow, FinancePaymentException, FinancePaymentExceptionRow, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow } from './types';
+import type { ExceptionsQueueData, FinanceActor, FinanceExceptionApprover, FinanceExceptionRequest, FinanceExceptionRequestRow, FinancePayment, FinancePaymentRow, FinancePaymentException, FinancePaymentExceptionRow, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow } from './types';
 import { financeContractBranch, financeExceptionAuthorizerRoles } from './types';
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -23,6 +23,11 @@ type FinanceRow = {
   contract_project_name: unknown;
   contract_project_number: unknown;
   contract_client_name: unknown;
+  contract_template?: unknown;
+  contract_payment_schedule?: unknown;
+  original_total?: unknown;
+  pending_added_cost?: number;
+  document_revision?: number | null;
   contract?: ContractSnapshot | null;
   evidence?: SignedEvidence | null;
   project: {
@@ -40,7 +45,7 @@ type DatabaseError = { code?: string; message?: string };
 export const financeHeaders = { 'Cache-Control': 'private, no-store' };
 export const financeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pageSize = 200;
-const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
+const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,contract_template:contract->>template,contract_payment_schedule:contract->agreement2027->paymentSchedule,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
 const receiptColumns = 'project_id,amount,currency,confirmed_by,confirmed_at,contract_number,source_workflow_revision';
 const exceptionColumns = 'project_id,authorized_by,authorized_by_name,authorized_by_role,recorded_by,recorded_at,note,contract_number,source_workflow_revision';
 const requestColumns = 'id,project_id,assigned_to,assigned_to_name,assigned_to_role,requested_by,requested_at,note,amount,currency,contract_number,contract_total,source_workflow_revision,status,decided_by,decided_at,decision_note';
@@ -125,6 +130,64 @@ export function publicFinanceReceipt(row: FinanceReceiptRow, names: ReadonlyMap<
     confirmedBy: row.confirmed_by, confirmedByName: names.get(row.confirmed_by) ?? null,
     contractNumber: row.contract_number, revision: row.source_workflow_revision,
   };
+}
+
+export function publicFinancePayment(row: FinancePaymentRow, names: ReadonlyMap<string, string> = new Map()): FinancePayment {
+  if (!financeUuid.test(row.id) || typeof row.first_payment !== 'boolean' || (row.note != null && typeof row.note !== 'string')) throw new FinanceLoadError('The saved payment record is invalid.');
+  return { ...publicFinanceReceipt(row, names), id: row.id, note: row.note ?? null, firstPayment: row.first_payment };
+}
+
+async function paymentsFor(admin: Admin, projectIds: string[]): Promise<Map<string, FinancePayment[]>> {
+  const rows: FinancePaymentRow[] = [];
+  for (let start = 0; start < projectIds.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('finance_project_payments').select(`id,${receiptColumns},note,first_payment`)
+        .in('project_id', projectIds.slice(start, start + pageSize)).order('confirmed_at').order('id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load project payment history.');
+      const page = (result.data ?? []) as unknown as FinancePaymentRow[];
+      rows.push(...page);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  const names = await employeeNames(admin, [...new Set(rows.map(row => row.confirmed_by))]);
+  const payments = new Map<string, FinancePayment[]>();
+  for (const row of rows) payments.set(row.project_id, [...(payments.get(row.project_id) ?? []), publicFinancePayment(row, names)]);
+  return payments;
+}
+
+// The original workflow remains signed evidence. Only a signed revision changes
+// the payable total; pending additions are shown separately until client signing.
+async function applyEffectiveContracts(admin: Admin, records: ReadonlyMap<string, FinanceRow>): Promise<void> {
+  type Revision = { project_id: string; document_revision: number; status: string; revision_reason: string; contract: ContractSnapshot; signed_at: string | null; evidence: SignedEvidence | null };
+  const ids = [...records.keys()];
+  const revisions = new Map<string, Revision[]>();
+  for (let start = 0; start < ids.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('contract_document_revisions').select('project_id,document_revision,status,revision_reason,contract,signed_at,evidence')
+        .in('project_id', ids.slice(start, start + pageSize)).is('superseded_at', null).order('document_revision', { ascending: false }).range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load revised contract amounts.');
+      const page = (result.data ?? []) as unknown as Revision[];
+      for (const revision of page) revisions.set(revision.project_id, [...(revisions.get(revision.project_id) ?? []), revision]);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  for (const [id, row] of records) {
+    row.original_total = row.contract_total;
+    const history = revisions.get(id) ?? [];
+    const signed = history.find(revision => revision.status === 'signed');
+    if (signed) {
+      const contract = signed.contract;
+      if (!contract || !Number.isFinite(contract.quotation?.total) || contract.quotation.total <= 0 || contract.quotation.currency !== row.contract_currency || !contract.number) throw new FinanceLoadError('The revised contract amount is invalid.');
+      row.contract_total = contract.quotation.total;
+      row.contract_payment_schedule = contract.agreement2027?.paymentSchedule;
+      row.document_revision = signed.document_revision;
+      if (row.contract) { row.contract = contract; row.evidence = signed.evidence; row.signed_at = signed.signed_at ?? row.signed_at; }
+    }
+    const pending = history.find(revision => revision.revision_reason === 'scope_addition' && ['pending_approval', 'approved'].includes(revision.status));
+    row.pending_added_cost = pending && Number.isFinite(pending.contract?.quotation?.total) ? Math.max(0, Math.round((pending.contract.quotation.total - Number(row.contract_total)) * 100) / 100) : 0;
+  }
 }
 
 export function publicFinanceException(row: FinancePaymentExceptionRow, names: ReadonlyMap<string, string> = new Map()): FinancePaymentException {
@@ -334,12 +397,15 @@ async function exceptionApprovers(admin: Admin): Promise<FinanceExceptionApprove
   return [...approvers.values()].sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
 
-function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null, request: FinanceExceptionRequest | null = null): FinanceProjectSummary {
+function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, exception: FinancePaymentException | null, request: FinanceExceptionRequest | null = null, payments: FinancePayment[] = []): FinanceProjectSummary {
   if (receipt && exception && (receipt.contractNumber !== exception.contractNumber || receipt.revision !== exception.revision
     || receipt.confirmedBy !== exception.recordedBy || receipt.confirmedAt !== exception.recordedAt)) {
     throw new FinanceLoadError('The saved Finance release is invalid.');
   }
   const rawTotal = typeof row.contract_total === 'number' || typeof row.contract_total === 'string' && row.contract_total.trim() !== '' ? Number(row.contract_total) : NaN;
+  const total = Number.isFinite(rawTotal) && rawTotal > 0 && rawTotal <= Number.MAX_SAFE_INTEGER ? rawTotal : null;
+  const original = Number(row.original_total ?? row.contract_total);
+  const totalPaid = Math.round(payments.reduce((sum, payment) => sum + payment.amount, 0) * 100) / 100;
   return {
     id: row.project_id,
     project_number: text(row.contract_project_number, row.project.project_number),
@@ -347,10 +413,13 @@ function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, excepti
     branch: financeContractBranch(row.contract_branch, row.project.branch),
     clientName: text(row.contract_client_name, 'Not recorded'),
     contractNumber: text(row.contract_number),
-    contractTotal: Number.isFinite(rawTotal) && rawTotal > 0 && rawTotal <= Number.MAX_SAFE_INTEGER ? rawTotal : null,
+    contractTotal: total,
     currency: text(row.contract_currency) || null,
     revision: row.revision, signedAt: row.signed_at!, acceptedAt: row.accepted_at,
     status: request?.status === 'pending' ? 'exception_pending' : receipt ? 'received' : exception ? 'payment_deferred' : row.stage === 'operations' ? 'already_in_operations' : 'awaiting_payment', receipt, exception, exceptionRequest: request,
+    balance: { originalTotal: Number.isFinite(original) && original > 0 ? original : null, addedCost: total !== null && Number.isFinite(original) ? Math.round((total - original) * 100) / 100 : 0,
+      pendingAddedCost: row.pending_added_cost ?? 0, totalPaid, remainingAmount: total === null ? null : Math.round((total - totalPaid) * 100) / 100,
+      installmentCount: Array.isArray(row.contract_payment_schedule) && row.contract_payment_schedule.length ? row.contract_payment_schedule.length : row.contract_template === 'commercial' ? 4 : 2 },
   };
 }
 
@@ -368,8 +437,9 @@ export async function loadFinanceQueue(admin: Admin, actor: FinanceActor): Promi
     if (!page.length) break;
     offset += page.length;
   }
-  const [receipts, exceptions, requests] = await Promise.all([receiptsFor(admin, [...records.keys()]), exceptionsFor(admin, [...records.keys()]), exceptionRequestsFor(admin, records)]);
-  return { actor, projects: [...records.values()].map(row => projectSummary(row, receipts.get(row.project_id) ?? null, exceptions.get(row.project_id) ?? null, requests.get(row.project_id) ?? null)), canConfirm: true };
+  await applyEffectiveContracts(admin, records);
+  const [receipts, exceptions, requests, payments] = await Promise.all([receiptsFor(admin, [...records.keys()]), exceptionsFor(admin, [...records.keys()]), exceptionRequestsFor(admin, records), paymentsFor(admin, [...records.keys()])]);
+  return { actor, projects: [...records.values()].map(row => projectSummary(row, receipts.get(row.project_id) ?? null, exceptions.get(row.project_id) ?? null, requests.get(row.project_id) ?? null, payments.get(row.project_id) ?? [])), canConfirm: true };
 }
 
 function withoutStoragePaths<T>(value: T): T {
@@ -398,16 +468,20 @@ export async function financeProject(admin: Admin, actor: FinanceActor, projectI
 
 export async function loadFinanceProject(admin: Admin, actor: FinanceActor, projectId: string): Promise<FinanceProjectData> {
   const row = await financeProject(admin, actor, projectId);
-  const [receipts, exceptions, requests] = await Promise.all([receiptsFor(admin, [projectId]), exceptionsFor(admin, [projectId]), exceptionRequestsFor(admin, new Map([[projectId, row]]))]);
+  await applyEffectiveContracts(admin, new Map([[projectId, row]]));
+  const [receipts, exceptions, requests, paymentRecords] = await Promise.all([receiptsFor(admin, [projectId]), exceptionsFor(admin, [projectId]), exceptionRequestsFor(admin, new Map([[projectId, row]])), paymentsFor(admin, [projectId])]);
   const receipt = receipts.get(projectId) ?? null;
   const exception = exceptions.get(projectId) ?? null;
   const exceptionRequest = requests.get(projectId) ?? null;
   const canConfirm = row.stage === 'signed' && !receipt && !exception && exceptionRequest?.status !== 'pending';
+  const payments = paymentRecords.get(projectId) ?? [];
+  const summary = projectSummary(row, receipt, exception, exceptionRequest, payments);
   return {
-    actor, project: projectSummary(row, receipt, exception, exceptionRequest), contract: withoutStoragePaths(row.contract!), receipt, exception, exceptionRequest,
+    actor, project: summary, contract: withoutStoragePaths(row.contract!), receipt, exception, exceptionRequest,
     approvers: canConfirm ? await exceptionApprovers(admin) : [],
-    signedEvidence: withoutStoragePaths(row.evidence ?? null), signedCopyAvailable: !!financeSignedPath(row),
-    canConfirm,
+    signedEvidence: withoutStoragePaths(row.evidence ?? null), signedCopyAvailable: !!financeSignedPath(row) && payments.some(payment => payment.amount > 0),
+    canConfirm, payments, canRecordPayment: row.stage === 'operations' && (summary.balance?.remainingAmount ?? 0) > 0 && exceptionRequest?.status !== 'pending',
+    canPrint: payments.some(payment => payment.amount > 0), documentRevision: row.document_revision ?? null,
   };
 }
 
@@ -432,6 +506,6 @@ export function financeFailure(error: DatabaseError, exception = false): { statu
   if (['40001', '23505', 'PT409'].includes(error.code ?? '')) return { status: 409, error: 'The contract or payment receipt changed. Refresh Finance before continuing.' };
   if (error.code === '42501') return { status: 403, error: 'You do not have permission to confirm this payment.' };
   if (error.code === 'P0002') return { status: 404, error: 'Finance contract not found.' };
-  if (['22023', '23514', 'P0001'].includes(error.code ?? '')) return { status: 400, error: 'Check the payment amount and that the signed contract is still awaiting its first payment.' };
+  if (['22023', '23514', 'P0001'].includes(error.code ?? '')) return { status: 400, error: 'Check the payment amount and the remaining signed contract balance.' };
   return { status: 500, error: 'Unable to confirm the first payment. Refresh Finance before trying again.' };
 }

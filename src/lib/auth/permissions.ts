@@ -10,6 +10,10 @@ export function canAccessExceptions(role: string | null | undefined) {
 }
 const registrationRoles: readonly AppRole[] = ["Admin", "Sales Director", "CEO", "Company Owner", "Indoor Sales", "Sales Manager", "Outdoor Sales"];
 export const leadershipRoles = ['Admin', 'CEO', 'Sales Director', 'Company Owner'] as const;
+export const catalogRoles = [...leadershipRoles, 'Sales Manager'] as const;
+export function canEditCatalogPrices(role: string | null | undefined, accessRows: Array<Pick<EmployeePageAccess, 'route_path' | 'can_access'>> = []) {
+ return role === 'Admin' || (role === 'Sales Manager' && accessRows.some(access => access.route_path === '/catalog' && access.can_access === true));
+}
 export function isLeadershipRole(role: string | null | undefined) {
  return leadershipRoles.some(value => value === role);
 }
@@ -42,6 +46,7 @@ export function defaultRouteForRole(role: AppRole | null) {
 export function canAccessRoute(pathname: string, role: AppRole | null) {
  if(!role)return false;
  if(pathname === '/exceptions')return canAccessExceptions(role);
+ if(pathname === '/contract-sales')return role === 'Admin' || role === 'Company Owner' || role === 'Sales Director' || role === 'CFO';
  if(isFinanceRole(role))return pathname === '/finance';
  if(pathname === '/finance')return canAccessFinance(role);
  if(pathname === '/admin/activity-log')return role === 'Admin';
@@ -51,17 +56,16 @@ export function canAccessRoute(pathname: string, role: AppRole | null) {
  if(pathname === '/downloads/windows')return canDownloadDesktopApp(role);
  if(pathname === "/project-log")return role === 'Outdoor Sales';
  if(pathname === '/signed-contracts')return canPrepareQuotation(role);
- if(pathname === '/contract-sales')return role === 'Admin' || role === 'Company Owner' || role === 'Sales Director';
  if(/^\/projects\/[0-9a-f-]{36}$/i.test(pathname))return canViewProjectOverview(role);
  if(/^\/(quotation|contract)\/[0-9a-f-]{36}$/i.test(pathname))return canPrepareQuotation(role);
  if(isCRMRoute(pathname))return canAccessCRM(role);
  if(pathname === "/hr")return isLeadershipRole(role) || role === "HR";
  if(pathname === "/catalog")return isLeadershipRole(role);
- if(pathname === "/operations")return isLeadershipRole(role) || ["Operations Manager","Project Manager"].includes(role);
+ if(pathname === "/operations" || /^\/operations\/[0-9a-f-]{36}$/i.test(pathname))return isLeadershipRole(role) || ["Operations Manager","Project Manager"].includes(role);
  return registrationRoles.includes(role) && (/^\/projects\/[0-9a-f-]{36}\/follow-ups$/i.test(pathname) || ["/", "/dashboard", "/intake", "/projects", "/mini-crm"].includes(pathname) || /^\/(initial-measurements|quotation|contract)\/[0-9a-f-]{36}$/i.test(pathname));
 }
 export function canAccessRouteWithOverrides(pathname: string, role: AppRole | null, accessRows: Array<Pick<EmployeePageAccess, "route_path" | "can_access">>) {
   if (isFinanceRole(role)) return canAccessRoute(pathname, role);
-  void accessRows;
+  if (pathname === '/catalog' && canEditCatalogPrices(role, accessRows)) return true;
   return canAccessRoute(pathname, role);
 }

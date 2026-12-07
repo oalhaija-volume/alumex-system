@@ -2,6 +2,8 @@
 /* eslint-disable @next/next/no-img-element -- Original PDF vector stationery and private saved signatures must print without image transformation. */
 import type { CSSProperties, ReactNode } from 'react';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
+import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
+import { confirmedContractPayment, receivedPaymentPercent } from './ContractPaymentSummary';
 import type { AgreementApprovalRole } from '@/lib/contracts/agreement2027Types';
 import { contractDeliverySummary } from '@/lib/contracts/deliveryDuration';
 import { isPendingSkylightCharge, hasPendingSkylightPrices, type Charge } from '@/lib/workflow/pricing';
@@ -80,13 +82,14 @@ function quotedRates(contract: ContractSnapshot): Map<string, number[]> {
  return rates;
 }
 
-export function SourceAgreement2027Document({ contract, signedAt, evidence }: { contract: ContractSnapshot; signedAt?: string | null; evidence?: SignedEvidence | null }) {
+export function SourceAgreement2027Document({ contract, signedAt, evidence, payment }: { contract: ContractSnapshot; signedAt?: string | null; evidence?: SignedEvidence | null; payment?: ContractPaymentStatus }) {
  const agreement = contract.agreement2027;
  if (!agreement || (contract.template !== 'residential' && contract.template !== 'commercial')) return null;
- const kind = contract.template, fields = agreement.fields, advance = agreement.paymentSchedule[0];
+ const kind = contract.template, fields = agreement.fields;
  const pendingPrices = hasPendingSkylightPrices(contract.quotation);
  const contractAmount = pendingPrices ? agreement.total > 0 ? number(agreement.total) + ' + TBD' : 'TBD' : number(agreement.total);
  const pendingNote = 'قيمة العقد مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة. تُحدد القيمة النهائية وجدول الدفعات بعد إكمال التسعير.';
+ const receipt = confirmedContractPayment(contract, payment);
  const productsOnly = agreement.selectedProductsOnly === true;
  const products = productsOnly ? selectedAgreement2027Products(contract.quotation, agreement.openingSpecifications) : [];
  const pages: { sourcePage: number; specification?: SelectedSpecificationPage }[] = productsOnly
@@ -108,8 +111,8 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence }: { 
   projectDuration: duration, salesEngineerName: fields.salesEngineerName, customerClassification: labels[fields.clientClassification] ?? fields.clientClassification,
   cityArea: contract.project.address ?? '', consultantName: fields.consultantName, consultantPhone: fields.consultantPhone,
   ownerName: fields.ownerName, ownerPhone: fields.ownerPhone, contractValue: contractAmount + ' د.ع',
-  contractorName: fields.contractorName, contractorPhone: fields.contractorPhone, advancePaymentPercent: pendingPrices ? 'TBD' : advance ? number(advance.percent) + '%' : '',
-  advancePaymentAmount: pendingPrices ? 'TBD' : advance ? number(advance.amount) + ' د.ع' : '', owningEntityName: fields.companyName, advancePaymentDate: date(fields.advancePaidDate),
+  contractorName: fields.contractorName, contractorPhone: fields.contractorPhone, advancePaymentPercent: receipt ? receivedPaymentPercent(receipt.amount, contract.quotation.total) + ' مستلمة' : 'غير مؤكد',
+  advancePaymentAmount: receipt ? new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(receipt.amount) + ' د.ع مستلمة' : 'غير مؤكد', owningEntityName: fields.companyName, advancePaymentDate: receipt ? date(receipt.confirmedAt) : 'غير مؤكد',
   projectInstructions: fields.specialInstructions, agreedCommitments: fields.agreedCommitments, specialFollowUpNotes: fields.followUpNotes,
   projectManagerName: fields.approvals.projectsManager.name, handoffReceiptDate: date(fields.handoverReceivedDate),
   projectEngineerName: fields.approvals.projectEngineer.name, projectApprovalDate: date(fields.projectApprovalDate),

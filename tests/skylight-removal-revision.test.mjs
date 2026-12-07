@@ -211,7 +211,7 @@ test('payment schedules retain saved commercial policy when removal crosses the 
  const revised = buildSkylightRemovalContract(freeze(source), ['sky-a'], 'sales', revisionTime, 'CT-SAVED-R1');
  const stages = revised.agreement2027.paymentSchedule;
  assert.deepEqual(stages.map(paymentPolicy), source.agreement2027.paymentSchedule.map(paymentPolicy));
- assert.deepEqual(stages.map(stage => stage.amount), [600_000, 400_000, 200_000, 400_000, 300_000, 100_001]);
+ assert.deepEqual(stages.map(stage => stage.amount), [600_000, 600_000, 700_000, 100_001]);
  assert.equal(stages.reduce((sum, stage) => sum + stage.amount, 0), revised.quotation.total);
 });
 

@@ -27,7 +27,7 @@ const otherProjectId = '22222222-2222-4222-8222-222222222222';
 const projects = [projectId, otherProjectId].map((id, index) => ({
   id, project_number: `PRJ-OPERATIONS-${index + 1}`, project_name: `Operations project ${index + 1}`,
   address: 'Baghdad', client: { name: 'Client', mobile: '07700000000' },
-  handoff: { stage: 'operations', revision: 1, signed_at: '2026-11-20T08:00:00Z' },
+  handoff: { stage: index === 0 ? 'signed' : 'operations', revision: 1, signed_at: '2026-11-20T08:00:00Z' },
   openings: [{ id: `opening-${index}`, floor: 'Ground', room: 'Office', width: 100, height: 150,
     quantity: 2, opening_type: 'Window', opening_direction: 'Hinged' }],
 }));
@@ -51,7 +51,7 @@ function fixture(role, locale = 'en') {
         React.createElement('h1', null, title), children),
       useResource: url => {
         assert.equal(url, '/api/operations');
-        return { data: { projects, canAccept: false }, error: '',
+        return { data: { projects, canAccept: role !== 'Project Manager' }, error: '',
           loading: false, setError: () => {}, reload: async () => {} };
       },
     },
@@ -70,7 +70,7 @@ function fixture(role, locale = 'en') {
 
 for (const locale of ['en', 'ar']) {
   for (const role of permissions.leadershipRoles) {
-    test(`${locale}: ${role} can open the correct contract and quotation from each operations project`, async () => {
+    test(`${locale}: ${role} can open the technical contract from each operations project`, async () => {
       const { Page, term } = fixture(role, locale);
       const markup = renderToStaticMarkup(await Page());
       const articles = [...markup.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
@@ -78,26 +78,28 @@ for (const locale of ['en', 'ar']) {
         const article = articles.find(value => value.includes(project.project_number));
         assert.ok(article, 'Every operations project has its own document navigation');
         assert.ok(article.includes(project.project_name));
-        assert.ok(article.includes(`href="/contract/${project.id}"`));
+        assert.ok(article.includes(`href="/operations/${project.id}"`));
         assert.ok(article.includes(term('View signed contract →')));
-        assert.ok(article.includes(`href="/quotation/${project.id}"`));
-        assert.ok(article.includes(term('Open quotation →')));
+        assert.equal(article.includes(`href="/quotation/${project.id}"`),false);
+        assert.equal(article.includes(term('Open quotation →')),false);
       }
-      assert.ok(!markup.includes(term('Start project work')), 'Finance confirmation has already completed the Operations handoff');
+      assert.ok(markup.includes(term('Start project work')), 'Document navigation keeps the signed handoff action available');
       assert.ok(markup.includes(term('Work started')), 'Accepted operations projects retain document access');
     });
   }
 }
 
 for (const role of ['Operations Manager', 'Project Manager']) {
-  test(`${role} sees work details without commercial document links`, async () => {
+  test(`${role} sees work details and a technical contract link`, async () => {
     const { Page, term } = fixture(role);
     const markup = renderToStaticMarkup(await Page());
     assert.ok(markup.includes('Operations project 1'));
     assert.ok(markup.includes('100 × 150'));
     assert.equal(markup.includes('href="/contract/'), false);
+    assert.equal(markup.includes('href="/operations/'), true);
     assert.equal(markup.includes('href="/quotation/'), false);
-    assert.equal(markup.includes(term('Start project work')), false);
+    assert.equal(markup.includes('href="/operations/'), true);
+    assert.equal(markup.includes(term('Start project work')), role === 'Operations Manager');
   });
 }
 

@@ -14,6 +14,8 @@ export async function GET(request: Request) {
   }
   try {
     if (projectId && query.has('download')) {
+      const detail = await loadFinanceProject(access.admin, access.actor, projectId);
+      if (!detail.canPrint) return NextResponse.json({ error: 'Finance must confirm a payment before printing or downloading the contract.' }, { status: 403, headers });
       const project = await financeProject(access.admin, access.actor, projectId);
       const path = financeSignedPath(project);
       if (!path) return NextResponse.json({ error: 'Signed file not found.' }, { status: 404, headers });
@@ -44,6 +46,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Enter the first payment amount and confirm that it was received.' }, { status: 400, headers });
   }
   if (exception && exceptionAmount === null) return NextResponse.json({ error: 'Enter a valid amount received, or leave it blank when no payment was received.' }, { status: 400, headers });
+  if (exception && exceptionAmount === '0') return NextResponse.json({ error: 'An actual first payment is required before Operations handoff.' }, { status: 400, headers });
   if (exception && (typeof body.authorizedBy !== 'string' || !financeUuid.test(body.authorizedBy)
     || (body.note != null && typeof body.note !== 'string')
     || typeof body.note === 'string' && [...body.note].length > 2000)) {

@@ -125,25 +125,17 @@ test('measurement photo reads are scoped to the authorized project and report', 
  assert.equal((await x.get('?report=invalid')).status, 404);
 });
 
-test('signed upload downloads use only the current authorized workflow and keep its path private', async () => {
- const x = fixture({ role: 'Sales Director' });
+for (const role of ['Admin', 'Sales Director', 'CEO', 'Company Owner', 'Branch Manager']) test(`${role} cannot download a printable contract through project overview`, async () => {
+ const x = fixture({ role });
  const response = await x.get('?download=signed');
- assert.equal(response.status, 200); assert.equal(await response.text(), '%PDF-saved-file');
- assert.equal(response.headers.get('Content-Type'), 'application/pdf');
- assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+ assert.equal(response.status, 403);
+ assert.match((await response.json()).error, /Finance/);
  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
- assert.deepEqual(x.downloads, [`${projectId}/private-signed-file`]);
- assert.deepEqual(x.reads.map(read => read.table), ['projects', 'sales_workflows']);
- const bad = fixture({ role: 'Sales Director' }); bad.tables.sales_workflows[0].evidence.path = `${otherId}/foreign-signed-file`;
- assert.equal((await bad.get('?download=signed')).status, 404); assert.deepEqual(bad.downloads, []);
- for (const path of [`${projectId}/../${otherId}/file`, `${projectId}/%2e%2e%2fforeign`, `${projectId}/..`, `${projectId}/`]) {
-  const unsafe = fixture({ role: 'Sales Director' }); unsafe.tables.sales_workflows[0].evidence.path = path;
-  assert.equal((await unsafe.get('?download=signed')).status, 404); assert.deepEqual(unsafe.downloads, []);
- }
- for (const evidence of [null, { method: 'hard_copy', signer: 'Signer' }]) {
-  const empty = fixture({ role: 'Sales Director' }); empty.tables.sales_workflows[0].evidence = evidence;
-  assert.equal((await empty.get('?download=signed')).status, 404); assert.deepEqual(empty.downloads, []);
- }
+ assert.deepEqual(x.downloads, []);
+ assert.deepEqual(x.reads.map(read => read.table), ['projects'], 'No signed object or commercial snapshot is read');
+ const data = await (await x.get('?section=contract')).json();
+ assert.equal(data.signedCopyAvailable, false);
+ assert.equal(data.flow.contract.number, 'CT-FROZEN', 'Saved contracts remain readable on screen');
 });
 
 test('follow-up and measurement history retain authors, types and honest fallback dates', async () => {
@@ -182,7 +174,7 @@ for (const code of ['42P01', 'PGRST205']) test(`known legacy missing tables (${c
   assert.equal(data.flow, null); assert.deepEqual(data.history, []); assert.deepEqual(data.measurementReports, []);
   data.warnings.forEach(warning => warnings.add(warning));
   assert.equal(data.signedCopyAvailable, false);
-  assert.equal((await x.get('?download=signed')).status, 404);
+  assert.equal((await x.get('?download=signed')).status, 403);
   assert.equal((await x.get(`?report=${reportId}`)).status, 404);
  }
  assert.ok(warnings.size >= 6);

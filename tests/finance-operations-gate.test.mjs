@@ -27,35 +27,35 @@ function fixture({ role = 'Operations Manager', receipt = null, receiptError = n
 for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager']) test(`${role} cannot bypass Finance through the old Operations accept endpoint`, async () => {
   const x = fixture({ role }); const response = await x.post();
   assert.equal(response.status, 409); assert.match((await response.json()).error, /Finance must confirm/);
-  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests', 'finance_first_payments', 'finance_first_payment_exceptions']);
+  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests', 'finance_first_payments']);
 });
 
 for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager']) test(`${role} cannot bypass a pending exception even when an old payment or release exists`, async () => {
-  const x = fixture({ role, pending: { id: 'request' }, receipt: { project_id: projectId }, exception: { project_id: projectId } });
+  const x = fixture({ role, pending: { id: 'request' }, receipt: { project_id: projectId, amount: 100, confirmed_at: '2026-12-07T10:00:00Z' }, exception: { project_id: projectId } });
   const response = await x.post(); assert.equal(response.status, 409); assert.match((await response.json()).error, /exception|approv/i);
   assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests']);
 });
 
 for (const code of ['42P01', 'PGRST205', '42501']) test(`pending exception lookup failure ${code} cannot authorize Operations`, async () => {
-  const x = fixture({ pendingError: { code, message: 'PRIVATE_DATABASE_ERROR' }, receipt: { project_id: projectId } });
+  const x = fixture({ pendingError: { code, message: 'PRIVATE_DATABASE_ERROR' }, receipt: { project_id: projectId, amount: 100, confirmed_at: '2026-12-07T10:00:00Z' } });
   const response = await x.post(); assert.equal(response.status, code === '42501' ? 500 : 503);
   assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/); assert.deepEqual(x.calls, []);
 });
 
 test('an existing receipt is rechecked by the guarded workflow transaction without returning commercial values', async () => {
-  const x = fixture({ receipt: { project_id: projectId } }); const response = await x.post();
+  const x = fixture({ receipt: { project_id: projectId, amount: 100, confirmed_at: '2026-12-07T10:00:00Z' } }); const response = await x.post();
   assert.equal(response.status, 200); assert.deepEqual(await response.json(), { ok: true });
   assert.deepEqual(x.calls, [{ name: 'advance_sales_flow', args: { p_project: projectId, p_action: 'accept', p_revision: 4, p_payload: {}, p_actor: 'operator' } }]);
 });
 
-test('an authorized deferred-payment exception also permits the guarded Operations handoff without exposing its note', async () => {
+test('an authorized unpaid exception cannot replace an actual Finance payment', async () => {
  const x = fixture({ exception: { project_id: projectId, note: 'PRIVATE_FINANCE_NOTE' } }); const response = await x.post();
- assert.equal(response.status, 200); assert.deepEqual(await response.json(), { ok: true }); assert.equal(x.calls.length, 1);
+ assert.equal(response.status, 409); assert.match((await response.json()).error, /actual first payment/); assert.deepEqual(x.calls, []);
 });
 
 test('an unavailable exception record cannot authorize Operations', async () => {
  const x = fixture({ exceptionError: { code: 'PGRST205', message: 'PRIVATE_DATABASE_ERROR' } }); const response = await x.post();
- assert.equal(response.status, 503); assert.deepEqual(x.calls, []); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+ assert.equal(response.status, 409); assert.deepEqual(x.calls, []); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
 });
 
 for (const code of ['42P01', 'PGRST205', '42501']) test(`receipt lookup failure ${code} cannot start Operations`, async () => {
@@ -64,10 +64,14 @@ for (const code of ['42P01', 'PGRST205', '42501']) test(`receipt lookup failure 
 });
 
 test('foreign branch projects are denied before any receipt lookup', async () => {
-  const x = fixture({ branch: 'Rasafa', receipt: { project_id: projectId } }); assert.equal((await x.post()).status, 404);
+  const x = fixture({ branch: 'Rasafa', receipt: { project_id: projectId, amount: 100, confirmed_at: '2026-12-07T10:00:00Z' } }); assert.equal((await x.post()).status, 404);
   assert.deepEqual(x.reads, ['projects']); assert.deepEqual(x.calls, []);
 });
 
 for (const role of ['CFO', 'Accountant', 'Finance Manager', 'Finance / Accountant', 'Branch Manager', 'Indoor Sales']) test(`${role} cannot use the Operations endpoint directly`, async () => {
   const x = fixture({ role }); assert.equal((await x.post()).status, 403); assert.deepEqual(x.reads, []); assert.deepEqual(x.calls, []);
+});
+
+for (const amount of [0,-1,'NaN',null]) test(`invalid actual receipt ${amount} cannot authorize Operations`,async()=>{
+ const x=fixture({receipt:{project_id:projectId,amount,confirmed_at:'2026-12-07T10:00:00Z'}});assert.equal((await x.post()).status,409);assert.deepEqual(x.calls,[]);
 });

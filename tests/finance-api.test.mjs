@@ -54,9 +54,9 @@ function projection(row, columns) {
 
 function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, readinessError = false, readinessThrows = false, exceptionReady = true, exceptionReadinessThrows = false,
   authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], requests = [], profiles, authorizerDesignations = [], errorAt,
-  rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, resultReceipt = receipt(), resultRequest = requestRow() } = {}) {
+  rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, payments, revisions = [], resultReceipt = receipt(), resultPayment, resultRequest = requestRow() } = {}) {
   const reads = [], rpc = [], downloads = [], authCalls = [];
-  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations,
+  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_project_payments: payments ?? receipts.map((row, index) => ({ ...row, id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, '0')}`, note: null, first_payment: true })), contract_document_revisions: revisions, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations,
     profiles: profiles ?? [{ id: actorId, full_name: 'Finance confirmer', username: 'finance', role, is_active: true, status: 'Active' }] };
   const admin = {
     from(table) {
@@ -96,7 +96,7 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
         return { data: exceptionReady, error: null };
       }
       if (rpcThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
-      return { data: rpcError ? null : name === 'request_finance_payment_exception' ? resultRequest : resultReceipt, error: rpcError ?? null };
+      return { data: rpcError ? null : name === 'request_finance_payment_exception' ? resultRequest : name === 'record_finance_project_payment' ? resultPayment : resultReceipt, error: rpcError ?? null };
     },
     storage: { from(bucket) {
       assert.equal(bucket, 'signed-contracts-private');
@@ -115,7 +115,9 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
     '@/lib/supabase/config': { hasSupabaseServiceRoleKey: () => serviceAvailable },
   });
   const route = load('app/api/finance/route');
+  const paymentRoute = load('app/api/finance/payments/route');
   return { reads, rpc, downloads, authCalls, tables, load, get: (query = '') => route.GET(new Request(`http://localhost:3003/api/finance${query}`)),
+    pay: body => paymentRoute.POST(new Request('http://localhost:3003/api/finance/payments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     post: body => route.POST(new Request('http://localhost:3003/api/finance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })) };
 }
 
@@ -199,9 +201,9 @@ test('Accountant can open, download and confirm a contract issued by their assig
   const x = fixture({ role: 'Accountant', branch: 'Rasafa' });
   const detail = await x.get(`?projectId=${projectId}`);
   assert.equal(detail.status, 200); assert.equal((await detail.json()).project.branch, 'Rasafa');
-  assert.equal((await x.get(`?projectId=${projectId}&download=signed`)).status, 200);
+  assert.equal((await x.get(`?projectId=${projectId}&download=signed`)).status, 403);
   assert.equal((await x.post({ projectId, revision: 4, amount: '100', confirmed: true })).status, 200);
-  assert.deepEqual(x.downloads, [`${projectId}/signed.pdf`]);
+  assert.deepEqual(x.downloads, []);
   assert.deepEqual(x.rpc.filter(call => call.name === 'confirm_finance_first_payment'), [
     { name: 'confirm_finance_first_payment', args: { p_project: projectId, p_revision: 4, p_amount: '100', p_actor: actorId } },
   ]);
@@ -259,7 +261,7 @@ test('Finance detail exposes the signed snapshot and signing evidence without pr
   const response = await x.get(`?projectId=${projectId}`), data = await response.json();
   assert.equal(response.status, 200); assert.equal(data.contract.quotation.total, 1_000_000);
   assert.equal(data.contract.client.name, 'Frozen legal client'); assert.equal(data.signedEvidence.signer, 'Saved signer');
-  assert.equal(data.canConfirm, true); assert.equal(data.signedCopyAvailable, true);
+  assert.equal(data.canConfirm, true); assert.equal(data.signedCopyAvailable, false); assert.equal(data.canPrint, false);
   assert.doesNotMatch(JSON.stringify(data), /PRIVATE_|signed\.pdf|"path"|99000000/);
   assert.deepEqual(x.tables, before);
 });
@@ -275,12 +277,12 @@ for (const query of ['?projectId=invalid', '?projectId=', `?projectId=${projectI
 });
 
 test('signed uploads download only through the project-bound private path', async () => {
-  const x = fixture(); const response = await x.get(`?projectId=${projectId}&download=signed`);
+  const x = fixture({ receipts: [receipt()] }); const response = await x.get(`?projectId=${projectId}&download=signed`);
   assert.equal(response.status, 200); assert.equal(await response.text(), 'SAVED_SIGNED_FILE');
   assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.deepEqual(x.downloads, [`${projectId}/signed.pdf`]);
   for (const path of [`${otherId}/signed.pdf`, `${projectId}/../file.pdf`, `${projectId}/%2e%2e%2ffile.pdf`, `${projectId}/`]) {
-    const invalid = fixture({ flows: [workflow(projectId, { evidence: { method: 'upload', path, signer: 'Signer' } })] });
+    const invalid = fixture({ receipts: [receipt()], flows: [workflow(projectId, { evidence: { method: 'upload', path, signer: 'Signer' } })] });
     assert.equal((await invalid.get(`?projectId=${projectId}&download=signed`)).status, 404); assert.deepEqual(invalid.downloads, []);
   }
 });
@@ -358,7 +360,7 @@ test('a pending exception is visible in Finance without a receipt, workflow acce
 test('pending approval blocks ordinary Finance confirmation and duplicate exception submissions before mutation', async () => {
  const x = fixture({ requests: [requestRow()] });
  for (const body of [{ projectId, revision: 4, amount: '100', confirmed: true },
-  { projectId, revision: 4, exception: true, authorizedBy: authorizerId, confirmed: true }]) {
+  { projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100', confirmed: true }]) {
   const response = await x.post(body); assert.equal(response.status, 409); assert.match((await response.json()).error, /awaiting|approv/i);
  }
  assert.deepEqual(x.rpc, []); assert.equal(x.tables.sales_workflows[0].stage, 'signed');
@@ -424,21 +426,16 @@ test('Unavailable authorizer assignments fail closed rather than silently omitti
  assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
 });
 
-for (const amount of [undefined, null, '', '   ', 0, '0', '0.00']) test(`A zero-payment exception (${JSON.stringify(amount)}) requests the selected authorizer without releasing to Operations`, async () => {
+for (const amount of [undefined, null, '', '   ', 0, '0', '0.00']) test(`A zero-payment exception (${JSON.stringify(amount)}) is rejected before any approval request or handover`, async () => {
  const x = fixture(); const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId,
   amount, note: '  Payment due next week.  ', confirmed: true, actor: 'forged', authorizedByName: 'forged' });
- const data = await response.json(); assert.equal(response.status, 200); assert.equal(data.ok, true); assert.equal(data.request.note, 'Payment due next week.');
- assert.equal(data.request.authorizedByName, 'Director authorizer'); assert.equal(data.request.recordedByName, 'Finance confirmer');
- assert.equal(data.request.status, 'pending'); assert.equal(data.request.amount, 0);
- assert.deepEqual(x.rpc, [{ name: 'finance_exception_approvals_ready', args: {} }, { name: 'request_finance_payment_exception',
-  args: { p_project: projectId, p_revision: 4, p_authorized_by: authorizerId, p_actor: actorId, p_note: 'Payment due next week.', p_amount: null } }]);
- assert.equal(data.receipt, undefined); assert.equal(data.exception, undefined);
- assert.ok(!x.rpc.some(call => /^(confirm_finance_first_payment|release_finance_payment_exception)/.test(call.name)));
+ const data = await response.json(); assert.equal(response.status, 400); assert.match(data.error, /actual first payment is required/i);
+ assert.deepEqual(x.rpc, []); assert.deepEqual(x.reads, []);
 });
 
 for (const note of [undefined, null, '', '   ']) test(`An exception note remains optional (${JSON.stringify(note)})`, async () => {
- const x = fixture({ resultRequest: requestRow(projectId, { note: null }) });
- const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, note, confirmed: true });
+ const x = fixture({ resultRequest: requestRow(projectId, { note: null, amount: '100' }) });
+ const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100', note, confirmed: true });
  assert.equal(response.status, 200); assert.equal(x.rpc[1].args.p_note, null); assert.equal((await response.json()).request.note, null);
 });
 
@@ -448,13 +445,13 @@ for (const patch of [{ authorizedBy: undefined }, { authorizedBy: 'Director auth
 });
 
 for (const options of [{ exceptionReady: false }, { exceptionReadinessThrows: true }]) test('An unavailable exception safeguard fails closed', async () => {
- const x = fixture(options); const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, confirmed: true });
+ const x = fixture(options); const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100', confirmed: true });
  assert.equal(response.status, 503); assert.ok(x.rpc.every(call => call.name === 'finance_exception_approvals_ready'));
 });
 
 test('An Accountant cannot release an exception for a foreign branch, even with a valid authorizer', async () => {
  const x = fixture({ role: 'Accountant', branch: 'Karkh' });
- const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, confirmed: true });
+ const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100', confirmed: true });
  assert.equal(response.status, 404); assert.ok(x.rpc.every(call => call.name === 'accountant_branch_access_ready'));
 });
 
@@ -467,13 +464,13 @@ test('An Accountant never receives another branch exception metadata', async () 
 
 for (const [code, status] of [['40001',409], ['42501',403], ['22023',400], ['P0002',404]]) test(`Exception release failure ${code} is sanitized`, async () => {
  const x = fixture({ rpcError: { code, message: 'PRIVATE_DATABASE_ERROR' } });
- const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, confirmed: true });
+ const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100', confirmed: true });
  assert.equal(response.status, status); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
 });
 
 test('Ambiguous exception results ask Finance to verify saved state before retrying', async () => {
  for (const options of [{ resultRequest: null }, { rpcThrows: true }]) {
-  const x = fixture(options); const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, confirmed: true });
+  const x = fixture(options); const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100', confirmed: true });
   assert.equal(response.status, 500); assert.match((await response.json()).error, /Refresh Finance to check/);
  }
 });
@@ -527,4 +524,57 @@ test('Missing or mismatched pending request results require checking the saved r
   const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount: '100000.50', confirmed: true });
   assert.equal(response.status, 500); assert.match((await response.json()).error, /Refresh Finance to check/);
  }
+});
+
+test('Finance sums every receipt, applies signed additions, and separates pending added charges', async () => {
+ const first = receipt();
+ const second = { ...receipt(), id: otherId, amount: '149999.50', note: 'Second actual payment', first_payment: false };
+ const signed = { project_id: projectId, document_revision: 1, revision_reason: 'scope_addition', status: 'signed', superseded_at: null,
+  signed_at: signedAt, evidence: { method: 'digital', signer: 'Client' }, contract: { ...workflow().contract, number: `CT-${projectId}-R1`, quotation: quote(1200000) } };
+ const pending = { ...signed, document_revision: 2, status: 'approved', signed_at: null, evidence: null,
+  contract: { ...signed.contract, number: `CT-${projectId}-R2`, quotation: quote(1350000) } };
+ const x = fixture({ flows: [workflow(projectId, { revision: 5, stage: 'operations' })], receipts: [first], revisions: [signed, pending], payments: [
+  { ...first, id: actorId, note: null, first_payment: true }, second,
+ ] });
+ const queue = await (await x.get()).json();
+ assert.equal(queue.projects[0].contractTotal, 1200000);
+ assert.deepEqual(queue.projects[0].balance, { originalTotal: 1000000, addedCost: 200000, pendingAddedCost: 150000, totalPaid: 400000, remainingAmount: 800000, installmentCount: 2 });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.contract.number, `CT-${projectId}-R1`); assert.equal(detail.documentRevision, 1);
+ assert.equal(detail.payments.length, 2); assert.equal(detail.canPrint, true); assert.equal(detail.canRecordPayment, true);
+ assert.equal(x.tables.sales_workflows[0].contract.quotation.total, 1000000, 'Finance rewrote the original contract');
+});
+
+test('Finance payment endpoint binds amount, project, revision and replay identity to the authenticated accountant', async () => {
+ const saved = { ...receipt(), id: otherId, amount: '150000.25', note: 'Partial second installment', first_payment: false };
+ const x = fixture({ resultPayment: saved });
+ const response = await x.pay({ projectId, revision: 4, paymentId: otherId, amount: '150000.25', note: saved.note, confirmed: true, actor: 'forged' });
+ assert.equal(response.status, 200); const data = await response.json(); assert.equal(data.payment.amount, 150000.25);
+ assert.deepEqual(x.rpc, [{ name: 'record_finance_project_payment', args: { p_project: projectId, p_revision: 4, p_payment: otherId, p_amount: '150000.25', p_actor: actorId, p_note: saved.note } }]);
+});
+
+test('Finance shows the saved installment count on historical signed contracts', async () => {
+ const flow = workflow();
+ flow.contract = { ...flow.contract, template: 'commercial', agreement2027: { paymentSchedule: Array.from({ length: 6 }, (_, index) => ({ id: String(index), percent: 0, amount: 0 })) } };
+ const x = fixture({ flows: [flow] });
+ const data = await (await x.get()).json();
+ assert.equal(data.projects[0].balance.installmentCount, 6);
+});
+
+for (const role of ['Indoor Sales', 'Outdoor Sales', 'Operations Manager', 'Branch Manager']) test(`${role} cannot use the additional payment endpoint`, async () => {
+ const x = fixture({ role });
+ assert.equal((await x.pay({ projectId, revision: 4, paymentId: otherId, amount: '100', confirmed: true })).status, 403);
+ assert.deepEqual(x.reads, []); assert.deepEqual(x.rpc, []);
+});
+
+test('an accountant cannot record another branch payment through the new endpoint', async () => {
+ const x = fixture({ role: 'Accountant', branch: 'Karkh' });
+ assert.equal((await x.pay({ projectId, revision: 4, paymentId: otherId, amount: '100', confirmed: true })).status, 404);
+ assert.ok(x.rpc.every(call => call.name === 'accountant_branch_access_ready'));
+});
+
+for (const patch of [{ amount: '0' }, { amount: '1.234' }, { confirmed: false }, { paymentId: 'invalid' }, { revision: 0 }, { note: 'a'.repeat(2001) }]) test('invalid subsequent payment is rejected before data access', async () => {
+ const x = fixture();
+ assert.equal((await x.pay({ projectId, revision: 4, paymentId: otherId, amount: '100', confirmed: true, ...patch })).status, 400);
+ assert.deepEqual(x.rpc, []); assert.deepEqual(x.reads, []);
 });

@@ -15,6 +15,7 @@ import type { QuotationRevision, SalesFlow } from './types';
 import type { ProjectOverviewClient, ProjectOverviewContact, ProjectOverviewData, ProjectOverviewOpening, ProjectOverviewSection } from './projectOverview';
 import { overviewHeaders, overviewUuid } from './projectOverview';
 import { loadContractDocumentRevisions } from '@/lib/contracts/documentRevisionsServer';
+import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 
 type Admin = ReturnType<typeof createAdminClient>;
 type ProjectRow = Omit<FieldProject, 'registeredBy' | 'phone' | 'created_by'> & { client_id: string; created_by: string | null };
@@ -104,6 +105,14 @@ export async function loadProjectOverview(access: Exclude<Awaited<ReturnType<typ
   measurements ? loadMeasurementAttempts(admin, [project.id]) : { data: null, error: null },
   documents && (legacyFull || section === 'contract') ? loadContractDocumentRevisions(admin, project.id) : [],
  ]);
+ let contractPayment:ContractPaymentStatus|undefined;
+ if(documents&&auth.role!=='Branch Manager'&&(legacyFull||section==='contract')){
+  contractPayment={status:'unconfirmed',receipt:null};
+  if(flow?.contract&&flow.signed_at&&['signed','operations'].includes(flow.stage)){
+   const {loadContractPayment}=await import('@/lib/contracts/paymentReceiptServer');
+   contractPayment=await loadContractPayment(admin,project.id,flow);
+  }
+ }
  if (attempts.error) {
   if (missingTable(attempts.error)) warnings.push('Unable to load visit history.');
   else throw new ProjectOverviewLoadError('Unable to load visit history.');
@@ -135,8 +144,8 @@ export async function loadProjectOverview(access: Exclude<Awaited<ReturnType<typ
   section: legacyFull ? undefined : section,
   actor: { id: auth.user.id, role: auth.role, name: auth.profile?.full_name ?? auth.profile?.username ?? undefined, branch: auth.profile?.branch ?? null },
   project: record, client, contacts, openings: openings.map(opening => ({ ...opening, curtain_wall_capture: legacyFull ? opening.curtain_wall_capture ?? null : null, skylight_capture: legacyFull ? opening.skylight_capture ?? null : null, recordedBy: name(opening.created_by) ?? 'Employee' })),
-  flow: withoutStoragePaths(flow), history: withoutStoragePaths(history), followUps: { project: record, entries }, measurementReports: reports,
-  sizeHistory: sizeHistory.map(change => ({ ...change, changed_by_name: name(change.changed_by) ?? 'Employee' })), warnings: [...new Set(warnings)], signedCopyAvailable: hasOverviewSignedCopy(flow, project.id), documentRevisions,
+  flow: withoutStoragePaths(flow), ...(contractPayment?{contractPayment}:{}), history: withoutStoragePaths(history), followUps: { project: record, entries }, measurementReports: reports,
+  sizeHistory: sizeHistory.map(change => ({ ...change, changed_by_name: name(change.changed_by) ?? 'Employee' })), warnings: [...new Set(warnings)], signedCopyAvailable: false, documentRevisions,
  };
 }
 

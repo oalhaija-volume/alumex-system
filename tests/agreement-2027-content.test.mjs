@@ -21,11 +21,11 @@ test('residential contracts at or above fifteen million follow the source PDF: h
  }
 });
 
-test('the source PDF whole-amount upfront exception applies to either contract type below fifteen million', () => {
+test('new contracts retain two residential or four commercial installments at every contract value', () => {
   for (const kind of ['residential', 'commercial']) for (const total of [0, 1, 14_999_999]) {
    const result = agreement2027PaymentSchedule(total, kind);
-   assert.equal(result.length, 1);
-   assert.deepEqual({ id: result[0].id, percent: result[0].percent, amount: result[0].amount }, { id: 'signing', percent: 100, amount: total });
+   assert.equal(result.length, kind === 'residential' ? 2 : 4);
+   assert.equal(result.reduce((sum, stage) => sum + stage.amount, 0), total);
    assert.match(result[0].trigger, /توقيع العقد/);
   }
 });
@@ -33,8 +33,8 @@ test('the source PDF whole-amount upfront exception applies to either contract t
 test('fifteen million exactly follows the selected residential or restored commercial schedule', () => {
  assert.deepEqual(agreement2027PaymentSchedule(15_000_000, 'residential').map(stage => [stage.percent, stage.amount]), [[50, 7_500_000], [50, 7_500_000]]);
  assert.deepEqual(agreement2027PaymentSchedule(15_000_000, 'commercial').map(stage => [stage.id, stage.percent, stage.amount]), [
-  ['signing', 30, 4_500_000], ['profiles-delivered', 20, 3_000_000], ['profiles-installed', 10, 1_500_000],
-  ['glass-delivered', 20, 3_000_000], ['glass-installed', 15, 2_250_000], ['before-finishing', 5, 750_000],
+  ['signing', 30, 4_500_000], ['profiles-installed', 30, 4_500_000],
+  ['glass-installed', 35, 5_250_000], ['before-finishing', 5, 750_000],
  ]);
 });
 
@@ -62,12 +62,12 @@ test('one agreement includes both existing payment policies without combining th
    assert.equal(schedule.stages.reduce((sum, stage) => sum + stage.percent, 0), 100);
    assert.equal(schedule.stages.reduce((sum, stage) => sum + BigInt(stage.amount), BigInt(0)), BigInt(total));
   }
-  assert.deepEqual(schedules[0].stages.map(stage => stage.percent), total < 15_000_000 ? [100] : [50, 50]);
-  assert.deepEqual(schedules[1].stages.map(stage => stage.percent), total < 15_000_000 ? [100] : [30, 20, 10, 20, 15, 5]);
+  assert.deepEqual(schedules[0].stages.map(stage => stage.percent), [50, 50]);
+  assert.deepEqual(schedules[1].stages.map(stage => stage.percent), [30, 30, 35, 5]);
  }
 });
 
-test('the historical unified terms contain both payment branches and retain the source PDF shared minimum-value note', () => {
+test('new unified terms contain both payment branches without the obsolete one-payment exception', () => {
  const terms = agreement2027Terms();
  assert.deepEqual(terms, agreement2027Terms('unified'));
  assert.deepEqual(terms, agreement2027Terms(undefined));
@@ -77,24 +77,20 @@ test('the historical unified terms contain both payment branches and retain the 
   const branch = agreement2027Terms(kind)[2].text.split('\n')[1];
   assert.ok(payments.includes(branch), `The ${kind} payment policy must be retained in full`);
  }
- const exception = payments.find(paragraph => paragraph.includes('15,000,000'));
- assert.match(exception, /100%/);
- assert.doesNotMatch(exception, /للمشاريع التجارية فقط/);
+ assert.ok(!payments.some(paragraph => paragraph.includes('15,000,000')));
  assert.equal(payments.filter(paragraph => paragraph.includes('كفالة')).length, 1);
  assert.match(terms[2].text, /جهوزية البضاعة.*سبعة أيام/s);
- assert.match(terms[2].text, /65%.*فواتير إنجاز مرحلية.*سبعة أيام/s);
+ assert.match(terms[2].text, /35%.*فواتير الإنجاز.*سبعة أيام/s);
  assert.deepEqual(terms.filter((_, index) => index !== 2), agreement2027Terms('residential').filter((_, index) => index !== 2));
 });
 
-test('commercial milestones match all six installments in the source PDF and retain the seven-day invoice period', () => {
+test('commercial milestones group supply and installation into four installments with seven-day invoices', () => {
  const schedule = agreement2027PaymentSchedule(25_000_000, 'commercial');
- assert.deepEqual(schedule.map(stage => stage.percent), [30, 20, 10, 20, 15, 5]);
- assert.match(schedule[1].trigger, /توريد بروفيلات الألمنيوم إلى الموقع/);
- assert.match(schedule[2].trigger, /تركيب شبكة بروفيلات الألمنيوم/);
- assert.match(schedule[3].trigger, /توريد الزجاج/);
- assert.match(schedule[4].trigger, /تركيب الزجاج/);
+ assert.deepEqual(schedule.map(stage => stage.percent), [30, 30, 35, 5]);
+ assert.match(schedule[1].trigger, /توريد وتركيب شبكة بروفيلات الألمنيوم/);
+ assert.match(schedule[2].trigger, /توريد وتركيب الزجاج/);
  assert.match(schedule.at(-1).trigger, /قبل التشطيب النهائي.*سلكون.*البرشر.*الكاب/);
- assert.ok(schedule.slice(1, 5).every(stage => /سبعة أيام.*المستندات المؤيدة/.test(stage.trigger)));
+ assert.ok(schedule.slice(1, 3).every(stage => /سبعة أيام.*المستندات المؤيدة/.test(stage.trigger)));
 });
 
 test('invalid amounts and template kinds cannot produce a financial contract representation', () => {
@@ -142,8 +138,8 @@ test('all nineteen source clauses retain the client-first and company-second obl
   assert.match(terms[0].title, /^أولاً/);
   assert.match(terms.at(-1).text, /تسعة عشر بنداً/);
   assert.match(terms[2].text, /الفريق الأول.*للفريق الثاني/);
-  if (kind === 'commercial') assert.match(terms[2].text, /15,000,000.*100%/s);
-  else { assert.match(terms[2].text, /15,000,000.*100%/s); assert.match(terms[2].text, /جهوزية البضاعة/); }
+  assert.doesNotMatch(terms[2].text, /15,000,000.*100%/s);
+  if (kind === 'residential') assert.match(terms[2].text, /جهوزية البضاعة/);
   assert.match(terms[2].text, /كفالة.*عشرة سنوات.*تسديد كافة المستحقات/);
   assert.match(terms[3].text, /عرض السعر المعتمد المرفق بالعقد/);
   assert.match(terms[4].text, /غير قابلة للاسترداد/);
@@ -160,7 +156,7 @@ test('all nineteen source clauses retain the client-first and company-second obl
   assert.match(terms[16].text, /المحاكم العراقية المختصة في العاصمة بغداد/);
   assert.match(terms[17].text, /غير خاضع لأي تخفيض.*عرض سعر جديد.*واتساب.*إيجاب وقبول/s);
  }
- assert.match(agreement2027Terms('commercial')[2].text, /30%.*20%.*10%.*20%.*15%.*5%/s);
+ assert.match(agreement2027Terms('commercial')[2].text, /30%.*30%.*35%.*5%/s);
  assert.match(agreement2027Terms('residential')[2].text, /50%.*توقيع العقد.*50%.*جهوزية البضاعة.*سبعة أيام/s);
  for (const kind of ['residential', 'commercial', 'unified']) {
   const unchangedClauses = agreement2027Terms(kind).filter((_, index) => index !== 2);

@@ -17,6 +17,7 @@ import type { RegistrationOpening } from '@/lib/measurements/registrationOpening
 import type { QuotationRevision,SalesFlow } from '@/lib/workflow/types';
 import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
 import { SkylightRemovalRevision } from './SkylightRemovalRevision';
+import { ContractScopeAddition } from './ContractScopeAddition';
 import { applyQuotationGroupRate,quotationRateGroups,type QuotationRateGroupId } from '@/lib/quotations/groupRates';
 import {MeasurementReports} from "@/components/measurements/MeasurementReports";
 import { ProjectRecord } from './ProjectRecord';
@@ -47,7 +48,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const {flow}=data;
  const revisionResource=useResource<{documentRevisions:ContractDocumentRevision[]}>(`/api/projects/${projectId}/contract-revisions`);
  const documentRevisions=revisionResource.data?.documentRevisions??[];
- const latestRemoval=documentRevisions.find(row=>row.revision_reason==='skylight_removal'&&!row.superseded_at);
+ const latestRemoval=documentRevisions.find(row=>['skylight_removal','scope_addition'].includes(row.revision_reason??'')&&!row.superseded_at);
  const pricingPolicy=flow?.quotation.pricingPolicy;
  const catalog=projectQuotationCatalog({id:projectId,project_number:data.project.project_number},data.catalog).map(normalizeCatalogItem);
  const [newOpenings,setNewOpenings]=useState<RegistrationOpening[]>([]);
@@ -267,6 +268,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  return <>
   <Notice error={error}/>
   {flow?.signed_at&&<Notice error={revisionResource.error}/>}
+  {flow?.signed_at&&!revisionResource.loading&&!revisionResource.error&&<ContractScopeAddition key={`scope:${flow.revision}:${documentRevisions.map(row=>`${row.id}:${row.revision}`).join(',')}`} projectId={projectId} flow={flow} revisions={documentRevisions} measured={data.openings} catalog={catalog} closed={['cancelled','lost','closed'].includes(data.project.sales_status)} onCreated={updateDocumentRevision}/>}
   {flow?.signed_at&&!revisionResource.loading&&!revisionResource.error&&<SkylightRemovalRevision key={`${flow.revision}:${documentRevisions.map(row=>`${row.id}:${row.revision}`).join(',')}`} projectId={projectId} flow={flow} revisions={documentRevisions} onCreated={updateDocumentRevision}/>}
   {!QUOTATION_DISCOUNTS_ENABLED&&flow?.quotation.discount?.percent===5&&(editing||!!pricePreview)&&<p role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 print:hidden">{term('This saved quotation includes a 5% discount. Saving a revision will remove the discount.')}</p>}
   {needsRevision&&<p role="status" className="mb-5 rounded-md bg-amber-50 p-4 text-sm text-amber-900 print:hidden">{term(waiting?'Additional openings are being measured. Wait for submission before revising the quotation.':'Additional measurements received. Save a quotation revision before approval or contract signing.')}</p>}
@@ -436,7 +438,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
   {flow&&<section className="mt-6">
    {!editing&&missingCatalogSheets.length>0&&<p role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900 print:hidden">{locale==='ar'?'لم تُرفق ورقة مواصفات وصورة من الكتالوج لهذه المنتجات: ':'Catalog specifications and product images are not attached for: '}{missingCatalogSheets.map(product=>term(product.name)+(product.systemModel?` · ${product.systemModel}`:'')).join('، ')}.{canEdit&&!archived?' '+(locale==='ar'?'افتح تعديل عرض السعر لاختيار أوراق الكتالوج المطابقة.':'Open Edit quotation to choose the matching catalog sheets.'):''}</p>}
    {!editing&&<div className="mb-5 flex flex-wrap items-end justify-between gap-3 print:hidden">
-    <label className="min-w-0 text-sm">{term("Quotation version")}<select disabled={busy||!!pricePreview} aria-label={term("Quotation version")} value={viewVersion} onChange={e=>{setViewVersion(e.target.value);setApproved(false);setDiscountPercent(QUOTATION_DISCOUNTS_ENABLED?flow.quotation.discount?.percent??0:0);setReplaceContract(false);}} className={field}><option value="current">{term('Revision {number} · Current',{number:formatNumber(flow.quotation.version??1)})}</option>{documentRevisions.filter(row=>row.revision_reason==='skylight_removal').map(row=><option key={row.id} value={`document-${row.id}`}>{term('Quotation amendment {number}',{number:formatNumber(row.document_revision)})} · {term(row.superseded_at?'Superseded revision':row.status==='signed'?'Signed':row.status==='approved'?'Approved · Awaiting signature':'Awaiting approval')}</option>)}{data.history?.map(h=><option key={h.version} value={h.version}>{term('Revision {number} · Superseded',{number:formatNumber(h.version)})}</option>)}</select></label>
+    <label className="min-w-0 text-sm">{term("Quotation version")}<select disabled={busy||!!pricePreview} aria-label={term("Quotation version")} value={viewVersion} onChange={e=>{setViewVersion(e.target.value);setApproved(false);setDiscountPercent(QUOTATION_DISCOUNTS_ENABLED?flow.quotation.discount?.percent??0:0);setReplaceContract(false);}} className={field}><option value="current">{term('Revision {number} · Current',{number:formatNumber(flow.quotation.version??1)})}</option>{documentRevisions.filter(row=>['skylight_removal','scope_addition'].includes(row.revision_reason??'')).map(row=><option key={row.id} value={`document-${row.id}`}>{term('Quotation amendment {number}',{number:formatNumber(row.document_revision)})} · {term(row.superseded_at?'Superseded revision':row.status==='signed'?'Signed':row.status==='approved'?'Approved · Awaiting signature':'Awaiting approval')}</option>)}{data.history?.map(h=><option key={h.version} value={h.version}>{term('Revision {number} · Superseded',{number:formatNumber(h.version)})}</option>)}</select></label>
     {canEdit?<div className="flex flex-wrap gap-3"><button disabled={busy||!!pricePreview} className={button} onClick={()=>{clearActionError();setEditing(true);setViewVersion('current');setApproved(false);}}>{term("Edit quotation")}</button>{canUpdatePrices&&<button disabled={busy||!!pricePreview||discountChanged} className={secondary} onClick={()=>void updatePrices()}>{term(previewLoading?'Loading prices…':'Update prices')}</button>}</div>:waiting?null:<p className="text-sm text-slate-600">{term("Signed contract · Quotation locked")}</p>}
    </div>}
    {sellingSuggestion&&suggestedPricing&&<div className={suggestionHidden?'mb-5 print:hidden':'mb-5 rounded-lg border border-green-200 bg-green-50 p-4 sm:p-5 print:hidden'}>

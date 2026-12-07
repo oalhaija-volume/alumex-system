@@ -8,6 +8,7 @@ import { normalizeCatalogSpecificationSelections } from '@/lib/quotations/catalo
 import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges, type OpeningSizeChange, type OpeningSizeHistory } from '@/lib/workflow/openingSizeChanges';
 import type { Json } from '@/lib/supabase/database.types';
 import type { SalesFlow } from '@/lib/workflow/types';
+import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 import type { OfflineQuotationOperation } from '@/lib/offline/quotationSyncServer';
 type Context={params:Promise<{projectId:string}>};
 const unavailable='The sales workflow database update is required. Ask the administrator to apply the prepared migration.';
@@ -24,17 +25,16 @@ export async function GET(request:Request,context:Context){
  if(flow.error||history.error)return NextResponse.json({error:unavailable},{status:503});
  if(openings.error||catalog.error||client.error)return NextResponse.json({error:'Unable to load quotation information.'},{status:500});
  const projectCatalog=projectQuotationCatalog(project,catalog.data as CatalogItem[]);
- if(new URL(request.url).searchParams.get('download')==='signed'){
-  if(access.quotationAccess==='prices')return NextResponse.json({error:'Shared access is limited to the quotation and its prices.'},{status:403});
-  const evidence=(flow.data as unknown as SalesFlow|null)?.evidence;
-  if(evidence?.method!=='upload'||!evidence.path)return NextResponse.json({error:'Signed file not found.'},{status:404});
-  const file=await admin.storage.from('signed-contracts-private').download(evidence.path);
-  if(file.error||!file.data)return NextResponse.json({error:'Unable to retrieve signed file.'},{status:500});
-  return new Response(file.data,{headers:{'Content-Type':file.data.type,'Content-Disposition':'attachment; filename="signed-contract"','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
- }
+ if(new URL(request.url).searchParams.get('download')==='signed')return NextResponse.json({error:'Contract copies are issued by Finance after confirming the first payment.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
  if(access.quotationAccess==='prices'){
   const {id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at}=project;
   return NextResponse.json({quotationAccess:'prices',project:{id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at},client:client.data,flow:flow.data?{...flow.data,contract:null,evidence:flow.data.evidence?{recorded:true}:null}:null,openings:openings.data,catalog:projectCatalog,history:[],sizeHistory:[]},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
+ }
+ const contractFlow=flow.data as unknown as SalesFlow|null;
+ let contractPayment:ContractPaymentStatus={status:'unconfirmed',receipt:null};
+ if(contractFlow?.contract&&contractFlow.signed_at&&['signed','operations'].includes(contractFlow.stage)){
+  const {loadContractPayment}=await import('@/lib/contracts/paymentReceiptServer');
+  contractPayment=await loadContractPayment(admin,projectId,contractFlow);
  }
  // Old installations can continue opening quotations until the size-edit
  // migration is applied. Existing revision snapshots still remain available.
@@ -51,7 +51,7 @@ export async function GET(request:Request,context:Context){
    if(people.error)sizeHistoryError='Unable to load size change history.';
   }
  }catch{sizeHistoryError='Unable to load size change history.';}
- return NextResponse.json({project,client:client.data,flow:flow.data,openings:openings.data,catalog:projectCatalog,history:history.data,sizeHistory,...(sizeHistoryError?{sizeHistoryError}:{})},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
+ return NextResponse.json({project,client:client.data,flow:flow.data,contractPayment,openings:openings.data,catalog:projectCatalog,history:history.data,sizeHistory,...(sizeHistoryError?{sizeHistoryError}:{})},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
 }
 export async function POST(request:Request,context:Context){
  let offline:OfflineQuotationOperation|null=null;
@@ -82,12 +82,9 @@ export async function POST(request:Request,context:Context){
  const saved=await admin.from('sales_workflows').select('*').eq('project_id',projectId).maybeSingle();
  if(saved.error)return NextResponse.json({error:unavailable,...(offline?{code:'OFFLINE_QUOTATION_SYNC_UNAVAILABLE'}:{})},{status:503});
  const flow=saved.data as unknown as SalesFlow|null;
- let body:Record<string,unknown>;let upload:File|null=null;
+ let body:Record<string,unknown>;
  if(offlineRequest){body=structuredClone(offlineRequest);}else if(request.headers.get('content-type')?.includes('multipart/form-data')){
-  if(Number(request.headers.get('content-length'))>4*1024*1024)return NextResponse.json({error:'Maximum file size is 3 MB.'},{status:413});
-  const form=await request.formData().catch(()=>null);if(!form)return NextResponse.json({error:'Invalid upload.'},{status:400});
-  body={action:'sign',revision:Number(form.get('revision')),method:'upload',signer:form.get('signer'),consent:form.get('consent')==='true'};
-  const file=form.get('file');upload=file instanceof File?file:null;
+  return NextResponse.json({error:'Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
  }else{body=await request.json().catch(()=>({}));}
  const action=body.action;const revision=body.revision;
  if(access.quotationAccess==='prices'&&action!=='save-shared-prices')return NextResponse.json({error:'Shared access permits quotation price editing only.',...(offline?{code:'OFFLINE_QUOTATION_ACCESS_REVOKED'}:{})},{status:403});
@@ -113,7 +110,7 @@ export async function POST(request:Request,context:Context){
  if(project.additional_openings_state==='requested'||(project.additional_openings_state==='submitted'&&action!=='save'))return NextResponse.json({error:'Complete the additional measurements and save a quotation revision before continuing.',...(offline?{code:'OFFLINE_QUOTATION_CONFLICT'}:{})},{status:409});
  if(!['save','approve','contract','sign','preview-prices','update-prices','set-discount','change-contract-template','save-contract-details'].includes(String(action))||!Number.isInteger(revision)||revision!==(flow?.revision??0))return NextResponse.json({error:'The project changed. Reload and try again.',...(offline?{code:'OFFLINE_QUOTATION_CONFLICT'}:{})},{status:409});
  if(!QUOTATION_DISCOUNTS_ENABLED&&(action==='set-discount'||['save','preview-prices','update-prices'].includes(String(action))&&body.discountPercent===5))return NextResponse.json({error:'Quotation discounts are temporarily unavailable.'},{status:403});
- let payload:Json={};let uploadedPath:string|null=null;let sizeChanges:OpeningSizeChange[]=[];
+ let payload:Json={};let sizeChanges:OpeningSizeChange[]=[];
  try{
   if(action!=='save'&&body.openingSizeChanges!==undefined)throw new Error('Save opening size changes with a quotation revision.');
   if(action==='save-contract-details'){
@@ -221,12 +218,25 @@ export async function POST(request:Request,context:Context){
    const {loadAgreement2027Snapshot,agreement2027Terms}=await import('@/lib/contracts/agreement2027Server');
    const agreement2027=await loadAgreement2027Snapshot(admin,projectId,flow.quotation,kind,auth.user.id);
    const client={name:agreement2027.fields.clientLegalName,mobile:agreement2027.fields.directPhone||null,client_type:agreement2027.fields.clientClassification==='شركة'?'company':agreement2027.fields.clientClassification==='فرد'?'individual':null};
-   payload={number,createdAt:new Date().toISOString(),createdBy:auth.user.id,branch,client,project:{branch:project.branch,governorate:project.governorate??null,name:project.project_name,number:project.project_number,address:project.address},terms:agreement2027Terms(kind),template:kind,agreement2027} as unknown as Json;
+   const terms=agreement2027Terms(kind),prepared=flow.contract;
+   // Retain a reviewed delivery promise only for the same unsigned quotation.
+   // All other contract content comes from the current server sources above.
+   if(prepared?.template===kind&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by
+    &&JSON.stringify(prepared.quotation)===JSON.stringify(flow.quotation)&&Array.isArray(prepared.terms)){
+    const delivery=prepared.terms.filter(section=>section&&typeof section.text==='string'&&/^مدة\s+تنفيذ\s+المشروع/u.test(section.text.trim()));
+    if(delivery.length===1){
+     const {contractDeliverySummary}=await import('@/lib/contracts/deliveryDuration');
+     const index=terms.findIndex(section=>/^مدة\s+تنفيذ\s+المشروع/u.test(section.text));
+     if(index>=0&&contractDeliverySummary(delivery)!=='وفق شروط العقد')terms[index]={...terms[index],text:delivery[0].text};
+    }
+   }
+   payload={number,createdAt:new Date().toISOString(),createdBy:auth.user.id,branch,client,project:{branch:project.branch,governorate:project.governorate??null,name:project.project_name,number:project.project_number,address:project.address},terms,template:kind,agreement2027} as unknown as Json;
   }
   if(action==='sign'){
    if(flow?.stage!=='contract')throw new Error('Only an unsigned generated contract can be signed.');
    if(hasPendingSkylightPrices(flow.quotation)||flow.contract&&hasPendingSkylightPrices(flow.contract.quotation))throw new Error('Complete all TBD skylight prices before signing the contract.');
-   if(body.method==='hard_copy'&&(flow.signed_at||flow.evidence||flow.accepted_at||flow.accepted_by||project.sales_status!=='contract_generated'))throw new Error('Only an unsigned generated contract can be signed.');
+   if(body.method!=='digital')return NextResponse.json({error:'Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
+   if(flow.signed_at||flow.evidence||flow.accepted_at||flow.accepted_by||project.sales_status!=='contract_generated')throw new Error('Only an unsigned generated contract can be signed.');
    const signer=typeof body.signer==='string'?body.signer.trim():'';
    if(!signer || signer.length>150 || body.consent!==true)throw new Error('Enter the signer’s name and confirm the contract has been signed.');
    if(body.method==='digital'){
@@ -235,18 +245,7 @@ export async function POST(request:Request,context:Context){
     const bytes=Buffer.from(signature.split(',')[1],'base64');
     if(bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw new Error('Invalid signature image.');
     payload={method:'digital',signer,signature};
-   }else if(body.method==='upload'){
-    if(!upload||upload.size===0||upload.size>3*1024*1024)throw new Error('Upload the signed PDF, PNG or JPEG, up to 3 MB.');
-    const bytes=Buffer.from(await upload.arrayBuffer());
-    const mime=bytes.subarray(0,5).toString()==='%PDF-'?'application/pdf':bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a'?'image/png':bytes.subarray(0,3).toString('hex')==='ffd8ff'?'image/jpeg':null;
-    if(!mime)throw new Error('The uploaded file must be a PDF, PNG or JPEG.');
-    const path=`${projectId}/${crypto.randomUUID()}`;
-    const result=await admin.storage.from('signed-contracts-private').upload(path,bytes,{contentType:mime,upsert:false});
-    if(result.error)throw new Error('Unable to store signed document.');
-    uploadedPath=path;payload={method:'upload',signer,path,fileName:upload.name.slice(0,200)};
-   }else if(body.method==='hard_copy'){
-    payload={method:'hard_copy',signer,confirmed:true};
-   }else throw new Error('Choose digital signing, upload a signed copy, or record a hard-copy signature.');
+   }
   }
   const result=offline&&offlineRequest
    ?await offlineHelpers!.syncOfflineQuotation(admin,offline,auth.user.id,projectId,revision as number,payload,offlineRequest)
@@ -258,13 +257,6 @@ export async function POST(request:Request,context:Context){
   if(result.error)throw new Error(result.error.message);
   return NextResponse.json(offline?result.data:{flow:result.data},{headers:{'Cache-Control':'no-store',...(offline?{'X-Alumex-Actor':auth.user.id}:{})}});
  }catch(cause){
-  // A network error can arrive after the transaction committed. Preserve its evidence.
-  if(uploadedPath){
-   const current=await admin.from('sales_workflows').select('*').eq('project_id',projectId).maybeSingle();
-   const persisted=current.data as unknown as SalesFlow|null;
-   if(!current.error && persisted?.evidence?.path===uploadedPath && persisted.signed_at)return NextResponse.json({flow:current.data},{headers:{'Cache-Control':'no-store'}});
-   if(!current.error)await admin.storage.from('signed-contracts-private').remove([uploadedPath]);
-  }
   const error=cause instanceof Error?cause.message:'Unable to update project.';
   if(offline){const failure=offlineHelpers!.offlineQuotationFailure({message:error});return NextResponse.json({error,code:failure.code},{status:failure.status});}
   return NextResponse.json({error},{status:400});

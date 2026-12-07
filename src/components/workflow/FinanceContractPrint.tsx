@@ -4,11 +4,12 @@ import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState, ty
 import { createPortal } from 'react-dom';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
+import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 import { secondary } from './ui';
 import styles from './FinanceContractPrint.module.css';
 
 const SavedContract = lazy(() => import('@/components/contracts/SavedContractDocument').then(module => ({ default: module.SavedContractDocument })));
-type ContractPrintData = { contract: ContractSnapshot; signedAt: string; evidence: SignedEvidence | null };
+type ContractPrintData = { contract: ContractSnapshot; signedAt: string; evidence: SignedEvidence | null; payment?: ContractPaymentStatus };
 type PrintRequest = ContractPrintData & { id: number };
 
 class PrintBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
@@ -40,10 +41,10 @@ function ReadyDocument({ request, onReady, onError }: { request: PrintRequest; o
     })();
     return () => { active = false; };
   }, [request, onReady, onError]);
-  return <div ref={documentRoot}><SavedContract contract={request.contract} signedAt={request.signedAt} evidence={request.evidence}/></div>;
+  return <div ref={documentRoot}><SavedContract contract={request.contract} signedAt={request.signedAt} evidence={request.evidence} payment={request.payment}/></div>;
 }
 
-export function FinanceContractPrintButton({ contract, signedAt, evidence }: ContractPrintData) {
+export function FinanceContractPrintButton({ contract, signedAt, evidence, payment }: ContractPrintData) {
   const { term, direction, locale } = useI18n();
   const [request, setRequest] = useState<PrintRequest | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -98,7 +99,7 @@ export function FinanceContractPrintButton({ contract, signedAt, evidence }: Con
     removeListeners.current?.(); removeListeners.current = null;
     const id = ++sequence.current;
     activeRequest.current = id; preparingRef.current = true;
-    setError(''); setPreparing(true); setRequest({ id, contract, signedAt, evidence });
+    setError(''); setPreparing(true); setRequest({ id, contract, signedAt, evidence, payment });
   }
 
   return <>

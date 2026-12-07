@@ -95,13 +95,13 @@ for(const role of ['Indoor Sales','Sales Manager'])test(`${role} can read same-b
 
 for(const action of ['approve','sign'])test(`a superseded name revision cannot ${action} even with valid confirmation`,async()=>{
  const x=fixture();x.row.superseded_at=timestamp;
- const response=await x.post({action,id:revisionId,revision:1,confirmed:true,evidence:{method:'hard_copy',signer:'Client',confirmed:true}});
+ const response=await x.post({action,id:revisionId,revision:1,confirmed:true,evidence:{method:'digital',signer:'Client',confirmed:true,signature:png}});
  assert.equal(response.status,409);assert.match((await response.json()).error,/latest contract revision/);assert.deepEqual(x.calls,[]);
 });
 
 for(const role of ['Branch Manager','Operations Manager','Outdoor Sales'])test(`${role} cannot create, approve or sign revised contracts`,async()=>{
  for(const action of ['create','approve','sign']){
-  const x=fixture({role});const response=await x.post({action,id:revisionId,revision:1,sourceRevision:8,confirmed:true,evidence:{method:'hard_copy',signer:'Client',confirmed:true}});
+  const x=fixture({role});const response=await x.post({action,id:revisionId,revision:1,sourceRevision:8,confirmed:true,evidence:{method:'digital',signer:'Client',confirmed:true,signature:png}});
   assert.equal(response.status,403);assert.deepEqual(x.calls,[]);assert.deepEqual(x.reads,[]);
  }
 });
@@ -135,10 +135,10 @@ for(const confirmed of [undefined,false,'true',null])test(`approval requires exp
 });
 
 test('signing requires fresh consent and a supported signer/method; no original evidence is reused',async()=>{
- for(const evidence of [null,{method:'hard_copy',signer:'Client'},{method:'hard_copy',signer:' ',confirmed:true},{method:'upload',signer:'Client',confirmed:true},{method:'digital',signer:'Client',confirmed:true,signature:'forged'}, {method:'digital',signer:'Client',confirmed:true,signature:'data:image/png;base64,'+Buffer.alloc(600).toString('base64')}]){
+ for(const evidence of [null,{method:'hard_copy',signer:'Client',confirmed:true},{method:'hard_copy',signer:'Client'},{method:'hard_copy',signer:' ',confirmed:true},{method:'upload',signer:'Client',confirmed:true},{method:'digital',signer:'Client',confirmed:true,signature:'forged'}, {method:'digital',signer:'Client',confirmed:true,signature:'data:image/png;base64,'+Buffer.alloc(600).toString('base64')}]){
   const x=fixture();assert.equal((await x.post({action:'sign',id:revisionId,revision:2,evidence})).status,400);assert.deepEqual(x.calls,[]);
  }
- for(const method of ['hard_copy','digital']){
+ for(const method of ['digital']){
   const x=fixture();const evidence={method,signer:' New signer ',confirmed:true,...(method==='digital'?{signature:png}:{}),path:'DO_NOT_FORWARD',recordedBy:'SPOOFED_ACTOR'};
   assert.equal((await x.post({action:'sign',id:revisionId,revision:2,evidence})).status,200);
   assert.equal(x.calls[0].name,'sign_contract_document_revision');

@@ -76,7 +76,7 @@ for (const kind of ['residential', 'commercial']) for (const total of [1, 14_999
   assert.equal(snapshot.total, total);
   assert.deepEqual(snapshot.paymentSchedule, agreement2027PaymentSchedule(total, kind));
   assert.equal(Object.hasOwn(snapshot, 'paymentSchedules'), false);
-  assert.deepEqual(snapshot.paymentSchedule.map(stage => stage.percent), total < 15_000_000 ? [100] : kind === 'residential' ? [50, 50] : [30, 20, 10, 20, 15, 5]);
+  assert.deepEqual(snapshot.paymentSchedule.map(stage => stage.percent), kind === 'residential' ? [50, 50] : [30, 30, 35, 5]);
   assert.equal(snapshot.paymentSchedule.reduce((sum, stage) => sum + BigInt(stage.amount), 0n), BigInt(total));
   assert.deepEqual(quote, { total });
   assert.deepEqual(fields, emptyAgreement2027Fields());

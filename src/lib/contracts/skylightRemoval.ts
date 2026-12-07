@@ -85,7 +85,7 @@ function percentRatio(percent: number): { numerator: bigint; denominator: bigint
   : { numerator: numerator * BigInt(10) ** BigInt(-scale), denominator: BigInt(1) };
 }
 
-function revisedPaymentStages(stages: AgreementPaymentStage[], total: number): AgreementPaymentStage[] {
+export function revisedPaymentStages(stages: AgreementPaymentStage[], total: number): AgreementPaymentStage[] {
  if (!stages.length) return [];
  const ratios = stages.map(stage => percentRatio(stage.percent));
  if (Math.abs(stages.reduce((sum, stage) => sum + stage.percent, 0) - 100) > 1e-8) throw new Error('The saved payment percentages must total 100%.');

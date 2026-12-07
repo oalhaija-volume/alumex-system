@@ -2,6 +2,8 @@
 /* eslint-disable @next/next/no-img-element -- Actual company/team signatures are private PNGs saved with the contract. */
 import type { ReactNode } from 'react';
 import type { ContractSnapshot } from '@/lib/workflow/types';
+import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
+import { ContractPaymentSummary, confirmedContractPayment, receivedPaymentPercent } from './ContractPaymentSummary';
 import { alumexSystemLabel } from '@/lib/workflow/alumexModels';
 import { agreementApprovalRoles, type Agreement2027Snapshot, type AgreementApprovalRole } from '@/lib/contracts/agreement2027Types';
 import { contractDeliverySummary } from '@/lib/contracts/deliveryDuration';
@@ -25,9 +27,9 @@ function InfoGrid({ items }: { items: [string, ReactNode][] }) {
 function Heading({ children }: { children: ReactNode }) { return <h3 className="mb-4 border-b-2 border-slate-300 pb-2 text-base font-semibold text-slate-900 print:break-after-avoid">{children}</h3>; }
 function Notes({ label, text }: { label: string; text: string }) { return <div className="rounded border border-slate-200 p-3 print:break-inside-avoid"><h4 className={`${typography.label} font-semibold text-slate-600`}>{label}</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-7">{value(text)}</p></div>; }
 
-function Handover({ contract, agreement, signedAt }: { contract: ContractSnapshot; agreement: Agreement2027Snapshot; signedAt?: string | null }) {
+function Handover({ contract, agreement, signedAt, payment }: { contract: ContractSnapshot; agreement: Agreement2027Snapshot; signedAt?: string | null; payment?: ContractPaymentStatus }) {
  const fields = agreement.fields;
- const advances = agreement.paymentSchedules?.map(schedule => ({ label: schedule.label, stage: schedule.stages[0] }));
+ const receipt = confirmedContractPayment(contract, payment);
  const pending = hasPendingSkylightPrices(contract.quotation);
  const total = pending ? agreement.total > 0 ? `${money(agreement.total)} + TBD` : 'TBD' : money(agreement.total);
  const names = [...contract.quotation.lines.map(line => line.system.name), ...(contract.quotation.additionalItems ?? []).map(item => item.name)].join(' ').toLowerCase();
@@ -49,8 +51,8 @@ function Handover({ contract, agreement, signedAt }: { contract: ContractSnapsho
    [contract.template === 'unified' ? 'نوع العقد' : 'نوع المشروع', contract.template === 'unified' ? 'عقد موحد — سكني وتجاري' : contract.template === 'commercial' ? 'تجاري / مشروع' : 'سكن خاص'], ['المدينة / المنطقة', contract.project.address],
    ['اسم المالك', fields.ownerName], ['رقم هاتف المالك', fields.ownerPhone], ['اسم الاستشاري إن وجد', fields.consultantName], ['رقم هاتف الاستشاري', fields.consultantPhone],
    ['اسم المقاول', fields.contractorName], ['رقم هاتف المقاول', fields.contractorPhone], ['اسم الشركة / الجهة المالكة', fields.companyName],
-   ['قيمة العقد', total], ['نسبة الدفعة المقدمة', pending ? 'TBD' : advances ? <div className="space-y-1">{advances.map(({label, stage}) => <p key={label}>{label}: <bdi>{stage?.percent ?? 0}%</bdi></p>)}</div> : `${agreement.paymentSchedule[0]?.percent ?? 0}%`],
-   ['قيمة الدفعة الأولية', pending ? 'TBD' : advances ? <div className="space-y-1">{advances.map(({label, stage}) => <p key={label}>{label}: <bdi>{money(stage?.amount ?? 0)}</bdi></p>)}</div> : money(agreement.paymentSchedule[0]?.amount ?? 0)], ['تاريخ تسديد الدفعة الأولية', date(fields.advancePaidDate)],
+   ['قيمة العقد', total], ['نسبة الدفعة المقدمة المستلمة والمؤكدة من المالية', receipt ? receivedPaymentPercent(receipt.amount, contract.quotation.total) : 'غير مؤكد'],
+   ['قيمة الدفعة المقدمة المستلمة والمؤكدة من المالية', receipt ? `${new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(receipt.amount)} د.ع` : 'غير مؤكد'], ['تاريخ تأكيد استلام الدفعة لدى المالية', receipt ? date(receipt.confirmedAt) : 'غير مؤكد'],
   ]} />
   <Heading>العينات والمحتويات</Heading>
   <div className="space-y-3 rounded border border-slate-200 p-3"><p className="font-semibold">عينات تم تسليمها للزبون</p><p className="flex flex-wrap gap-x-5 gap-y-2">{(Object.entries(sampleLabels) as [keyof typeof sampleLabels, string][]).map(([key, label]) => <span key={key}>{fields.samples.includes(key) ? '☑' : '☐'} {label}</span>)}</p><p className="font-semibold">محتويات المشروع حسب عرض السعر المعتمد</p><p className="flex flex-wrap gap-x-5 gap-y-2">{contents.map(([label, included]) => <span key={label}>{included ? '☑' : '☐'} {label}</span>)}</p></div>
@@ -115,11 +117,12 @@ function Annex({ agreement }: { agreement: Agreement2027Snapshot }) {
  </section>;
 }
 
-export function LegacyAgreement2027Document({ contract, signedAt }: { contract: ContractSnapshot; signedAt?: string | null }) {
+export function LegacyAgreement2027Document({ contract, signedAt, payment }: { contract: ContractSnapshot; signedAt?: string | null; payment?: ContractPaymentStatus }) {
  const agreement = contract.agreement2027;
  if (!agreement) return null;
  return <div lang="ar" dir="rtl" data-agreement-version={agreement.version} data-agreement-typography="consistent" className={`${typography.body} space-y-8 pt-6 [overflow-wrap:anywhere]`}>
-  <Handover contract={contract} agreement={agreement} signedAt={signedAt} />
+  <Handover contract={contract} agreement={agreement} signedAt={signedAt} payment={payment} />
+  <ContractPaymentSummary contract={contract} payment={payment} />
   <Parties contract={contract} agreement={agreement} />
   <section data-agreement-section="terms" className="document-terms">{contract.terms.map((section, index) => <section key={index} data-agreement-clause={index + 1}><h4>{section.title}</h4>{section.text.split('\n').filter(Boolean).map((paragraph, current) => <p key={current} dir="rtl">{paragraph}</p>)}{index === 2 && <Payments agreement={agreement} contract={contract} />}{index === 3 && <Specifications contract={contract} agreement={agreement} />}</section>)}</section>
   {contract.terms.length < 4 && <Specifications contract={contract} agreement={agreement} />}

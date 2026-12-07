@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { PlanView } from "./plan-view";
 import { SoftwareModel } from "./software-model";
 import { OpeningDimensions } from "./opening-dimensions";
@@ -29,6 +29,9 @@ type StudioProps = {
 };
 
 const fieldClass = "ss-field";
+const subscribeReady = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
 const numberValue = (value: number | undefined) => value === undefined || !Number.isFinite(value) ? "" : value;
 const numberInput = (value: string) => value === "" ? Number.NaN : Number(value);
 
@@ -40,6 +43,7 @@ function StockCutPlan({ label, plan }: { label: string; plan: StockPlan }) {
 }
 
 export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel, completionSlot }: StudioProps) {
+  const ready = useSyncExternalStore(subscribeReady, clientReady, serverReady);
   const [snapshot, setSnapshot] = useState<SkylightDesignSnapshot>(() => initialSnapshot ?? defaultSkylightSnapshot());
   const [view, setView] = useState<"3d" | "2d" | "section">("3d");
   const [selected, setSelected] = useState("");
@@ -90,7 +94,7 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
     } catch (error) { setExportError(error instanceof Error ? error.message : "تعذر تصدير الملف."); }
   }
 
-  return <section className="skylight-studio" dir="rtl" lang="ar" data-testid="skylight-studio">
+  return <fieldset className="skylight-studio" dir="rtl" lang="ar" data-testid="skylight-studio" aria-label="حاسبة تصميم السكايلايت" aria-busy={!ready} disabled={!ready}>
     <header className="ss-heading">
       <div><p className="ss-eyebrow">ALUMEX · SKYLIGHT</p><h1>تصميم وحساب السكايلايت</h1><p>{projectLabel ?? "صمّم سكايلايت واحداً واحسب الكميات وسعر البيع."}</p></div>
       <span className="ss-badge">سكايلايت واحد · سعر بيع نهائي</span>
@@ -169,5 +173,5 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
       <details className="ss-panel"><summary>تفاصيل ألواح الزجاج ({design.panes.length})</summary><div className="ss-table-scroll"><table><thead><tr><th>اللوح</th><th>الموقع</th><th>العرض mm</th><th>الارتفاع mm</th><th>المساحة m²</th></tr></thead><tbody>{design.panes.slice(safePage * 25, safePage * 25 + 25).map(item => <tr key={item.id}><td><button className="ss-link" onClick={() => { setSelected(item.id); setView(item.group === "roof" ? "2d" : "3d"); }}>{item.id}</button></td><td>{item.group === "roof" ? "السقف" : sideNames[item.group]}</td><td dir="ltr">{fmt(item.width * 1000, 2)}</td><td dir="ltr">{fmt(item.height * 1000, 2)}</td><td dir="ltr">{fmt(item.area, 4)}</td></tr>)}</tbody></table></div><div className="ss-pagination"><Button variant="outline" disabled={safePage === 0} onClick={() => setPanePage(safePage - 1)}>السابق</Button><span>صفحة {safePage + 1} من {pageCount}</span><Button variant="outline" disabled={safePage + 1 >= pageCount} onClick={() => setPanePage(safePage + 1)}>التالي</Button></div></details>
       <section className="ss-panel ss-exports"><h2>التصدير والطباعة</h2><div className="ss-actions">{([['quantities', 'الكميات والأسعار CSV'], ['members', 'البروفيلات CSV'], ['glass', 'الزجاج CSV'], ['dxf2d', 'مخطط DXF 2D'], ['dxf3d', 'نموذج DXF 3D'], ['templates', 'قوالب الزجاج 1:1'], ['engineering', 'تفاصيل هندسية DXF']] as const).map(([format, label]) => <Button key={format} variant="outline" onClick={() => exportFile(format)}>{label}</Button>)}<Button variant="outline" onClick={() => window.print()}>طباعة الحساب</Button></div>{exportError && <p role="alert" className="ss-error">{exportError}</p>}</section>
     </>}
-  </section>;
+  </fieldset>;
 }

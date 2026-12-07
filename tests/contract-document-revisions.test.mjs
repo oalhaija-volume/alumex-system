@@ -146,6 +146,24 @@ test('signing requires fresh consent and a supported signer/method; no original 
  }
 });
 
+test('exact Indoor Sales can temporarily record a paper revision without forwarding forged signature or employee evidence',async()=>{
+ const x=fixture({role:'Indoor Sales'});
+ const response=await x.post({action:'sign',id:revisionId,revision:2,evidence:{method:'hard_copy',signer:'  Paper revised client  ',confirmed:true,signature:'forged',path:'forged/file.pdf',recordedBy:'forged-actor'}});
+ assert.equal(response.status,200);
+ assert.deepEqual(x.calls,[{name:'sign_contract_document_revision',args:{p_id:revisionId,p_revision:2,p_actor:actorId,p_evidence:{method:'hard_copy',signer:'Paper revised client',confirmed:true}}}]);
+});
+
+for(const role of ['Admin','Sales Manager','Sales Director','Company Owner','CEO'])test(`${role} must continue signing revisions digitally`,async()=>{
+ const x=fixture({role});
+ assert.equal((await x.post({action:'sign',id:revisionId,revision:2,evidence:{method:'hard_copy',signer:'Paper revised client',confirmed:true}})).status,400);
+ assert.deepEqual(x.calls,[]);
+});
+
+for(const evidence of [{method:'hard_copy',signer:'Client'},{method:'hard_copy',signer:' ',confirmed:true},{method:'hard_copy',signer:'Client',confirmed:'true'},{method:'upload',signer:'Client',confirmed:true}])test('temporary paper revision still requires explicit consent and a valid signer and rejects uploads',async()=>{
+ const x=fixture({role:'Indoor Sales'});
+ assert.equal((await x.post({action:'sign',id:revisionId,revision:2,evidence})).status,400);assert.deepEqual(x.calls,[]);
+});
+
 for(const body of [{action:'create',sourceRevision:0},{action:'create',sourceRevision:'8'},{action:'approve',id:'invalid',revision:1,confirmed:true},{action:'approve',id:revisionId,revision:'1',confirmed:true},{action:'unsupported'}])test(`malformed action is rejected: ${JSON.stringify(body)}`,async()=>{
  const x=fixture();assert.equal((await x.post(body)).status,400);assert.deepEqual(x.calls,[]);
 });

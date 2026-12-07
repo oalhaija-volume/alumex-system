@@ -112,7 +112,7 @@ export async function POST(request: Request, { params }: Context) {
  if (body.action === 'approve' && body.confirmed !== true) return NextResponse.json({ error: 'Confirm the client approved this revised contract.' }, { status: 400, headers });
  let evidence;
  if (body.action === 'sign') {
-  try { evidence = normalizedRevisionEvidence(body.evidence); }
+  try { evidence = normalizedRevisionEvidence(body.evidence, auth.role); }
   catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : 'Check the signing details.' }, { status: 400, headers }); }
  }
  const revision = await admin.from('contract_document_revisions').select('id,superseded_at,revision_reason,status').eq('id', body.id).eq('project_id', projectId).maybeSingle();

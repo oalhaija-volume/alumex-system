@@ -26,7 +26,7 @@ const savedFlow={project_id:projectId,revision:4,stage:'contract',quotation,cont
 const signature='data:image/png;base64,'+Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),Buffer.alloc(500,1)]).toString('base64');
 const requestBody={action:'sign',revision:4,method:'digital',signature,signer:'Client Name',consent:true};
 
-function setup({flow=savedFlow,projectPatch={},denied=null,rpcError=null,rpcThrows=null,readError=null}={}) {
+function setup({flow=savedFlow,projectPatch={},role='Indoor Sales',denied=null,rpcError=null,rpcThrows=null,readError=null}={}) {
  const reads=[],calls=[];
  let storageReads=0;
  const stored=structuredClone(flow),site={...project,...projectPatch};
@@ -45,10 +45,11 @@ function setup({flow=savedFlow,projectPatch={},denied=null,rpcError=null,rpcThro
   '@/lib/contracts/uploadedTerms':{},
   '@/lib/workflow/access':{salesProject:async(id,scope)=>{
    assert.equal(id,projectId);assert.equal(scope,'commercial');
-   return denied?{response:denied}:{admin,auth:{role:'Indoor Sales',user:{id:'recording-employee'}},project:site};
+   return denied?{response:denied}:{admin,auth:{role,user:{id:'recording-employee'}},project:site};
   }},
   '@/lib/workflow/pricing':pricing,'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges,
   '@/lib/workflow/projectPricing':{},'@/lib/quotations/catalogSpecificationSelection':{},
+  '@/lib/contracts/paperWorkflow':load('../src/lib/contracts/paperWorkflow.ts'),
  });
  const submitRaw=body=>route.POST(new Request('http://localhost:3003/api/sales-flow/'+projectId,{
   method:'POST',headers:{'Content-Type':'application/json'},body,
@@ -65,9 +66,31 @@ test('Indoor Sales captures the client digital signature without file storage',a
  assert.deepEqual({flow:x.stored,project:x.site},x.before,'Only the atomic workflow transition may change the saved contract or project');
 });
 
-for(const method of ['hard_copy','upload'])test(`Indoor Sales cannot record ${method} signing instead of the iPad signature`,async()=>{
+for(const method of ['upload'])test(`Indoor Sales cannot record ${method} signing instead of a supported signature`,async()=>{
  const x=setup();const response=await x.submit({method,path:'other-project/private.pdf',fileName:'forged.pdf'});
  assert.equal(response.status,403);assert.match(response.body.error,/digitally|iPad/);assert.deepEqual(x.calls,[]);assert.equal(x.storageReads,0);
+});
+
+test('Indoor Sales can temporarily attest a signed paper contract with explicit consent and no invented attachment',async()=>{
+ const x=setup();const response=await x.submit({method:'hard_copy',signer:'  Paper Client  ',path:'forged/file.pdf',signature:'forged-image',recordedBy:'forged-actor'});
+ assert.equal(response.status,200);
+ assert.deepEqual(x.calls,[{name:'advance_sales_flow',args:{p_project:projectId,p_action:'sign',p_revision:4,p_payload:{method:'hard_copy',signer:'Paper Client',confirmed:true},p_actor:'recording-employee'}}]);
+ assert.equal(x.storageReads,0);assert.deepEqual(x.reads,['sales_workflows']);assert.deepEqual({flow:x.stored,project:x.site},x.before);
+});
+
+for(const role of ['Admin','Sales Manager','Sales Director','Company Owner','CEO','Outdoor Sales','Accountant','Operations Manager',null,undefined])test(`temporary paper signing stays restricted to exact Indoor Sales (${String(role)})`,async()=>{
+ const x=setup({role:role??'unknown'});const response=await x.submit({method:'hard_copy'});
+ assert.equal(response.status,403);assert.deepEqual(x.calls,[]);assert.equal(x.storageReads,0);
+});
+
+for(const patch of [{consent:false},{consent:'true'},{signer:''},{signer:' '.repeat(5)},{signer:'x'.repeat(151)}])test('temporary paper signing requires valid client name and explicit confirmation',async()=>{
+ const x=setup();const response=await x.submit({method:'hard_copy',...patch});
+ assert.equal(response.status,400);assert.deepEqual(x.calls,[]);assert.equal(x.storageReads,0);
+});
+
+for(const flow of [null,{...savedFlow,stage:'signed',signed_at:'2026-12-07T08:00:00Z'},{...savedFlow,evidence:{method:'hard_copy',signer:'Existing signer'}},{...savedFlow,accepted_by:'finance-actor'}])test('temporary paper signing preserves existing signature and Operations locks',async()=>{
+ const x=setup({flow});const response=await x.submit({method:'hard_copy',revision:flow?.revision??0});
+ assert.ok([400,409].includes(response.status));assert.deepEqual(x.calls,[]);assert.deepEqual({flow:x.stored,project:x.site},x.before);
 });
 
 for(const signer of [undefined,null,'','   ',151,'x'.repeat(151),{},[]])test(`digital signing requires a valid client name (${JSON.stringify(signer)})`,async()=>{

@@ -5,11 +5,12 @@ import { createPortal } from 'react-dom';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
 import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
+import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
 import { secondary } from './ui';
 import styles from './FinanceContractPrint.module.css';
 
 const SavedContract = lazy(() => import('@/components/contracts/SavedContractDocument').then(module => ({ default: module.SavedContractDocument })));
-type ContractPrintData = { contract: ContractSnapshot; signedAt: string; evidence: SignedEvidence | null; payment?: ContractPaymentStatus };
+type ContractPrintData = { contract: ContractSnapshot; signedAt: string | null; evidence: SignedEvidence | null; payment?: ContractPaymentStatus; documentRevision?: ContractDocumentRevision | null };
 type PrintRequest = ContractPrintData & { id: number };
 
 class PrintBoundary extends Component<{ children: ReactNode; onError: () => void }, { failed: boolean }> {
@@ -41,10 +42,10 @@ function ReadyDocument({ request, onReady, onError }: { request: PrintRequest; o
     })();
     return () => { active = false; };
   }, [request, onReady, onError]);
-  return <div ref={documentRoot}><SavedContract contract={request.contract} signedAt={request.signedAt} evidence={request.evidence} payment={request.payment}/></div>;
+  return <div ref={documentRoot}><SavedContract contract={request.contract} signedAt={request.signedAt} evidence={request.evidence} payment={request.payment} documentRevision={request.documentRevision}/></div>;
 }
 
-export function FinanceContractPrintButton({ contract, signedAt, evidence, payment }: ContractPrintData) {
+export function FinanceContractPrintButton({ contract, signedAt, evidence, payment, documentRevision, disabled = false }: ContractPrintData & { disabled?: boolean }) {
   const { term, direction, locale } = useI18n();
   const [request, setRequest] = useState<PrintRequest | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -95,15 +96,15 @@ export function FinanceContractPrintButton({ contract, signedAt, evidence, payme
   }, [finish, failed]);
 
   function print() {
-    if (preparingRef.current) return;
+    if (disabled || preparingRef.current) return;
     removeListeners.current?.(); removeListeners.current = null;
     const id = ++sequence.current;
     activeRequest.current = id; preparingRef.current = true;
-    setError(''); setPreparing(true); setRequest({ id, contract, signedAt, evidence, payment });
+    setError(''); setPreparing(true); setRequest({ id, contract, signedAt, evidence, payment, documentRevision });
   }
 
   return <>
-    <button type="button" disabled={preparing} aria-busy={preparing || undefined} onClick={print} className={`${secondary} print:hidden`}>{term(preparing ? 'Preparing print…' : 'Print contract')}</button>
+    <button type="button" disabled={preparing || disabled} aria-busy={preparing || undefined} onClick={print} className={`${secondary} print:hidden`}>{term(preparing ? 'Preparing print…' : 'Print contract')}</button>
     {error && <p role="alert" className="w-full text-sm text-red-800 print:hidden">{term(error)}</p>}
     {request && createPortal(<section className={`${styles.document} finance-contract-print-document`} data-finance-contract-print aria-hidden="true" dir={direction} lang={locale}>
       <PrintBoundary key={request.id} onError={failed}><Suspense fallback={null}><ReadyDocument request={request} onReady={ready} onError={failed}/></Suspense></PrintBoundary>

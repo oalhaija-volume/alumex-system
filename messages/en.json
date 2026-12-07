@@ -3910,7 +3910,10 @@
     "Review the complete contract and capture the client signature on the iPad.": "Review the complete contract and capture the client signature on the iPad.",
     "Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.": "Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.",
     "An actual first payment is required before Operations handoff.": "An actual first payment is required before Operations handoff.",
-    "Contract copies are issued by Finance after confirming the first payment.": "Contract copies are issued by Finance after confirming the first payment."
+    "Contract copies are issued by Finance after confirming the first payment.": "Contract copies are issued by Finance after confirming the first payment.",
+    "Review the complete contract, print a copy for the client, and record the paper signature.": "Review the complete contract, print a copy for the client, and record the paper signature.",
+    "Temporary paper signing is available for Indoor Sales. Print the contract, obtain the client signature, and record the signed hard copy. Finance must confirm the first payment before Operations.": "Temporary paper signing is available for Indoor Sales. Print the contract, obtain the client signature, and record the signed hard copy. Finance must confirm the first payment before Operations.",
+    "This revision adds openings or products and updates the contract total. Finance sees the additional charges. Fresh client approval and signature are required. Existing payments and Operations progress are retained.": "This revision adds openings or products and updates the contract total. Finance sees the additional charges. Fresh client approval and signature are required. Existing payments and Operations progress are retained."
   },
   "registration": {
     "title": "New client & project",

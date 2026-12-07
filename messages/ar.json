@@ -3910,7 +3910,10 @@
     "Review the complete contract and capture the client signature on the iPad.": "راجع العقد كاملاً واحصل على توقيع العميل على الآيباد.",
     "Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.": "يجب على المبيعات الحصول على توقيع العميل إلكترونياً على الآيباد. تصدر نسخ العقد من المالية.",
     "An actual first payment is required before Operations handoff.": "يلزم استلام دفعة أولى فعلية قبل التحويل إلى العمليات.",
-    "Contract copies are issued by Finance after confirming the first payment.": "تصدر نسخ العقد من المالية بعد تأكيد استلام الدفعة الأولى."
+    "Contract copies are issued by Finance after confirming the first payment.": "تصدر نسخ العقد من المالية بعد تأكيد استلام الدفعة الأولى.",
+    "Review the complete contract, print a copy for the client, and record the paper signature.": "راجع العقد كاملاً، واطبع نسخة للعميل، ثم سجّل توقيعه على النسخة الورقية.",
+    "Temporary paper signing is available for Indoor Sales. Print the contract, obtain the client signature, and record the signed hard copy. Finance must confirm the first payment before Operations.": "التوقيع الورقي متاح مؤقتاً للمبيعات الداخلية. اطبع العقد واحصل على توقيع العميل ثم سجّل توقيع النسخة الورقية. يجب أن تؤكد المالية الدفعة الأولى قبل التحويل إلى العمليات.",
+    "This revision adds openings or products and updates the contract total. Finance sees the additional charges. Fresh client approval and signature are required. Existing payments and Operations progress are retained.": "يضيف هذا الملحق فتحات أو منتجات ويحدّث إجمالي العقد. تظهر التكلفة الإضافية للمالية. تلزم موافقة العميل وتوقيعه من جديد، مع حفظ الدفعات السابقة وتقدم العمليات."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

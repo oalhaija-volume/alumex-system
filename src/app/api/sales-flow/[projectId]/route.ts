@@ -9,6 +9,7 @@ import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWit
 import type { Json } from '@/lib/supabase/database.types';
 import type { SalesFlow } from '@/lib/workflow/types';
 import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
+import { canUseTemporaryPaperContract } from '@/lib/contracts/paperWorkflow';
 import type { OfflineQuotationOperation } from '@/lib/offline/quotationSyncServer';
 type Context={params:Promise<{projectId:string}>};
 const unavailable='The sales workflow database update is required. Ask the administrator to apply the prepared migration.';
@@ -235,7 +236,8 @@ export async function POST(request:Request,context:Context){
   if(action==='sign'){
    if(flow?.stage!=='contract')throw new Error('Only an unsigned generated contract can be signed.');
    if(hasPendingSkylightPrices(flow.quotation)||flow.contract&&hasPendingSkylightPrices(flow.contract.quotation))throw new Error('Complete all TBD skylight prices before signing the contract.');
-   if(body.method!=='digital')return NextResponse.json({error:'Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
+   const paper=body.method==='hard_copy'&&canUseTemporaryPaperContract(auth.role);
+   if(body.method!=='digital'&&!paper)return NextResponse.json({error:'Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
    if(flow.signed_at||flow.evidence||flow.accepted_at||flow.accepted_by||project.sales_status!=='contract_generated')throw new Error('Only an unsigned generated contract can be signed.');
    const signer=typeof body.signer==='string'?body.signer.trim():'';
    if(!signer || signer.length>150 || body.consent!==true)throw new Error('Enter the signer’s name and confirm the contract has been signed.');
@@ -245,7 +247,7 @@ export async function POST(request:Request,context:Context){
     const bytes=Buffer.from(signature.split(',')[1],'base64');
     if(bytes.subarray(0,8).toString('hex')!=='89504e470d0a1a0a')throw new Error('Invalid signature image.');
     payload={method:'digital',signer,signature};
-   }
+   }else if(paper)payload={method:'hard_copy',signer,confirmed:true};
   }
   const result=offline&&offlineRequest
    ?await offlineHelpers!.syncOfflineQuotation(admin,offline,auth.user.id,projectId,revision as number,payload,offlineRequest)

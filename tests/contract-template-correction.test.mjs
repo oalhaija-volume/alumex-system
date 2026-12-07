@@ -16,7 +16,7 @@ function load(path,dependencies={}) {
 const catalogRules=load('../src/lib/workflow/catalogRules.ts');
 const alumexModels=load('../src/lib/workflow/alumexModels.ts',{'./catalogRules':catalogRules});
 const pricing=load('../src/lib/workflow/pricing.ts',{'./catalogRules':catalogRules,'./alumexModels':alumexModels});
-const openingSizeChanges=load('../src/lib/workflow/openingSizeChanges.ts',{'./pricing':pricing});
+const openingSizeChanges=load('../src/lib/workflow/openingSizeChanges.ts',{'./pricing':pricing,'./alumexModels':alumexModels});
 
 const terms=JSON.parse(readFileSync(new URL('../src/lib/contracts/uploadedTerms.json',import.meta.url),'utf8'));
 const uploadedTerms=load('../src/lib/contracts/uploadedTerms.ts',{'./uploadedTerms.json':{default:terms}});
@@ -49,6 +49,7 @@ function setup({flow=savedFlow,projectPatch={},denied=null,rpcError=null}={}) {
  const api=load('../src/app/api/sales-flow/[projectId]/route.ts',{
   'next/server':{NextResponse:{json:(body,options)=>({body,status:options?.status??200,headers:options?.headers})}},
   '@/lib/contracts/uploadedTerms':uploadedTerms,
+  '@/lib/contracts/paperWorkflow':load('../src/lib/contracts/paperWorkflow.ts'),
   '@/lib/workflow/access':{salesProject:async(id,scope)=>{
    assert.equal(id,projectId);assert.equal(scope,'commercial');
    return denied?{response:denied}:{admin,auth:{role:'Indoor Sales',user:{id:'correcting-employee'}},project:site};

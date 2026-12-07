@@ -186,6 +186,12 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      skylight_engineer_routing: {
+        Row: {scope_key:string;engineer_id:string;updated_by:string;updated_at:string};
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       skylight_calculation_versions: {
         Row: {calculation_id:string;revision:number;request_cycle:number;status:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;recorded_by:string;recorded_at:string};
         Insert: never;
@@ -1639,6 +1645,8 @@ export type Database = {
       commercial_privacy_ready: { Args: Record<string, never>; Returns: boolean };
       advance_sales_flow: { Args: { p_project: string; p_action: string; p_revision: number; p_payload: Json; p_actor: string }; Returns: Database["public"]["Tables"]["sales_workflows"]["Row"] };
       sync_pending_skylight_requests: { Args: {p_project:string}; Returns: undefined };
+      configure_skylight_engineer_routing: { Args: {p_scope:string;p_engineer:string;p_actor:string;p_expected_updated_at?:string|null}; Returns: Json };
+      apply_skylight_engineer_routing: { Args: {p_project:string}; Returns: boolean };
       save_skylight_calculation: { Args: {p_project:string;p_opening:string;p_calculation_revision:number;p_workflow_revision:number;p_snapshot:Json;p_actor:string}; Returns: Database['public']['Tables']['skylight_calculations']['Row'] };
       complete_skylight_calculation: { Args: {p_project:string;p_opening:string;p_calculation_revision:number;p_workflow_revision:number;p_snapshot:Json;p_actor:string;p_selling_price_iqd:number;p_engine_version:string}; Returns: Database['public']['Tables']['skylight_calculations']['Row'] };
       save_quotation_with_opening_sizes: { Args: { p_project: string; p_revision: number; p_payload: Json; p_actor: string }; Returns: Database["public"]["Tables"]["sales_workflows"]["Row"] };

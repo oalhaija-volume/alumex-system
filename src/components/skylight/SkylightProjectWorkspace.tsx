@@ -108,7 +108,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
       <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <Link href="/skylight" className="inline-flex min-h-11 items-center font-semibold text-blue-900">{term('Skylight calculator')}</Link>
-          <Link href="/skylight?requests=1" className={secondaryClass}>{term('Project calculation requests')}</Link>
+          <Link href="/engineering" className={secondaryClass}>{term('Project calculation requests')}</Link>
           <Link href="/dashboard" className="inline-flex min-h-11 items-center px-2 text-sm text-slate-700 underline">{term('Dashboard')}</Link>
         </div>
         {(context || queue) && <NotificationCenter compact />}

@@ -115,7 +115,7 @@ export async function POST(request: Request) {
   const password = typeof body?.password === "string" ? body.password : "";
   const role = isAppRole(body?.role) ? body.role : null;
 
-  if (!fullName || fullName.length > 150 || !username || password.length < 8 || !role || !["Admin","HR","Sales Director","CEO","Company Owner","Sales Manager","Branch Manager","Indoor Sales","Outdoor Sales","Operations Manager","Project Manager",...financeRoles].includes(role)) {
+  if (!fullName || fullName.length > 150 || !username || password.length < 8 || !role || !["Admin","HR","Sales Director","CEO","Company Owner","Sales Manager","Branch Manager","Indoor Sales","Outdoor Sales","Operations Manager","Project Manager","Project Engineer",...financeRoles].includes(role)) {
     return NextResponse.json(
       { error: "Enter employee name, username, role, and a password of at least 8 characters." },
       { status: 400 },
@@ -133,7 +133,8 @@ export async function POST(request: Request) {
   }
   const requestedBranch = body?.branch === "" || body?.branch == null ? null : body.branch;
   const branch = globalRole || centralFinanceRole ? null : roleCheck.role === "Admin" ? requestedBranch : roleCheck.profile?.branch ?? null;
-  if (!globalRole && !centralFinanceRole && !employeeBranches.some(value => value === branch)) {
+  const centralEngineer = role === 'Project Engineer' && roleCheck.role === 'Admin' && branch === null;
+  if (!globalRole && !centralFinanceRole && !centralEngineer && !employeeBranches.some(value => value === branch)) {
     return NextResponse.json({ error: "Choose Karkh, Rasafa or Najaf." }, { status: 400 });
   }
   if (roleCheck.role !== "Admin" && requestedBranch !== null && requestedBranch !== branch) {
@@ -158,6 +159,10 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient(roleCheck.user.id);
+  if (role === 'Project Engineer') {
+    const readiness = await admin.from('skylight_engineer_routing').select('scope_key').limit(1);
+    if (readiness.error) return NextResponse.json({ error: 'Apply the Project Engineer dashboard database update before adding engineers.' }, { status: 503 });
+  }
   if (financeRole) {
     const readiness = await admin.rpc("finance_workflow_ready", {});
     if (readiness.error || readiness.data !== true) return NextResponse.json({ error: "Apply the Finance database migrations before adding Finance users." }, { status: 503 });
@@ -318,7 +323,8 @@ export async function PATCH(request: Request) {
   if (hasBranch && actor.role !== "Admin") {
     return NextResponse.json({ error: "Only Admin can assign employee branches." }, { status: 403 });
   }
-  if (hasBranch && !hasGlobalProjectAccess(body.role) && !centralFinanceRole && !employeeBranches.some(value => value === branch)) {
+  const centralEngineer = body.role === 'Project Engineer' && branch === null;
+  if (hasBranch && !hasGlobalProjectAccess(body.role) && !centralFinanceRole && !centralEngineer && !employeeBranches.some(value => value === branch)) {
     return NextResponse.json({ error: "Choose Karkh, Rasafa or Najaf." }, { status: 400 });
   }
   if (financeRole) {
@@ -328,6 +334,10 @@ export async function PATCH(request: Request) {
       const branchReadiness = await admin.rpc("accountant_branch_access_ready", {});
       if (branchReadiness.error || branchReadiness.data !== true) return NextResponse.json({ error: "Apply the accountant branch access database migration before assigning accountants." }, { status: 503 });
     }
+  }
+  if (body.role === 'Project Engineer') {
+    const readiness = await admin.from('skylight_engineer_routing').select('scope_key').limit(1);
+    if (readiness.error) return NextResponse.json({ error: 'Apply the Project Engineer dashboard database update before assigning engineer roles.' }, { status: 503 });
   }
   const args = {
     p_actor: actor.user.id, p_employee: body.id, p_expected_updated_at: body.updatedAt,

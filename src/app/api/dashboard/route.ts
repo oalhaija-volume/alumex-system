@@ -8,6 +8,7 @@ import { outdoorProjectFilter } from '@/lib/auth/outdoorTeams';
 export async function GET() {
   const auth = await requireRole(appRoles);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+  if (auth.role === 'Project Engineer') return NextResponse.json({ error: 'Use the engineering dashboard for your assigned skylight requests.' }, { status: 403 });
   // The employee overview contains project status and creation metadata only. Contacts and commercial details
   // stay in the sales workspace behind its own role and project checks.
   const admin = createAdminClient();

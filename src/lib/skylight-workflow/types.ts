@@ -37,3 +37,14 @@ export type SkylightQueueItem = Omit<SkylightCalculation, 'snapshot'> & {
   projectLabel: string;
   openingLabel: string;
 };
+
+export type SkylightDashboardItem = SkylightQueueItem & {
+  projectNumber: string;
+  branch: string | null;
+};
+
+export type SkylightDashboardData = {
+  calculations: SkylightDashboardItem[];
+  summary: { pending: number; draft: number; completed: number; projects: number };
+  canAssign: boolean;
+};

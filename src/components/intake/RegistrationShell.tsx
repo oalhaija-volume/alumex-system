@@ -27,6 +27,7 @@ const links = [
   ["/mini-crm", "Follow-ups", "المتابعات"],
   ["/catalog", "Price catalog", "دليل الأسعار"],
   ["/skylight", "Skylight calculator", "حاسبة السكايلايت"],
+  ["/engineering", "Engineering dashboard", "لوحة المهندس"],
   ["/hr", "Employees", "الموظفون"],
   ["/finance", "Finance", "المالية"],
   ["/exceptions", "Exceptions", "الاستثناءات"],

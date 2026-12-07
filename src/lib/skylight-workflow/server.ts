@@ -6,7 +6,7 @@ import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { Database } from '@/lib/supabase/database.types';
-import type { SkylightCalculation, SkylightCalculationContext, SkylightQueueItem } from './types';
+import type { SkylightCalculation, SkylightCalculationContext, SkylightDashboardData, SkylightDashboardItem, SkylightQueueItem } from './types';
 import { quotationSkylight, sameSkylightOpening, skylightFlowIsReadOnly } from './validation';
 
 const allowedRoles = ['Admin', 'Sales Director', 'Company Owner', 'CEO', 'Sales Manager', 'Indoor Sales', 'Project Engineer'] as const;
@@ -123,4 +123,56 @@ export async function loadSkylightQueue(session: Session): Promise<{ calculation
       openingLabel: [target.opening.floor, target.opening.room].filter(Boolean).join(' · ') || 'Skylight' });
   }
   return { calculations };
+}
+
+/** The engineer sees her assigned skylight workload, never a commercial quote. */
+export async function loadSkylightDashboard(session: Session): Promise<SkylightDashboardData | { response: NextResponse }> {
+  const { admin, auth } = session;
+  if (auth.role !== 'Project Engineer' && !managingRoles.includes(auth.role)) {
+    return { response: skylightJson({ error: 'The skylight dashboard is for Project Engineers and authorized managers.' }, 403) };
+  }
+  const columns = 'id,project_id,opening_id,opening_snapshot,status,revision,request_cycle,source_workflow_revision,assigned_to,requested_by,requested_at,selling_price_iqd,engine_version,completed_by,completed_at,updated_at';
+  let pendingQuery = admin.from('skylight_calculations').select(columns)
+    .in('status', ['pending', 'draft']).order('requested_at').limit(500);
+  let completedQuery = admin.from('skylight_calculations').select(columns)
+    .eq('status', 'completed').order('completed_at', { ascending: false }).limit(100);
+  if (auth.role === 'Project Engineer') {
+    pendingQuery = pendingQuery.eq('assigned_to', auth.user.id);
+    completedQuery = completedQuery.eq('assigned_to', auth.user.id);
+  }
+  const [pending, completed] = await Promise.all([pendingQuery, completedQuery]);
+  if (pending.error || completed.error) return { response: skylightFailure(pending.error ?? completed.error!) };
+  const jobs = [...pending.data, ...completed.data];
+  if (!jobs.length) return { calculations: [], summary: { pending: 0, draft: 0, completed: 0, projects: 0 }, canAssign: managingRoles.includes(auth.role) };
+  const ids = [...new Set(jobs.map(job => job.project_id))];
+  const [projects, workflows] = await Promise.all([
+    admin.from('projects').select('id,project_name,project_number,branch,project_engineer_id,archived_at,sales_status,additional_openings_state').in('id', ids),
+    admin.from('sales_workflows').select('project_id,quotation,stage,signed_at,contract,evidence,accepted_at,accepted_by').in('project_id', ids),
+  ]);
+  if (projects.error || workflows.error) return { response: skylightJson({ error: 'Unable to load the engineer dashboard.' }, 503) };
+  const projectMap = new Map(projects.data.map(project => [project.id, project]));
+  const flowMap = new Map(workflows.data.map(flow => [flow.project_id, flow]));
+  const calculations: SkylightDashboardItem[] = [];
+  for (const job of jobs) {
+    const project = projectMap.get(job.project_id), flow = flowMap.get(job.project_id);
+    if (!project || project.archived_at || !flow
+      || auth.role === 'Project Engineer' && (project.project_engineer_id !== auth.user.id || job.assigned_to !== auth.user.id)) continue;
+    const target = quotationSkylight(flow.quotation, job.opening_id);
+    if (!target || !sameSkylightOpening(job.opening_snapshot, target.openingSnapshot)) continue;
+    if (job.status !== 'completed' && (!target.pending || skylightFlowIsReadOnly(flow, project))) continue;
+    if (job.status === 'completed' && target.pending) continue;
+    calculations.push({ ...job, projectLabel: project.project_name || project.project_number,
+      projectNumber: project.project_number, branch: project.branch,
+      openingLabel: [target.opening.floor, target.opening.room].filter(Boolean).join(' · ') || 'Skylight' });
+  }
+  return {
+    calculations,
+    summary: {
+      pending: calculations.filter(job => job.status === 'pending').length,
+      draft: calculations.filter(job => job.status === 'draft').length,
+      completed: calculations.filter(job => job.status === 'completed').length,
+      projects: new Set(calculations.filter(job => job.status !== 'completed').map(job => job.project_id)).size,
+    },
+    canAssign: managingRoles.includes(auth.role),
+  };
 }

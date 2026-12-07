@@ -47,6 +47,7 @@ export function canAccessRoute(pathname: string, role: AppRole | null) {
  if(pathname === '/admin/activity-log')return role === 'Admin';
  if(pathname === "/" || pathname === "/dashboard")return true;
  if(pathname === '/skylight')return role === 'Project Engineer' || canPrepareQuotation(role);
+ if(pathname === '/engineering')return role === 'Project Engineer' || ['Admin','Sales Director','Company Owner'].includes(role);
  if(pathname === '/downloads/windows')return canDownloadDesktopApp(role);
  if(pathname === "/project-log")return role === 'Outdoor Sales';
  if(pathname === '/signed-contracts')return canPrepareQuotation(role);

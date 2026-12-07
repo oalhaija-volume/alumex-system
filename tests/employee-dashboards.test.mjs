@@ -15,7 +15,7 @@ const roles = load('../src/lib/auth/roles.ts');
 const permissions = load('../src/lib/auth/permissions.ts');
 const response = { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } };
 
-for (const role of roles.appRoles.filter(role => !roles.isFinanceRole(role))) test(`${role} lands on an authorized dashboard with appropriately scoped status data`, async () => {
+for (const role of roles.appRoles.filter(role => !roles.isFinanceRole(role) && role !== 'Project Engineer')) test(`${role} lands on an authorized dashboard with appropriately scoped status data`, async () => {
   assert.equal(permissions.defaultRouteForRole(role), '/dashboard');
   assert.equal(permissions.canAccessRoute('/dashboard', role), true);
   let scoped = false;

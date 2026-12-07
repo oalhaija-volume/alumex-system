@@ -1,7 +1,7 @@
 import { calculateSnapshotSellingPrice, validateSkylightSnapshot } from '@/lib/skylight-engine/snapshot';
 import type { Json } from '@/lib/supabase/database.types';
 import {
-  loadSkylightContext, loadSkylightQueue, requireSkylightSession, skylightFailure,
+  loadSkylightContext, loadSkylightDashboard, loadSkylightQueue, requireSkylightSession, skylightFailure,
   skylightJson, skylightProjectAccess,
 } from '@/lib/skylight-workflow/server';
 import { isSkylightId, isSkylightRevision, record, requestMatchesOrigin } from '@/lib/skylight-workflow/validation';
@@ -41,7 +41,7 @@ export async function GET(request: Request) {
   if (!projectId && !openingId) {
     const session = await requireSkylightSession();
     if ('response' in session) return session.response;
-    const queue = await loadSkylightQueue(session);
+    const queue = params.get('view') === 'dashboard' ? await loadSkylightDashboard(session) : await loadSkylightQueue(session);
     return 'response' in queue ? queue.response : skylightJson(queue, 200, session.auth.user.id);
   }
   if (!isSkylightId(projectId) || !isSkylightId(openingId)) return skylightJson({ error: 'Choose a valid project skylight.' }, 400);

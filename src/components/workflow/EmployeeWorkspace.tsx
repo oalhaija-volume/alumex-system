@@ -19,7 +19,7 @@ type Employee = {
   is_active: boolean;
   updated_at: string;
 };
-const employeeRoles = ['Sales Director', 'CEO', 'Sales Manager', 'Branch Manager', 'Indoor Sales', 'Outdoor Sales', 'Operations Manager', 'Project Manager', 'Finance Manager', 'Accountant', 'CFO', 'HR'];
+const employeeRoles = ['Sales Director', 'CEO', 'Sales Manager', 'Branch Manager', 'Indoor Sales', 'Outdoor Sales', 'Operations Manager', 'Project Manager', 'Project Engineer', 'Finance Manager', 'Accountant', 'CFO', 'HR'];
 const primaryAdmin = (employee: Employee) => employee.email?.toLowerCase() === 'admin@alumex.com';
 
 function PasswordReset({ employeeId, disabled, onBusyChange }: {
@@ -113,9 +113,9 @@ function EmployeeEditor({ employee, isAdmin, isSelf, onCancel, onSaved }: {
           <label>{term('Role')}<select required name="role" value={selectedRole} onChange={event => setSelectedRole(event.target.value)} disabled={accessLocked} className={`${field} disabled:bg-slate-100`}>
             {options.map(role => <option key={role} value={role}>{term(role)}</option>)}
           </select></label>
-          {isAdmin && !hasGlobalProjectAccess(selectedRole) && !allBranchFinance && <label>{term('Branch')}<select name="branch" aria-label={term('Branch')} aria-describedby={`employee-branch-help-${employee.id}`} defaultValue={employee.branch ?? ''} required className={field}>
-            <option value="">{term('Not assigned')}</option>{employeeBranches.map(branch => <option key={branch} value={branch}>{term(branch)}</option>)}
-          </select><span id={`employee-branch-help-${employee.id}`} className="mt-2 block text-xs text-slate-500">{isBranchAccountant(selectedRole) ? locale === 'ar' ? 'الفرع مطلوب. يمكن للمحاسب الاطلاع على عقود فرعه فقط.' : 'Required. Accountants can see contracts from their assigned branch only.' : term('The employee can access projects from this branch only. Existing projects keep their original branch.')}</span></label>}
+          {isAdmin && !hasGlobalProjectAccess(selectedRole) && !allBranchFinance && <label>{term('Branch')}<select name="branch" aria-label={term('Branch')} aria-describedby={`employee-branch-help-${employee.id}`} defaultValue={employee.branch ?? ''} required={selectedRole !== 'Project Engineer'} className={field}>
+            <option value="">{term(selectedRole === 'Project Engineer' ? 'Central engineering' : 'Not assigned')}</option>{employeeBranches.map(branch => <option key={branch} value={branch}>{term(branch)}</option>)}
+          </select><span id={`employee-branch-help-${employee.id}`} className="mt-2 block text-xs text-slate-500">{selectedRole === 'Project Engineer' ? term('Project Engineers see assigned skylights only. Configure automatic assignments on the Engineering dashboard.') : isBranchAccountant(selectedRole) ? locale === 'ar' ? 'الفرع مطلوب. يمكن للمحاسب الاطلاع على عقود فرعه فقط.' : 'Required. Accountants can see contracts from their assigned branch only.' : term('The employee can access projects from this branch only. Existing projects keep their original branch.')}</span></label>}
           {hasGlobalProjectAccess(selectedRole) && <p className="self-center text-sm text-slate-600">{term('Access to all branches')}</p>}
           {allBranchFinance && <p className="self-center text-sm text-slate-600">{term('Finance page only · contracts from all branches')}</p>}
           <label>{term('Account status')}<select name="status" defaultValue={employee.is_active ? 'Active' : 'Inactive'} disabled={accessLocked} className={`${field} disabled:bg-slate-100`}>
@@ -178,9 +178,9 @@ export function EmployeeWorkspace() {
         <div className="grid gap-5 sm:grid-cols-2">
           <label>{term('Employee name')}<input required name="fullName" maxLength={150} autoComplete="off" className={field} /></label>
           <label>{term('Role')}<select required name="role" aria-label={term('Role')} value={newRole} onChange={event => setNewRole(event.target.value)} className={field}><option value="">{term('Choose role')}</option>{[...employeeRoles.filter(option => isAdmin || (!hasGlobalProjectAccess(option) && !isFinanceRole(option))), ...(isAdmin ? ['Admin', 'Company Owner'] : [])].map(option => <option key={option} value={option}>{term(option)}</option>)}</select></label>
-          {isAdmin && newRole && !hasGlobalProjectAccess(newRole) && !newAllBranchFinance && <label>{term('Branch')}<select name="branch" aria-label={term('Branch')} aria-describedby="new-employee-branch-help" required className={field}>
-            <option value="">{term('Not assigned')}</option>{employeeBranches.map(branch => <option key={branch} value={branch}>{term(branch)}</option>)}
-          </select><span id="new-employee-branch-help" className="mt-2 block text-xs text-slate-500">{isBranchAccountant(newRole) ? locale === 'ar' ? 'الفرع مطلوب. يمكن للمحاسب الاطلاع على عقود فرعه فقط.' : 'Required. Accountants can see contracts from their assigned branch only.' : term('Required for employees who can access one branch only.')}</span></label>}
+          {isAdmin && newRole && !hasGlobalProjectAccess(newRole) && !newAllBranchFinance && <label>{term('Branch')}<select name="branch" aria-label={term('Branch')} aria-describedby="new-employee-branch-help" required={newRole !== 'Project Engineer'} className={field}>
+            <option value="">{term(newRole === 'Project Engineer' ? 'Central engineering' : 'Not assigned')}</option>{employeeBranches.map(branch => <option key={branch} value={branch}>{term(branch)}</option>)}
+          </select><span id="new-employee-branch-help" className="mt-2 block text-xs text-slate-500">{newRole === 'Project Engineer' ? term('Project Engineers see assigned skylights only. Configure automatic assignments on the Engineering dashboard.') : isBranchAccountant(newRole) ? locale === 'ar' ? 'الفرع مطلوب. يمكن للمحاسب الاطلاع على عقود فرعه فقط.' : 'Required. Accountants can see contracts from their assigned branch only.' : term('Required for employees who can access one branch only.')}</span></label>}
           {newRole && hasGlobalProjectAccess(newRole) && <p className="self-center text-sm text-slate-600">{term('Access to all branches')}</p>}
           {newAllBranchFinance && <p className="self-center text-sm text-slate-600">{term('Finance page only · contracts from all branches')}</p>}
           {!isAdmin && newRole && <p className="self-center text-sm text-slate-600">{term('New employees use your branch. Only Admin can change branch assignments.')}</p>}
@@ -203,7 +203,7 @@ export function EmployeeWorkspace() {
             <h3 className="break-words font-semibold">{employee.full_name || employee.username}</h3>
             <p dir="ltr" className="mt-1 break-all text-sm text-slate-500">{employee.username}</p>
             <p className="mt-2 text-sm text-slate-600">{term(employee.role)} · {term(employee.status)}</p>
-            <p className="mt-2 text-sm font-medium text-slate-700">{isFinanceRole(employee.role) && !isBranchAccountant(employee.role) ? term('Finance page only · contracts from all branches') : hasGlobalProjectAccess(employee.role) ? term('Access to all branches') : <>{term('Branch')}: {term(employee.branch ?? 'Not assigned')}</>}</p>
+            <p className="mt-2 text-sm font-medium text-slate-700">{employee.role === 'Project Engineer' ? <>{term('Assigned skylight projects only')} · {term(employee.branch ?? 'Central engineering')}</> : isFinanceRole(employee.role) && !isBranchAccountant(employee.role) ? term('Finance page only · contracts from all branches') : hasGlobalProjectAccess(employee.role) ? term('Access to all branches') : <>{term('Branch')}: {term(employee.branch ?? 'Not assigned')}</>}</p>
             {isBranchAccountant(employee.role) && <p className="mt-2 text-sm text-slate-600">{employee.branch ? locale === 'ar' ? 'صفحة المالية فقط · عقود الفرع المحدد فقط' : 'Finance page only · contracts from this branch only' : locale === 'ar' ? 'يجب تحديد الفرع لتمكين المحاسب من الاطلاع على العقود.' : 'Assign a branch to give this accountant access to contracts.'}</p>}
           </div>
           {editable && <button type="button" className={secondary} aria-label={term('Edit {name}', { name: employee.full_name || employee.username || term('Employee') })} aria-expanded={editingId === employee.id} disabled={editingId !== null} onClick={event => { editButton.current = event.currentTarget; setEditingId(employee.id); setNotice(''); }}>{term('Edit')}</button>}

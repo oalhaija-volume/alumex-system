@@ -1,5 +1,5 @@
 import { alumexSystemLabel, type AlumexSystemModel } from '../workflow/alumexModels';
-import type { Charge, QuoteSnapshot } from '../workflow/pricing';
+import { isPendingSkylightCharge, type Charge, type QuoteSnapshot } from '../workflow/pricing';
 import { productTechnicalDescription } from './agreement2027Content';
 import type { AgreementOpeningSpecification } from './agreement2027Types';
 
@@ -10,6 +10,7 @@ export type Agreement2027Product = {
  sourceKey?: string;
  unit: string;
  rates: number[];
+ pricePending?: true;
  openingIds: string[];
  technicalDescriptions: string[];
  details: string[];
@@ -77,7 +78,7 @@ export function selectedAgreement2027Products(
  const products = new Map<string, Agreement2027Product>();
  const savedSpecifications = new Map(specifications.map(specification => [specification.openingId, specification]));
 
- function add(charge: Charge, kind: Agreement2027Product['kind'], openingId?: string, model?: AlumexSystemModel): void {
+ function add(charge: Charge, kind: Agreement2027Product['kind'], openingId?: string, model?: AlumexSystemModel, pricePending = false): void {
   // Some older snapshots carry optional zero-quantity placeholders. A free
   // selected item still has a positive quantity and must remain in the list.
   if (!(charge.quantity > 0)) return;
@@ -91,7 +92,8 @@ export function selectedAgreement2027Products(
    product = { id: identity, name, kind, ...(sourceKey ? { sourceKey } : {}), unit: charge.unit, rates: [], openingIds: [], technicalDescriptions: [], details: [] };
    products.set(identity, product);
   }
-  if (Number.isFinite(charge.rate)) unique(product.rates, charge.rate);
+  if (pricePending) product.pricePending = true;
+  else if (Number.isFinite(charge.rate)) unique(product.rates, charge.rate);
   if (openingId) unique(product.openingIds, openingId);
   if (kind !== 'system') return;
 
@@ -110,7 +112,7 @@ export function selectedAgreement2027Products(
  }
 
  for (const line of quotation.lines) {
-  add(line.system, 'system', line.opening.id, line.systemModel);
+  add(line.system, 'system', line.opening.id, line.systemModel, isPendingSkylightCharge(line.system, line.opening));
   if (line.glass) add(line.glass, 'glass', line.opening.id);
   for (const extra of line.extras) add(extra, 'addon', line.opening.id);
  }

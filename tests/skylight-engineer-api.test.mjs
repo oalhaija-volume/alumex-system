@@ -40,7 +40,7 @@ function fixture({ role = 'Project Engineer', assigned = engineerId, authError =
     extras: [], glass: null, total: pricePending ? 0 : 200 }], currency: 'IQD', version: 2, total: 0,
     confidentialCommercialField: 'not for engineer' };
   const flow = { project_id: projectId, revision: 4, stage, quotation, signed_at: signed ? '2026-12-07' : null,
-    contract: null, evidence: null, accepted_at: null, accepted_by: null };
+    contract: stage === 'contract' ? { quotation: structuredClone(quotation) } : null, evidence: null, accepted_at: null, accepted_by: null };
   const job = { id: jobId, project_id: projectId, opening_id: openingId, status: 'pending', revision: 1,
     opening_snapshot: structuredClone(opening),
     request_cycle: 1, source_workflow_revision: 4, assigned_to: assigned, requested_by: otherId,
@@ -204,7 +204,7 @@ test('assignment revoked during the request cannot pass the database permission 
   assert.equal((await x.post()).status, 403);
 });
 
-for (const options of [{ signed: true }, { stage: 'contract' }, { additional: 'requested' }, { pricePending: false }]) {
+for (const options of [{ signed: true }, { stage: 'signed' }, { stage: 'operations' }, { stage: 'contract', signed: true }, { additional: 'requested' }, { pricePending: false }]) {
   test(`locked or already priced quotation cannot be completed: ${JSON.stringify(options)}`, async () => {
     const x = fixture(options);
     assert.equal((await x.get()).body.readOnly, true);
@@ -212,6 +212,28 @@ for (const options of [{ signed: true }, { stage: 'contract' }, { additional: 'r
     assert.equal(x.validationCalls.length, 0);
   });
 }
+
+test('an unsigned TBD contract stays in the engineer queue and supports draft saving and calculated pricing', async () => {
+  const x = fixture({ stage: 'contract' });
+  x.tables.projects[0].sales_status = 'contract_generated';
+  const before = structuredClone(x.tables);
+  const context = await x.get();
+  assert.equal(context.status, 200);
+  assert.equal(context.body.readOnly, false);
+  assert.equal((await x.get('')).body.calculations.length, 1);
+  assert.equal((await x.post({ action: 'save' })).status, 200);
+  assert.equal((await x.post()).status, 200);
+  assert.ok(x.calls.some(call => call.name === 'save_skylight_calculation'));
+  assert.ok(x.calls.some(call => call.name === 'complete_skylight_calculation'));
+  assert.deepEqual(x.tables, before, 'Only the atomic RPC may change the contract and quotation');
+});
+
+for (const patch of [{ evidence: { method: 'hard_copy' } }, { accepted_by: otherId }, { accepted_at: '2026-12-07' }]) test(`an unsigned-stage contract with signing/acceptance evidence remains locked (${Object.keys(patch)[0]})`, async () => {
+  const x = fixture({ stage: 'contract' });
+  Object.assign(x.tables.sales_workflows[0], patch);
+  assert.equal((await x.get()).body.readOnly, true);
+  assert.equal((await x.post()).status, 409);
+});
 
 test('archived projects are hidden from the calculator', async () => {
   const x = fixture({ archived: '2026-12-07' });

@@ -24,6 +24,7 @@ function loader(dependencies = {}) {
 }
 
 const { formatWorkflowContractNumber, formatContractNumber, generateNextContractNumber } = loader()('../src/lib/contracts/numbering.ts');
+const pricing = loader()('../src/lib/workflow/pricing.ts');
 const projectId = '11111111-1111-4111-8111-111111111111';
 const actorId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const quote = { version: 3, lines: [], additionalItems: [], total: 500000, currency: 'IQD', createdAt: '2026-11-21T10:00:00Z', preparedBy: 'original-employee' };
@@ -54,7 +55,7 @@ function setup({ role = 'Indoor Sales', employeeBranch = 'Karkh', projectPatch =
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
     '@/lib/workflow/access': { salesProject: async () => ({ admin, auth: { role, user: { id: actorId }, profile: { branch: employeeBranch } }, project }) },
     '@/lib/contracts/uploadedTerms': {},
-    '@/lib/workflow/pricing': {},
+    '@/lib/workflow/pricing': pricing,
     '@/lib/workflow/quotationOpenings': {},
     '@/lib/workflow/openingSizeChanges': {},
     '@/lib/contracts/agreement2027Server': {

@@ -4,6 +4,7 @@ import { Children, cloneElement, isValidElement, useLayoutEffect, useMemo, useRe
 import { flushSync } from 'react-dom';
 import type { ContractSnapshot } from '@/lib/workflow/types';
 import type { Agreement2027Product } from '@/lib/contracts/agreement2027Products';
+import { hasPendingSkylightPrices } from '@/lib/workflow/pricing';
 import { balancedAgreement2027Pages } from '@/lib/contracts/agreement2027Pagination';
 import { agreement2027ProductCards } from './Agreement2027SelectedProducts';
 import layout from '../../../public/contracts/agreement-2027/template-layout.json';
@@ -64,6 +65,7 @@ export function splitContractParagraph(text: string, limit = 1000): string[] {
 function contractBlocks(contract: ContractSnapshot, products: Agreement2027Product[]): { flow: Block[]; annex: Block[] } {
   const agreement = contract.agreement2027!;
   const fields = agreement.fields;
+  const pendingPrices = hasPendingSkylightPrices(contract.quotation);
   const flow: Block[] = [], annex: Block[] = [];
   function add(target: Block[], id: string, node: ReactNode, text = '', keepWithNext = false, height?: number) {
     target.push({ id, node, height: height ?? Math.max(20, Math.ceil(Array.from(text).length / 65) * 14 + 6), ...(keepWithNext ? { keepWithNext } : {}) });
@@ -98,9 +100,11 @@ function contractBlocks(contract: ContractSnapshot, products: Agreement2027Produ
     heading(flow, `clause-${clauseNumber}-heading`, clause.title, { 'data-agreement-clause': clauseNumber, 'data-agreement-section': 'terms' });
     paragraphs(flow, `clause-${clauseNumber}`, clause.text, { 'data-agreement-clause-text': clauseNumber });
     if (index === 2) {
-      paragraphs(flow, 'contract-value', `قيمة العقد حسب عرض السعر المعتمد: ${number(agreement.total)} دينار عراقي.\n${agreement.amountInWords}`);
+      const contractTotal = pendingPrices ? agreement.total > 0 ? `${number(agreement.total)} + TBD` : 'TBD' : number(agreement.total);
+      paragraphs(flow, 'contract-value', `قيمة العقد حسب عرض السعر المعتمد: ${contractTotal} دينار عراقي.\n${pendingPrices ? 'قيمة مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة. تُحدد القيمة النهائية وجدول الدفعات بعد إكمال التسعير.' : agreement.amountInWords}`);
+      if (pendingPrices) paragraphs(flow, 'payments-pending', 'TBD — يُحدد جدول الدفعات بعد تسعير جميع السكاي لايت.', { 'data-agreement-section': 'payments', 'data-payment-pending': 'true' });
       const schedules = agreement.paymentSchedules ?? [{ id: contract.template ?? 'residential', label: 'جدول الدفعات', stages: agreement.paymentSchedule }];
-      schedules.forEach((schedule, scheduleIndex) => {
+      (pendingPrices ? [] : schedules).forEach((schedule, scheduleIndex) => {
         heading(flow, `payments-${scheduleIndex}`, schedule.label, { 'data-agreement-section': 'payments', 'data-payment-schedule': schedule.id });
         schedule.stages.forEach((stage, stageIndex) => {
           const chunks = splitContractParagraph(stage.trigger);

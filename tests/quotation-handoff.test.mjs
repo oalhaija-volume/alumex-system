@@ -25,7 +25,7 @@ for(const owner of ['creator','assigned'])test(`Outdoor Sales ${owner} cannot ca
   'next/server':json,'@/lib/auth/adminServer':{requireRole:async()=>({ok:true,role:'Outdoor Sales',user:{id:owner}})},
   '@/lib/supabase/config':{hasSupabaseServiceRoleKey:()=>true},'@/lib/supabase/admin':{createAdminClient:()=>{reads++;throw Error('Forbidden database access');}},
  });
- const route=load('../src/app/api/sales-flow/[projectId]/route.ts',{'next/server':json,'@/lib/workflow/access':access,'@/lib/contracts/uploadedTerms':{},'@/lib/workflow/pricing':{},'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges});
+ const route=load('../src/app/api/sales-flow/[projectId]/route.ts',{'next/server':json,'@/lib/workflow/access':access,'@/lib/contracts/uploadedTerms':{},'@/lib/workflow/pricing':{},'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/projectPricing':{},'@/lib/quotations/catalogSpecificationSelection':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges});
  const context={params:Promise.resolve({projectId:id})};
  assert.equal((await route.GET(new Request('https://example.test'),context)).status,403);
  for(const action of ['save','approve','contract','sign']){

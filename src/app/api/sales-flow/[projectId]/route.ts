@@ -204,7 +204,6 @@ export async function POST(request:Request,context:Context){
   if(action==='approve' && body.confirmed!==true)throw new Error('Confirm that the client approved this quotation.');
   if(action==='contract'){
    if(!flow||flow.stage!=='approved'||flow.signed_at||project.sales_status!=='quotation_approved')throw new Error('Generate the contract from a client-approved quotation first.');
-   if(hasPendingSkylightPrices(flow.quotation))throw new Error('Enter all skylight prices before generating a contract.');
    const kind=body.template;
    if(kind!=='residential'&&kind!=='commercial')throw new Error('Choose the residential or commercial contract template.');
    let branch=project.branch;
@@ -226,6 +225,7 @@ export async function POST(request:Request,context:Context){
   }
   if(action==='sign'){
    if(flow?.stage!=='contract')throw new Error('Only an unsigned generated contract can be signed.');
+   if(hasPendingSkylightPrices(flow.quotation)||flow.contract&&hasPendingSkylightPrices(flow.contract.quotation))throw new Error('Complete all TBD skylight prices before signing the contract.');
    if(body.method==='hard_copy'&&(flow.signed_at||flow.evidence||flow.accepted_at||flow.accepted_by||project.sales_status!=='contract_generated'))throw new Error('Only an unsigned generated contract can be signed.');
    const signer=typeof body.signer==='string'?body.signer.trim():'';
    if(!signer || signer.length>150 || body.consent!==true)throw new Error('Enter the signer’s name and confirm the contract has been signed.');

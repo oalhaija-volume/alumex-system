@@ -11,6 +11,7 @@ import { ContractRevisionActions } from '@/components/contracts/ContractRevision
 import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
 import type { Agreement2027Fields } from '@/lib/contracts/agreement2027Types';
 import type { ContractSnapshot, SalesFlow, SignedEvidence } from '@/lib/workflow/types';
+import { hasPendingSkylightPrices } from '@/lib/workflow/pricing';
 import { DocumentHeader,DocumentParties,OpeningSchedule,ContractTerms,DocumentFooter,DocumentPaper } from './CommercialDocument';
 import { api,button,card,field,Notice,secondary,useResource,Workspace } from './ui';
 
@@ -71,6 +72,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
  const [agreementFields,setAgreementFields]=useState<Agreement2027Fields|null>(()=>contract.agreement2027?.fields??null);
  const agreement=contract.agreement2027?.version==='agreement-2027'?contract.agreement2027:undefined;
  const sourceDocument=agreement?.documentLayout==='source-pdf-2027'&&(contract.template==='residential'||contract.template==='commercial');
+ const pendingSkylightPrices=hasPendingSkylightPrices(contract.quotation);
  const canEditContract=!readOnly&&flow.stage==='contract'&&!flow.signed_at&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by&&project.sales_status==='contract_generated'&&!project.additional_openings_state;
  const canChangeType=canEditContract&&contract.template!=='unified';
  function changeMethod(next:SignedEvidence['method']){
@@ -112,7 +114,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
   finally{setBusy(false);}
  }
  async function sign(){
-  if(busy||editingDetails)return;
+  if(busy||editingDetails||pendingSkylightPrices)return;
   setBusy(true);setError('');setNotice('');
   try{
    let init:RequestInit;
@@ -155,6 +157,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
    </div>
   </section>}
   <div className={editingDetails?'print:hidden':undefined}><DocumentPaper>
+   {pendingSkylightPrices&&<p role="status" data-contract-pending-prices className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950 print:hidden">{term('Skylight prices are TBD. This contract is provisional and cannot be signed until all skylights are priced. Approve the updated quotation and generate the contract again after the engineer completes the calculation.')}</p>}
    {(flow.stage==='quotation'||flow.stage==='approved')&&!flow.signed_at&&<p role="status" data-contract-draft className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950 print:border-black print:bg-white print:text-black">{term('Revised copy · Awaiting approval and new signature')}</p>}
    {!sourceDocument&&<DocumentHeader kind="Contract" number={contract.number} createdAt={contract.createdAt}/>}
    {agreement?<Agreement2027Document contract={contract} signedAt={flow.signed_at} evidence={flow.evidence}/>:<>
@@ -174,7 +177,7 @@ function ContractContent({projectId,project,flow,contract,readOnly=false,onFlow,
    </section>}
    {!sourceDocument&&<DocumentFooter reference={contract.number}/>}
   </DocumentPaper></div>
-  {flow.signed_at?<p role="status" className="mt-6 rounded-md bg-green-50 p-5 text-green-800 print:hidden">{term(flow.stage==='operations'?'The project is with Operations.':'Signed contract saved. Finance must confirm the first payment before this project moves to Operations.')}</p>:project.additional_openings_state?<p role="status" className="mt-6 rounded-md bg-amber-50 p-4 text-amber-900 print:hidden">{term('Complete the additional measurements and save a quotation revision before continuing.')}</p>:canEditContract&&<section className={`${card} mt-6 print:hidden`}>
+  {flow.signed_at?<p role="status" className="mt-6 rounded-md bg-green-50 p-5 text-green-800 print:hidden">{term(flow.stage==='operations'?'The project is with Operations.':'Signed contract saved. Finance must confirm the first payment before this project moves to Operations.')}</p>:project.additional_openings_state?<p role="status" className="mt-6 rounded-md bg-amber-50 p-4 text-amber-900 print:hidden">{term('Complete the additional measurements and save a quotation revision before continuing.')}</p>:!pendingSkylightPrices&&canEditContract&&<section className={`${card} mt-6 print:hidden`}>
    <h2 className="mb-5 text-xl font-semibold">{term('Complete signing')}</h2>
    <fieldset disabled={busy||printing||editingDetails} className="min-w-0">
     <div className="mb-6 flex flex-wrap gap-3">

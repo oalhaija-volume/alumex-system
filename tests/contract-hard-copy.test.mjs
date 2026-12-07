@@ -46,7 +46,8 @@ function setup({flow=savedFlow,projectPatch={},denied=null,rpcError=null,rpcThro
    assert.equal(id,projectId);assert.equal(scope,'commercial');
    return denied?{response:denied}:{admin,auth:{role:'Indoor Sales',user:{id:'recording-employee'}},project:site};
   }},
-  '@/lib/workflow/pricing':{},'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges,
+  '@/lib/workflow/pricing':pricing,'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges,
+  '@/lib/workflow/projectPricing':{},'@/lib/quotations/catalogSpecificationSelection':{},
  });
  const submitRaw=body=>route.POST(new Request('http://localhost:3003/api/sales-flow/'+projectId,{
   method:'POST',headers:{'Content-Type':'application/json'},body,

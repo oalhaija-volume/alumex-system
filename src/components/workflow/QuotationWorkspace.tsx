@@ -487,9 +487,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
       <option value="commercial">{term('Commercial contract')}</option>
      </select></label>
      <p id={`contract-generation-help-${projectId}`} className="text-sm leading-6 text-slate-600">{term('Choose Residential or Commercial before generating the contract.')}</p>
-     {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('Enter all skylight prices before generating a contract.')}</p>}
+     {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('You can generate a contract with TBD skylight prices. The total remains provisional until the engineer completes the calculation.')}</p>}
      {template&&!hasPendingSkylightPrices(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template}/>}
-     <button disabled={busy||!!pricePreview||discountChanged||!template||hasPendingSkylightPrices(flow.quotation)} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
+     <button disabled={busy||!!pricePreview||discountChanged||!template} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
     </section>}
     {!editing&&!busy&&!pricePreview&&!discountChanged&&flow.contract&&<Link href={`/contract/${projectId}`} className={button}>{term("Open contract →")}</Link>}
    </div>

@@ -72,8 +72,9 @@ export function skylightFlowIsReadOnly(flow: {
   accepted_by?: string | null;
   contract?: unknown;
 } | null, project: { sales_status: string; additional_openings_state?: string | null }): boolean {
-  return !flow || !['quotation', 'approved'].includes(flow.stage)
-    || !!flow.signed_at || !!flow.evidence || !!flow.accepted_at || !!flow.accepted_by || !!flow.contract
+  return !flow || !['quotation', 'approved', 'contract'].includes(flow.stage)
+    || !!flow.signed_at || !!flow.evidence || !!flow.accepted_at || !!flow.accepted_by
+    || !!flow.contract && flow.stage !== 'contract'
     || ['cancelled', 'lost', 'closed', 'contract_signed', 'transferred_to_operations'].includes(project.sales_status)
     || !!project.additional_openings_state;
 }

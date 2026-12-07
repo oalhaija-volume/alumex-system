@@ -53,7 +53,7 @@ function setup({flow=savedFlow,projectPatch={},denied=null,rpcError=null}={}) {
    assert.equal(id,projectId);assert.equal(scope,'commercial');
    return denied?{response:denied}:{admin,auth:{role:'Indoor Sales',user:{id:'correcting-employee'}},project:site};
   }},
-  '@/lib/workflow/pricing':{},'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges,
+  '@/lib/workflow/pricing':{},'@/lib/workflow/quotationOpenings':{},'@/lib/workflow/projectPricing':{},'@/lib/quotations/catalogSpecificationSelection':{},'@/lib/workflow/openingSizeChanges':openingSizeChanges,
  });
  const submit=body=>api.POST(new Request('http://localhost:3003/api/sales-flow/'+projectId,{
   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'change-contract-template',revision:4,template:'residential',confirmed:true,...body}),

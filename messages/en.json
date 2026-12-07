@@ -1362,6 +1362,8 @@
     "generating": "Generating..."
   },
   "terms": {
+    "You can generate a contract with TBD skylight prices. The total remains provisional until the engineer completes the calculation.": "You can generate a contract with TBD skylight prices. The total remains provisional until the engineer completes the calculation.",
+    "Skylight prices are TBD. This contract is provisional and cannot be signed until all skylights are priced. Approve the updated quotation and generate the contract again after the engineer completes the calculation.": "Skylight prices are TBD. This contract is provisional and cannot be signed until all skylights are priced. Approve the updated quotation and generate the contract again after the engineer completes the calculation.",
     "Project engineering": "Project engineering",
     "Project Engineer dashboard": "Project Engineer dashboard",
     "Your assigned skylight calculations and completed work.": "Your assigned skylight calculations and completed work.",

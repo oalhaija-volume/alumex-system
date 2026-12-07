@@ -36,12 +36,12 @@ const window = { ...opening, id: windowId, floor: 'GF', room: 'Office', width: 1
 const windowChoice = { openingId: windowId, systemId: 'system', extras: [] };
 const catalog = [{ id: 'system', name: 'Alumex System', category: 'aluminum_system', unit: 'sqm', unit_price: 270000, is_active: true }];
 
-function fixture({ price, missingFlow = false, stage = 'quotation', includeWindow = false, includeSkylight = true, branch = 'Karkh' } = {}) {
+function fixture({ price, missingFlow = false, stage = 'quotation', includeWindow = false, includeSkylight = true, branch = 'Karkh', role = 'Indoor Sales' } = {}) {
   const calls = [], reads = [], documentCalls = [];
   const project = {
     id: projectId, client_id: 'client', branch, building_type: 'residential_building',
     project_name: 'TBD Skylight fixture', project_number: 'PRJ-TBD', created_by: 'outdoor',
-    sales_status: stage === 'approved' ? 'quotation_approved' : missingFlow ? 'ready_for_quotation' : 'quotation_in_progress',
+    sales_status: stage === 'approved' ? 'quotation_approved' : stage === 'contract' ? 'contract_generated' : missingFlow ? 'ready_for_quotation' : 'quotation_in_progress',
     additional_openings_state: null,
   };
   const measured = [...(includeWindow ? [window] : []), ...(includeSkylight ? [opening] : [])];
@@ -72,10 +72,11 @@ function fixture({ price, missingFlow = false, stage = 'quotation', includeWindo
       calls.push({ name, args });
       return { data: { ...stored, revision: args.p_revision + 1, stage: args.p_action === 'contract' ? 'contract' : 'quotation', quotation: args.p_payload }, error: null };
     },
+    get storage() { throw new Error('Pending Skylight signing must fail before file storage.'); },
   };
   const load = modules({
     'next/server': { NextResponse: { json: (body, options) => ({ body, status: options?.status ?? 200 }) } },
-    '@/lib/auth/adminServer': { requireRole: async () => ({ ok: true, role: 'Indoor Sales', profile: { branch }, user: { id: actorId } }) },
+    '@/lib/auth/adminServer': { requireRole: async () => ({ ok: true, role, profile: { branch }, user: { id: actorId } }) },
     '@/lib/supabase/config': { hasSupabaseServiceRoleKey: () => true },
     '@/lib/supabase/admin': { createAdminClient: () => admin },
     '@/lib/contracts/uploadedTerms': {},
@@ -173,15 +174,48 @@ test('Indoor Sales can clear a saved Skylight price back to TBD without retainin
   assert.deepEqual(x.tables, before);
 });
 
-for (const includeWindow of [false, true]) test(`pending Skylights block contract generation before document preparation (${includeWindow ? 'mixed' : 'pending-only'} quotation)`, async () => {
-  const x = fixture({ stage: 'approved', includeWindow }), before = structuredClone(x.tables);
+for (const role of ['Indoor Sales', 'Sales Manager', 'Admin']) for (const includeWindow of [false, true]) test(`${role} generates a contract retaining TBD Skylights (${includeWindow ? 'mixed' : 'pending-only'} quotation)`, async () => {
+  const x = fixture({ stage: 'approved', includeWindow, role }), before = structuredClone(x.tables);
   const result = await x.post({ action: 'contract', revision: 4, template: 'residential' });
+  assert.equal(result.status, 200);
+  assert.deepEqual(x.documentCalls, ['number', 'snapshot', 'terms']);
+  assert.equal(x.calls.length, 1);
+  assert.equal(x.calls[0].name, 'advance_sales_flow');
+  assert.equal(x.calls[0].args.p_action, 'contract');
+  assert.equal(x.calls[0].args.p_actor, actorId);
+  assert.equal(x.stored.quotation.total, includeWindow ? 270000 : 0);
+  assert.equal(x.stored.quotation.lines.at(-1).system.pricePending, true);
+  assert.equal(Object.hasOwn(x.calls[0].args.p_payload, 'quotation'), false, 'The RPC must attach the authoritative saved quotation');
+  assert.deepEqual(x.tables, before);
+});
+
+for (const method of ['hard_copy', 'digital', 'upload']) test(`a TBD contract cannot be signed by ${method}, before any storage or RPC write`, async () => {
+  const x = fixture({ stage: 'contract', includeWindow: true });
+  x.stored.contract = { quotation: structuredClone(x.stored.quotation) };
+  const before = structuredClone(x.tables);
+  const result = await x.post({ action: 'sign', revision: 4, method, signer: 'Client', consent: true, signature: 'forged', quotation: { total: 1 } });
   assert.equal(result.status, 400);
-  assert.equal(result.body.error, 'Enter all skylight prices before generating a contract.');
-  assert.deepEqual(x.documentCalls, []);
-  assert.equal(x.reads.includes('profiles'), false);
+  assert.equal(result.body.error, 'Complete all TBD skylight prices before signing the contract.');
   assert.deepEqual(x.calls, []);
   assert.deepEqual(x.tables, before);
+});
+
+test('contract signing also rejects a TBD saved contract when the current quotation is priced', async () => {
+  const x = fixture({ stage: 'contract', price: 350000 });
+  const pending = fixture().stored.quotation;
+  x.stored.contract = { quotation: pending };
+  assert.equal((await x.post({ action: 'sign', revision: 4, method: 'hard_copy', signer: 'Client', consent: true })).body.error,
+    'Complete all TBD skylight prices before signing the contract.');
+  assert.deepEqual(x.calls, []);
+});
+
+test('a pending Skylight contract still requires the quotation to be client-approved', async () => {
+  const x = fixture();
+  const result = await x.post({ action: 'contract', revision: 4, template: 'residential' });
+  assert.equal(result.status, 400);
+  assert.match(result.body.error, /client-approved/);
+  assert.deepEqual(x.calls, []);
+  assert.deepEqual(x.documentCalls, []);
 });
 
 test('a fully priced approved Skylight quotation can still generate a contract', async () => {

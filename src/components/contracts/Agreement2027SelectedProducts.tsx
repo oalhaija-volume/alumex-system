@@ -33,7 +33,8 @@ export function agreement2027ProductCards(products: Agreement2027Product[], maxi
  const minimumPageHeight = maximumHeight ?? layout.layout.stationery['4'].contentRect[3] - layout.layout.stationery['4'].contentRect[1];
  return products.flatMap(product => {
   const headingHeight = Math.max(1, Math.ceil(product.name.length * 12.5 * 1.1 / (width - 12))) * 16 + 6;
-  const rateCaption = 'سعر ' + (unitLabels[product.unit] ?? product.unit) + ': ' + product.rates.map(number).join(' / ') + ' دينار عراقي.';
+  const rates = [...product.rates.map(number), ...(product.pricePending ? ['TBD'] : [])];
+  const rateCaption = 'سعر ' + (unitLabels[product.unit] ?? product.unit) + ': ' + rates.join(' / ') + ' دينار عراقي.';
   const rows = [...product.technicalDescriptions, ...product.details, rateCaption].flatMap(wrap);
   const maximumRows = Math.max(1, Math.floor((minimumPageHeight - headingHeight - gap) / rowHeight));
   const parts: ProductCard[] = [];

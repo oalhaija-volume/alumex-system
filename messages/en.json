@@ -1362,6 +1362,8 @@
     "generating": "Generating..."
   },
   "terms": {
+    "Apply the accountant branch access database migration before adding accountants.": "Apply the accountant branch access database migration before adding accountants.",
+    "Apply the accountant branch access database migration before assigning accountants.": "Apply the accountant branch access database migration before assigning accountants.",
     "You can generate a contract with TBD skylight prices. The total remains provisional until the engineer completes the calculation.": "You can generate a contract with TBD skylight prices. The total remains provisional until the engineer completes the calculation.",
     "Skylight prices are TBD. This contract is provisional and cannot be signed until all skylights are priced. Approve the updated quotation and generate the contract again after the engineer completes the calculation.": "Skylight prices are TBD. This contract is provisional and cannot be signed until all skylights are priced. Approve the updated quotation and generate the contract again after the engineer completes the calculation.",
     "Project engineering": "Project engineering",

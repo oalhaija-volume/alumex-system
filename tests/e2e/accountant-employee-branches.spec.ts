@@ -115,3 +115,63 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: assign existing acc
  await page.screenshot({ path: testInfo.outputPath(`${locale}-accountant-branches.png`), fullPage: true });
  expect(unexpected).toEqual([]); expect(errors).toEqual([]);
 });
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Admin sees the accountant readiness error and retries without losing the employee details`, async ({ page }, testInfo) => {
+ const term = (key: string) => (messages[locale].terms as Record<string, string>)[key] ?? key;
+ const readinessError = 'Apply the accountant branch access database migration before adding accountants.';
+ const employee = { id: '33333333-3333-4333-8333-333333333333', full_name: 'Accountant retry fixture', username: 'accountant.retry',
+  email: 'accountant.retry@example.invalid', role: 'Accountant', branch: 'Karkh', status: 'Active', is_active: true, updated_at: '2026-12-07T10:00:00Z' };
+ const mutations: Record<string, unknown>[] = [], unexpected: string[] = [], errors: string[] = [];
+ let created = false;
+ await page.addInitScript(value => localStorage.setItem('alumex_locale', value), locale);
+ await page.route('**/*', async route => {
+  const request = route.request(), url = new URL(request.url());
+  if (url.origin !== base) { unexpected.push(request.method() + ' ' + url.origin); return route.abort('blockedbyclient'); }
+  if (url.pathname === '/api/admin/users') {
+   if (request.method() === 'GET') return route.fulfill({ json: { users: created ? [employee] : [] } });
+   expect(request.method()).toBe('POST');
+   const body = request.postDataJSON() as Record<string, unknown>; mutations.push(body);
+   expect(body).toEqual({ fullName: employee.full_name, role: 'Accountant', branch: 'Karkh', username: employee.username, password: 'fixture-password' });
+   if (mutations.length === 1) return route.fulfill({ status: 503, json: { error: readinessError } });
+   created = true; return route.fulfill({ status: 201, json: { user: employee } });
+  }
+  if (!['GET', 'HEAD'].includes(request.method())) { unexpected.push(request.method() + ' ' + url.pathname); return route.fulfill({ status: 405, json: { error: 'Unexpected write blocked' } }); }
+  if (url.pathname === '/qa/accountant-create-retry' && request.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}</head><body><div id="root"></div><script src="/qa/accountant-branches.js"></script></body></html>` });
+  if (url.pathname === '/qa/accountant-branches.js') return route.fulfill({ contentType: 'text/javascript', body: bundle });
+  if (url.pathname.startsWith('/api/')) { unexpected.push(request.method() + ' ' + url.pathname); return route.fulfill({ status: 404, json: {} }); }
+  return route.continue();
+ });
+ page.on('pageerror', error => errors.push(error.message));
+ page.on('console', message => {
+  if (message.type() !== 'error') return;
+  const expectedReadinessResponse = message.location().url === `${base}/api/admin/users`
+   && message.text() === 'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
+  if (!expectedReadinessResponse) errors.push(message.text());
+ });
+ await page.goto('/qa/accountant-create-retry');
+ const form = page.getByRole('form', { name: term('Add employee'), exact: true });
+ const name = form.getByRole('textbox', { name: term('Employee name'), exact: true });
+ const username = form.getByRole('textbox', { name: term('Username'), exact: true });
+ const password = form.getByLabel(term('Password'), { exact: true });
+ await name.fill(employee.full_name); await username.fill(employee.username); await password.fill('fixture-password');
+ await form.getByRole('combobox', { name: term('Role'), exact: true }).selectOption('Accountant');
+ const branch = form.getByRole('combobox', { name: term('Branch'), exact: true });
+ await branch.selectOption('Karkh');
+ const submit = form.getByRole('button', { name: term('Add employee'), exact: true });
+ await submit.click();
+ await expect(page.getByRole('alert')).toHaveText(term(readinessError));
+ await expect(page.getByRole('alert')).not.toHaveText(term('Unable to complete this action. Please try again or contact the administrator.'));
+ await expect(name).toHaveValue(employee.full_name); await expect(username).toHaveValue(employee.username); await expect(branch).toHaveValue('Karkh');
+ await expect(password).toHaveValue('fixture-password'); await expect(password).toHaveAttribute('type', 'password'); await expect(submit).toBeEnabled();
+ expect(mutations).toHaveLength(1);
+ await page.screenshot({ path: testInfo.outputPath(`${locale}-accountant-retry-error.png`), fullPage: true });
+ await submit.click();
+ await expect(page.getByRole('heading', { name: employee.full_name, exact: true })).toBeVisible();
+ await expect(page.getByRole('alert')).toHaveCount(0);
+ await expect(page.getByRole('status')).toHaveText(term('Employee added. They can sign in with the username and password you set.'));
+ await expect(name).toHaveValue(''); await expect(username).toHaveValue(''); await expect(password).toHaveValue('');
+ expect(mutations).toHaveLength(2); expect(mutations[1]).toEqual(mutations[0]);
+ expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+ await page.screenshot({ path: testInfo.outputPath(`${locale}-accountant-retry-success.png`), fullPage: true });
+ expect(unexpected).toEqual([]); expect(errors).toEqual([]);
+});

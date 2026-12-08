@@ -3995,7 +3995,10 @@
     "Price skylights through the client-signed standalone skylight quotation.": "Price skylights through the client-signed standalone skylight quotation.",
     "This older contract has a percentage discount. Review its pricing before attaching a separately signed quotation.": "This older contract has a percentage discount. Review its pricing before attaching a separately signed quotation.",
     "This project is unavailable for independent skylight calculations.": "This project is unavailable for independent skylight calculations.",
-    "Unable to load the skylight quotation.": "Unable to load the skylight quotation."
+    "Unable to load the skylight quotation.": "Unable to load the skylight quotation.",
+    "See signed skylight quotation": "See signed skylight quotation",
+    "Signed skylight quotation prices are included in this total.": "Signed skylight quotation prices are included in this total.",
+    "Remaining skylight prices marked TBD are not included in the total.": "Remaining skylight prices marked TBD are not included in the total."
   },
   "registration": {
     "title": "New client & project",

@@ -3995,7 +3995,10 @@
     "Price skylights through the client-signed standalone skylight quotation.": "سعّر السكايلايت من خلال عرض سعره المستقل الموقّع من العميل.",
     "This older contract has a percentage discount. Review its pricing before attaching a separately signed quotation.": "يتضمن هذا العقد السابق خصماً بالنسبة المئوية. راجع تسعيره قبل إرفاق عرض سعر مستقل موقّع.",
     "This project is unavailable for independent skylight calculations.": "هذا المشروع غير متاح لحسابات السكايلايت المستقلة.",
-    "Unable to load the skylight quotation.": "تعذر تحميل عرض سعر السكايلايت."
+    "Unable to load the skylight quotation.": "تعذر تحميل عرض سعر السكايلايت.",
+    "See signed skylight quotation": "راجع عرض سعر السكايلايت الموقّع",
+    "Signed skylight quotation prices are included in this total.": "أسعار عرض سعر السكايلايت الموقّع مشمولة في هذا الإجمالي.",
+    "Remaining skylight prices marked TBD are not included in the total.": "أسعار السكايلايت المتبقية والمحددة بـ TBD غير مشمولة في الإجمالي."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

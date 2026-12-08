@@ -324,8 +324,48 @@ export function isSkylightCharge(charge:Charge,opening:Pick<MeasuredOpening,'id'
 export function isPendingSkylightCharge(charge:Charge,opening:Pick<MeasuredOpening,'id'|'quantity'|'opening_type'>):boolean {
  return charge.pricePending===true&&isSkylightCharge(charge,opening);
 }
-export function hasPendingSkylightPrices(snapshot:Pick<QuoteSnapshot,'lines'>):boolean {
- return snapshot.lines.some(line=>isPendingSkylightCharge(line.system,line.opening));
+type SkylightPriceSnapshot = Pick<QuoteSnapshot,'lines'> & Partial<Pick<QuoteSnapshot,'additionalItems'>>;
+
+function skylightAcceptanceRecord(value:unknown):Record<string,unknown>|null {
+ return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
+}
+// Measured openings contain scalar fields. Compare the full durable snapshot
+// without depending on JSON key order or accepting unknown nested structures.
+function sameAcceptedSkylightOpening(value:unknown,opening:MeasuredOpening):boolean {
+ const saved=skylightAcceptanceRecord(value),current=skylightAcceptanceRecord(opening);
+ return !!saved&&!!current&&Object.keys(saved).length===Object.keys(current).length
+  &&Object.keys(current).every(key=>Object.hasOwn(saved,key)
+   &&(current[key]===null||['string','number','boolean','undefined'].includes(typeof current[key]))
+   &&Object.is(saved[key],current[key]));
+}
+
+/** An original TBD row remains a reference after its accepted price is appended. */
+export function acceptedSkylightQuotationCharge(snapshot:SkylightPriceSnapshot,opening:MeasuredOpening):StandaloneCharge|undefined {
+ if(opening.opening_type!=='Skylight')return undefined;
+ const quantity=opening.quantity??1;
+ if(!Number.isSafeInteger(quantity)||quantity<1||quantity>10000)return undefined;
+ const accepted=(snapshot.additionalItems??[]).filter(item=>{
+  const data=skylightAcceptanceRecord(item),acceptance=skylightAcceptanceRecord(data?.skylightQuotationAcceptance);
+  if(!data||!acceptance||!sameAcceptedSkylightOpening(data.skylightQuotationOpening,opening))return false;
+  const id=acceptance.calculationId,cycle=acceptance.requestCycle,revision=acceptance.calculationRevision;
+  if(typeof id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)
+   ||typeof cycle!=='number'||!Number.isSafeInteger(cycle)||cycle<1
+   ||typeof revision!=='number'||!Number.isSafeInteger(revision)||revision<0
+   ||item.id!==`skylight-quotation:${id}:${cycle}`||acceptance.method!=='hard_copy'||acceptance.confirmed!==true
+   ||typeof acceptance.signer!=='string'||acceptance.signer.trim().length<2||acceptance.signer.trim().length>150
+   ||typeof acceptance.recordedBy!=='string'||!acceptance.recordedBy.trim()
+   ||typeof acceptance.recordedAt!=='string'||!Number.isFinite(Date.parse(acceptance.recordedAt))
+   ||typeof acceptance.quotationReference!=='string'||!acceptance.quotationReference.startsWith('SQ-'))return false;
+  return item.unit==='item'&&item.quantity===quantity&&item.projectAddon===true&&item.rateSource==='quotation'
+   &&item.pricePending===undefined&&Number.isSafeInteger(item.rate)&&item.rate>0
+   &&Number.isSafeInteger(item.total)&&item.total===item.rate*quantity
+   &&(item.extras===undefined||Array.isArray(item.extras)&&item.extras.length===0);
+ });
+ return accepted.length===1?accepted[0]:undefined;
+}
+
+export function hasPendingSkylightPrices(snapshot:SkylightPriceSnapshot):boolean {
+ return snapshot.lines.some(line=>isPendingSkylightCharge(line.system,line.opening)&&!acceptedSkylightQuotationCharge(snapshot,line.opening));
 }
 
 // Recalculate louver and shutter sqm quantities from their opening dimensions.

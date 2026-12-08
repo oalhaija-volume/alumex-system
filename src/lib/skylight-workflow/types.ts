@@ -1,5 +1,6 @@
 import type { Json } from '@/lib/supabase/database.types';
 import type { MeasuredOpening } from '@/lib/workflow/pricing';
+import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 
 export type SkylightCalculationStatus = 'pending' | 'draft' | 'completed' | 'cancelled';
 
@@ -47,4 +48,32 @@ export type SkylightDashboardData = {
   calculations: SkylightDashboardItem[];
   summary: { pending: number; draft: number; completed: number; projects: number };
   canAssign: boolean;
+};
+
+/** Customer-facing skylight prices; excludes costing inputs and other systems. */
+export type SkylightProjectQuotation = {
+  reference: string;
+  issuedAt: string;
+  workflowRevision: number;
+  project: {
+    id: string;
+    name: string;
+    number: string;
+    address: string | null;
+    branch?: ProjectBranch | null;
+    governorate?: ProjectGovernorate | null;
+  };
+  client: { name: string; mobile: string | null };
+  items: {
+    calculationId: string | null;
+    calculationRevision: number | null;
+    requestCycle: number | null;
+    opening: MeasuredOpening;
+    status: 'pending' | 'draft' | 'completed';
+    unitPriceIqd: number | null;
+    totalIqd: number | null;
+    completedAt: string | null;
+  }[];
+  pricedTotalIqd: number;
+  hasPendingPrices: boolean;
 };

@@ -123,6 +123,8 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: engineer dashboard 
   await expect(page.getByTestId('engineering-completed-count')).toHaveText('1');
   await expect(page.getByTestId('engineering-project-count')).toHaveText('2');
   await expect(page.getByTestId('engineering-project')).toHaveCount(2);
+  for (const id of [projectId, secondProjectId]) await expect(page.locator(`[data-project-id="${id}"]`).getByRole('link', { name: fixture.term('View skylight quotation'), exact: true }))
+    .toHaveAttribute('href', `/skylight?projectId=${id}&view=quotation`);
   await expect(page.getByTestId('engineering-calculation')).toHaveCount(3);
   await expect(page.getByTestId('skylight-routing')).toHaveCount(0);
   const first = page.getByTestId('engineering-calculation').first().getByRole('link');

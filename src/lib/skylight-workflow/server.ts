@@ -6,8 +6,8 @@ import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { Database } from '@/lib/supabase/database.types';
-import type { SkylightCalculation, SkylightCalculationContext, SkylightDashboardData, SkylightDashboardItem, SkylightQueueItem } from './types';
-import { quotationSkylight, sameSkylightOpening, skylightFlowIsReadOnly } from './validation';
+import type { SkylightCalculation, SkylightCalculationContext, SkylightDashboardData, SkylightDashboardItem, SkylightProjectQuotation, SkylightQueueItem } from './types';
+import { quotationSkylight, record, sameSkylightOpening, skylightCalculationIsReadOnly } from './validation';
 
 const allowedRoles = ['Admin', 'Sales Director', 'Company Owner', 'CEO', 'Sales Manager', 'Indoor Sales', 'Project Engineer'] as const;
 const managingRoles: readonly string[] = ['Admin', 'Sales Director', 'Company Owner'];
@@ -17,7 +17,7 @@ type Authenticated = Extract<RoleCheck, { ok: true }>;
 type Admin = ReturnType<typeof createAdminClient>;
 type Project = Pick<Database['public']['Tables']['projects']['Row'],
   'id' | 'project_name' | 'project_number' | 'project_engineer_id' | 'branch' | 'governorate' | 'governorate_office'
-  | 'created_by' | 'assigned_outdoor_sales_id' | 'archived_at' | 'sales_status' | 'additional_openings_state'>;
+  | 'created_by' | 'assigned_outdoor_sales_id' | 'archived_at' | 'sales_status' | 'additional_openings_state' | 'client_id' | 'address'>;
 type Session = { auth: Authenticated; admin: Admin };
 export type SkylightProjectSession = Session & { project: Project; canCalculate: boolean; canViewQuotation: boolean };
 
@@ -48,7 +48,7 @@ export async function skylightProjectAccess(projectId: string, authenticatedSess
   const session = authenticatedSession ?? await requireSkylightSession();
   if ('response' in session) return session;
   const { admin, auth } = session;
-  const result = await admin.from('projects').select('id,project_name,project_number,project_engineer_id,branch,governorate,governorate_office,created_by,assigned_outdoor_sales_id,archived_at,sales_status,additional_openings_state')
+  const result = await admin.from('projects').select('id,project_name,project_number,project_engineer_id,branch,governorate,governorate_office,created_by,assigned_outdoor_sales_id,archived_at,sales_status,additional_openings_state,client_id,address')
     .eq('id', projectId).maybeSingle();
   if (result.error) return { response: skylightJson({ error: 'Unable to load the skylight project.' }, 503) };
   const project = result.data;
@@ -86,7 +86,7 @@ export async function loadSkylightContext(access: SkylightProjectSession, openin
     quotationRevision: workflow.data.revision,
     canCalculate,
     canViewQuotation,
-    readOnly: skylightFlowIsReadOnly(workflow.data, project) || !target.pending
+    readOnly: skylightCalculationIsReadOnly(workflow.data, project) || !target.pending
       || !job || !['pending', 'draft'].includes(job.status),
     opening: target.opening,
   };
@@ -115,7 +115,7 @@ export async function loadSkylightQueue(session: Session): Promise<{ calculation
   const calculations: SkylightQueueItem[] = [];
   for (const job of jobs.data) {
     const project = projectMap.get(job.project_id), flow = flowMap.get(job.project_id);
-    if (!project || project.archived_at || !flow || skylightFlowIsReadOnly(flow, project)
+    if (!project || project.archived_at || !flow || skylightCalculationIsReadOnly(flow, project)
       || auth.role === 'Project Engineer' && project.project_engineer_id !== auth.user.id) continue;
     const target = quotationSkylight(flow.quotation, job.opening_id);
     if (!target?.pending) continue;
@@ -159,8 +159,7 @@ export async function loadSkylightDashboard(session: Session): Promise<SkylightD
       || auth.role === 'Project Engineer' && (project.project_engineer_id !== auth.user.id || job.assigned_to !== auth.user.id)) continue;
     const target = quotationSkylight(flow.quotation, job.opening_id);
     if (!target || !sameSkylightOpening(job.opening_snapshot, target.openingSnapshot)) continue;
-    if (job.status !== 'completed' && (!target.pending || skylightFlowIsReadOnly(flow, project))) continue;
-    if (job.status === 'completed' && target.pending) continue;
+    if (job.status !== 'completed' && (!target.pending || skylightCalculationIsReadOnly(flow, project))) continue;
     calculations.push({ ...job, projectLabel: project.project_name || project.project_number,
       projectNumber: project.project_number, branch: project.branch,
       openingLabel: [target.opening.floor, target.opening.room].filter(Boolean).join(' · ') || 'Skylight' });
@@ -174,5 +173,58 @@ export async function loadSkylightDashboard(session: Session): Promise<SkylightD
       projects: new Set(calculations.filter(job => job.status !== 'completed').map(job => job.project_id)).size,
     },
     canAssign: managingRoles.includes(auth.role),
+  };
+}
+
+/** Only customer-facing skylight prices leave this boundary, never costing inputs. */
+export async function loadSkylightProjectQuotation(access: SkylightProjectSession): Promise<SkylightProjectQuotation | { response: NextResponse }> {
+  const { admin, project } = access;
+  const [workflow, calculations, client] = await Promise.all([
+    admin.from('sales_workflows').select('revision,quotation').eq('project_id', project.id).maybeSingle(),
+    admin.from('skylight_calculations').select('id,opening_id,opening_snapshot,status,revision,request_cycle,selling_price_iqd,completed_at,requested_at')
+      .eq('project_id', project.id).in('status', ['pending', 'draft', 'completed']),
+    admin.from('clients').select('client_name,mobile').eq('id', project.client_id).maybeSingle(),
+  ]);
+  if (workflow.error || calculations.error || client.error) {
+    return { response: skylightJson({ error: 'Unable to load skylight quotation.' }, 503) };
+  }
+  const quotation = record(workflow.data?.quotation);
+  const lines = quotation?.lines;
+  if (!quotation || !Array.isArray(lines) || !workflow.data) return { response: skylightJson({ error: 'No skylights are available for this quotation.' }, 404) };
+  const jobs = new Map(calculations.data.map(job => [job.opening_id, job]));
+  const items: SkylightProjectQuotation['items'] = [];
+  let pricedTotalIqd = 0;
+  let issuedAt = typeof quotation.createdAt === 'string' ? quotation.createdAt : '';
+  for (const value of lines) {
+    const openingId = record(record(value)?.opening)?.id;
+    if (typeof openingId !== 'string') continue;
+    const target = quotationSkylight(quotation, openingId);
+    if (!target) continue;
+    const job = jobs.get(openingId);
+    const matching = !!job && sameSkylightOpening(job.opening_snapshot, target.openingSnapshot);
+    const complete = matching && job.status === 'completed';
+    const unitPriceIqd = complete ? job.selling_price_iqd : null;
+    const totalIqd = unitPriceIqd === null ? null : unitPriceIqd * (target.opening.quantity ?? 1);
+    if (complete && (typeof unitPriceIqd !== 'number' || !Number.isSafeInteger(unitPriceIqd) || unitPriceIqd <= 0
+      || typeof totalIqd !== 'number' || !Number.isSafeInteger(totalIqd) || totalIqd <= 0)) {
+      return { response: skylightJson({ error: 'Unable to load skylight quotation.' }, 503) };
+    }
+    if (totalIqd !== null) pricedTotalIqd += totalIqd;
+    if (!Number.isSafeInteger(pricedTotalIqd)) return { response: skylightJson({ error: 'Unable to load skylight quotation.' }, 503) };
+    const completedAt = complete ? job.completed_at : null;
+    if (completedAt && (!issuedAt || Date.parse(completedAt) > Date.parse(issuedAt))) issuedAt = completedAt;
+    if (!issuedAt && job?.requested_at) issuedAt = job.requested_at;
+    items.push({ calculationId: matching ? job.id : null, calculationRevision: matching ? job.revision : null,
+      requestCycle: matching ? job.request_cycle : null,
+      opening: target.opening, status: complete ? 'completed' : matching && job.status === 'draft' ? 'draft' : 'pending',
+      unitPriceIqd, totalIqd, completedAt });
+  }
+  if (!items.length) return { response: skylightJson({ error: 'No skylights are available for this quotation.' }, 404) };
+  return {
+    reference: `SQ-${project.project_number}`, issuedAt: issuedAt || new Date().toISOString(), workflowRevision: workflow.data.revision,
+    project: { id: project.id, name: project.project_name || project.project_number, number: project.project_number,
+      address: project.address, branch: project.branch, governorate: project.governorate },
+    client: { name: client.data?.client_name || project.project_name || project.project_number, mobile: client.data?.mobile ?? null },
+    items, pricedTotalIqd, hasPendingPrices: items.some(item => item.status !== 'completed'),
   };
 }

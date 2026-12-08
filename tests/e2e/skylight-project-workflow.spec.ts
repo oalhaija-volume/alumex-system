@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { calculateSnapshotSellingPrice, defaultSkylightSnapshot, SkylightIncompletePricingError, type SkylightDesignSnapshot } from '../../src/lib/skylight-engine/snapshot';
 import type { Json } from '../../src/lib/supabase/database.types';
 import type { SkylightCalculation, SkylightCalculationContext, SkylightQueueItem } from '../../src/lib/skylight-workflow/types';
+import { translateTerm } from '../../src/lib/i18nFormatting';
 
 // Browser connector tools are unavailable. Render the real linked workspace and
 // intercept its business APIs so these checks never mutate live project records.
@@ -15,7 +16,8 @@ const secondOpeningId = '33333333-3333-4333-8333-333333333333';
 const engineerId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const linkedPath = `/skylight?projectId=${projectId}&openingId=${openingId}`;
 const saveLabel = 'Save calculation draft';
-const completeLabel = 'Complete calculation and update quotation';
+const completeLabel = 'Complete skylight quotation';
+const completionNotice = 'Skylight quotation saved. The sales quotation remains unchanged.';
 const timestamp = '2026-12-07T09:00:00.000Z';
 type SubmittedCalculation = { action: 'save' | 'complete'; projectId: string; openingId: string; calculationRevision: number; quotationRevision: number; snapshot: SkylightDesignSnapshot };
 
@@ -86,7 +88,7 @@ async function isolate(page: Page, context: () => SkylightCalculationContext, op
         completed_at: trusted ? timestamp : null,
       };
       current.calculation = next;
-      if (trusted) { current.quotationRevision++; result.sellingPriceIqd = trusted.sellingPriceIqd; }
+      if (trusted) result.sellingPriceIqd = trusted.sellingPriceIqd;
       // Keep the request observable while the UI disables both action buttons.
       await new Promise(resolve => setTimeout(resolve, 100));
       return route.fulfill({ json: { calculation: next, quotationRevision: current.quotationRevision, ...(trusted ? { sellingPriceIqd: trusted.sellingPriceIqd } : {}) } });
@@ -122,7 +124,7 @@ test('engineer reopens a draft, saves it and completes one selling price with cu
   const complete = studio.getByRole('button', { name: completeLabel, exact: true });
   await expect(complete).toBeEnabled();
   await complete.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Skylight selling price saved. The project quotation has been updated.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: completionNotice })).toBeVisible();
   expect(fixture.posts).toHaveLength(2);
   expect(fixture.posts[1]).toMatchObject({ action: 'complete', projectId, openingId, calculationRevision: 3, quotationRevision: 7, snapshot: { glassOption: 'laminated', project: { length: 4.5 }, prices: { other: '77.25' } } });
   expect(fixture.result.sellingPriceIqd).toBeGreaterThan(0);
@@ -131,7 +133,8 @@ test('engineer reopens a draft, saves it and completes one selling price with cu
   await expect(studio.getByTestId('skylight-glass-option')).toBeDisabled();
   await expect(studio.getByRole('button', { name: completeLabel, exact: true })).toHaveCount(0);
   await expect(studio.getByRole('button', { name: saveLabel, exact: true })).toHaveCount(0);
-  expect(current.quotationRevision).toBe(8);
+  expect(current.quotationRevision).toBe(7);
+  await expect(page.getByRole('link', { name: 'View skylight quotation', exact: true })).toHaveAttribute('href', `/skylight?projectId=${projectId}&view=quotation`);
   expect(fixture.posts).toHaveLength(2);
   expect(fixture.pageErrors).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
@@ -172,7 +175,7 @@ test('Arabic engineer can find missing base prices, preserve an unfinished draft
   await expect(studio).toBeVisible();
   await studio.getByTestId('skylight-length').fill('4.5');
   const save = studio.getByRole('button', { name: 'حفظ مسودة الحساب', exact: true });
-  const complete = studio.getByRole('button', { name: 'إكمال الحساب وتحديث عرض السعر', exact: true });
+  const complete = studio.getByRole('button', { name: translateTerm('ar', completeLabel), exact: true });
   await complete.click();
   const issues = studio.getByRole('list', { name: 'بيانات الحساب الناقصة', exact: true });
   await expect(issues).toBeVisible();
@@ -214,11 +217,11 @@ test('Arabic engineer can find missing base prices, preserve an unfinished draft
   await studio.getByTestId('price-curbCapping').fill('0');
   await studio.getByTestId('price-curbFlashing').fill('0');
   await complete.click();
-  await expect(page.getByRole('status').filter({ hasText: 'تم حفظ سعر بيع السكايلايت وتحديث عرض سعر المشروع.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: translateTerm('ar', completionNotice) })).toBeVisible();
   expect(fixture.posts.map(post => post.action)).toEqual(['complete', 'save', 'complete', 'complete']);
   expect(fixture.posts.map(post => post.calculationRevision)).toEqual([2, 2, 3, 3]);
   expect(current.calculation?.status).toBe('completed');
-  expect(current.quotationRevision).toBe(8);
+  expect(current.quotationRevision).toBe(7);
   expect(fixture.result.sellingPriceIqd).toBeGreaterThan(0);
   expect(fixture.pageErrors).toEqual([]);
   expect(fixture.unexpected).toEqual([]);

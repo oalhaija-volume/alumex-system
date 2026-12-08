@@ -226,7 +226,7 @@ export function ProjectEngineerDashboard() {
       </section>
 
       <aside className="mb-6 rounded-lg border border-blue-200 bg-blue-50 px-4 py-4 text-sm leading-6 text-blue-950 sm:px-5">
-        {term('Open one skylight to calculate its selling price. You can save a draft and continue later. Completing the calculation updates the project quotation automatically.')}
+        {term('Open one skylight to calculate its selling price. Save a draft to continue later, or complete its separate skylight quotation.')}
       </aside>
 
       <section aria-label={term('Filter skylight calculations')} className="mb-6 rounded-lg border border-slate-200 bg-white p-4 sm:p-5">
@@ -256,7 +256,10 @@ export function ProjectEngineerDashboard() {
         </div> : projects.map(project => <article key={project.id} data-testid="engineering-project" data-project-id={project.id} className="overflow-hidden rounded-lg border border-slate-200 bg-white">
           <header className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6">
             <div className="min-w-0"><p className="break-words text-xs font-semibold text-blue-800"><bdi>{project.number}</bdi></p><h2 className="mt-1 break-words text-lg font-semibold"><bdi>{project.name}</bdi></h2></div>
-            {project.branch && <span className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">{term(project.branch)}</span>}
+            <div className="flex flex-wrap items-center gap-3">
+              {project.branch && <span className="rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600">{term(project.branch)}</span>}
+              <Link href={`/skylight?projectId=${encodeURIComponent(project.id)}&view=quotation`} prefetch={false} className={secondary}>{term('View skylight quotation')}</Link>
+            </div>
           </header>
           <ul className="divide-y divide-slate-200">
             {project.calculations.map(item => <li key={item.id} data-testid="engineering-calculation" data-calculation-id={item.id} className="flex flex-col gap-4 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">

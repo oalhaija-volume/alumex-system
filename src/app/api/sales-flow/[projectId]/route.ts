@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { uploadedContractTerms } from '@/lib/contracts/uploadedTerms';
 import { salesProject } from '@/lib/workflow/access';
-import { applyQuotationDiscount, hasPendingSkylightPrices, repriceQuotation, quotationPriceKey, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type OpeningChoice, type AdditionalChoice } from '@/lib/workflow/pricing';
+import { applyQuotationDiscount, repriceQuotation, quotationPriceKey, QUOTATION_DISCOUNTS_ENABLED, type CatalogItem, type OpeningChoice, type AdditionalChoice, type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { normalizeExcludedOpeningIds, quotationOpenings } from '@/lib/workflow/quotationOpenings';
 import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { normalizeCatalogSpecificationSelections } from '@/lib/quotations/catalogSpecificationSelection';
@@ -11,6 +11,10 @@ import type { SalesFlow } from '@/lib/workflow/types';
 import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 import { canUseTemporaryPaperContract } from '@/lib/contracts/paperWorkflow';
 import type { OfflineQuotationOperation } from '@/lib/offline/quotationSyncServer';
+async function independentSalesQuotation(quotation: QuoteSnapshot) {
+ const { separateSkylightSalesQuotation } = await import('@/lib/skylight-workflow/salesQuotation');
+ return separateSkylightSalesQuotation(quotation);
+}
 type Context={params:Promise<{projectId:string}>};
 const unavailable='The sales workflow database update is required. Ask the administrator to apply the prepared migration.';
 export async function GET(request:Request,context:Context){
@@ -98,7 +102,10 @@ export async function POST(request:Request,context:Context){
   if(catalog.error)return NextResponse.json({error:'Unable to load pricing.'},{status:500});
   try{
    const {reviseSharedQuotationPrices}=await import('@/lib/quotations/sharedPrices');
-   const quotation=reviseSharedQuotationPrices(flow.quotation,{systemRates:body.systemRates,additionalRates:body.additionalRates,chargeRates:body.chargeRates},projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
+   const revised=reviseSharedQuotationPrices(flow.quotation,{systemRates:body.systemRates,additionalRates:body.additionalRates,chargeRates:body.chargeRates},projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
+   const skylights=flow.quotation.lines.filter(line=>line.opening.opening_type==='Skylight');
+   const independent=flow.quotation.skylightsPricedSeparately||skylights.length>0&&skylights.every(line=>line.system.pricePending===true);
+   const quotation=independent?await independentSalesQuotation(revised):revised;
    const result=offline&&offlineRequest
     ?await offlineHelpers!.syncOfflineQuotation(admin,offline,auth.user.id,projectId,revision as number,quotation as unknown as Json,offlineRequest)
     :await admin.rpc('advance_sales_flow',{p_project:projectId,p_action:'save',p_revision:revision as number,p_payload:quotation as unknown as Json,p_actor:auth.user.id});
@@ -155,7 +162,7 @@ export async function POST(request:Request,context:Context){
    if(flow.signed_at||!['quotation','approved','contract'].includes(flow.stage)||['contract_signed','transferred_to_operations'].includes(project.sales_status))return NextResponse.json({error:'Signed contracts cannot be changed.'},{status:409});
    if(flow.stage==='contract'&&body.replaceUnsignedContract!==true)throw new Error('Confirm that this revision replaces the unsigned contract and requires new client approval.');
    if(!Object.hasOwn(body,'discountPercent'))throw new Error('Choose either no discount or the 5% quotation discount.');
-   payload={...applyQuotationDiscount(flow.quotation,body.discountPercent),createdAt:new Date().toISOString(),preparedBy:auth.user.id} as unknown as Json;
+   payload={...(await independentSalesQuotation(applyQuotationDiscount(flow.quotation,body.discountPercent))),createdAt:new Date().toISOString(),preparedBy:auth.user.id} as unknown as Json;
   }
   if(action==='preview-prices'||action==='update-prices'){
    if(project.additional_openings_state)return NextResponse.json({error:'Complete the additional measurements and save a quotation revision before continuing.'},{status:409});
@@ -166,7 +173,7 @@ export async function POST(request:Request,context:Context){
    const catalog=await admin.from('product_price_settings').select('id,name:product_name,category,unit,unit_price,is_active').eq('is_active',true);
    if(catalog.error)throw new Error('Unable to load pricing.');
    const repriced=repriceQuotation(flow.quotation,projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id);
-   const quotation=QUOTATION_DISCOUNTS_ENABLED?repriced:applyQuotationDiscount(repriced,0);
+   const quotation=await independentSalesQuotation(QUOTATION_DISCOUNTS_ENABLED?repriced:applyQuotationDiscount(repriced,0));
    const priceKey=quotationPriceKey(quotation);
    if(action==='preview-prices')return NextResponse.json({quotation,priceKey,revision:flow.revision},{headers:{'Cache-Control':'private, no-store'}});
    if(body.priceKey!==priceKey)return NextResponse.json({error:'Catalog prices changed. Preview the updated prices again before saving.'},{status:409});
@@ -193,7 +200,7 @@ export async function POST(request:Request,context:Context){
    const discountPercent=body.discountPercent===undefined?(QUOTATION_DISCOUNTS_ENABLED?flow?.quotation.discount?.percent??0:0):body.discountPercent;
    // Pricing exceptions can only come from the stored, authorized quotation.
    // Ignore client-supplied policy fields when building a new revision.
-   const quotation=priceQuotationWithSizeChanges(measured,body.choices as OpeningChoice[],projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id,(body.additionalItems??[]) as AdditionalChoice[],discountPercent,flow?.quotation,sizeChanges,flow?.quotation.pricingPolicy);
+   const quotation=await independentSalesQuotation(priceQuotationWithSizeChanges(measured,body.choices as OpeningChoice[],projectQuotationCatalog(project,catalog.data as CatalogItem[]),auth.user.id,(body.additionalItems??[]) as AdditionalChoice[],discountPercent,flow?.quotation,sizeChanges,flow?.quotation.pricingPolicy));
    const specificationSelections=body.catalogSpecificationSelections===undefined
     ?normalizeCatalogSpecificationSelections(quotation,flow?.quotation.catalogSpecificationSelections??[],{prune:true})
     :normalizeCatalogSpecificationSelections(quotation,body.catalogSpecificationSelections,{requireComplete:true});
@@ -235,7 +242,6 @@ export async function POST(request:Request,context:Context){
   }
   if(action==='sign'){
    if(flow?.stage!=='contract')throw new Error('Only an unsigned generated contract can be signed.');
-   if(hasPendingSkylightPrices(flow.quotation)||flow.contract&&hasPendingSkylightPrices(flow.contract.quotation))throw new Error('Complete all TBD skylight prices before signing the contract.');
    const paper=body.method==='hard_copy'&&canUseTemporaryPaperContract(auth.role);
    if(body.method!=='digital'&&!paper)return NextResponse.json({error:'Sales must capture the client signature digitally on the iPad. Contract copies are issued by Finance.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
    if(flow.signed_at||flow.evidence||flow.accepted_at||flow.accepted_by||project.sales_status!=='contract_generated')throw new Error('Only an unsigned generated contract can be signed.');

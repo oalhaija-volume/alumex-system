@@ -4,7 +4,8 @@ import type { BuildingType } from '@/lib/intake/buildingType';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import Link from 'next/link';
 import { useState } from 'react';
-import { applyQuotationDiscount,hasPendingSkylightPrices,isUnpricedSkylightPrice,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
+import { applyQuotationDiscount,hasPendingSkylightPrices,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
+import { otherSystemsQuotation, separateSkylightSalesQuotation } from '@/lib/skylight-workflow/salesQuotation';
 import { StandaloneItems } from './StandaloneItems';
 import { CurtainWallGlassTypeField } from './CurtainWallGlassTypeField';
 import { AlumexSystemModelField } from './AlumexSystemModelField';
@@ -43,7 +44,7 @@ const pricePreviewConflicts=new Set(['Catalog prices changed. Preview the update
 
 function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;projectId:string;reload:(error?:string)=>Promise<void>;clearActionError:()=>void}) {
  const { locale,term,formatMoney,formatNumber,formatDateTime,errorMessage } = useI18n();
- const quotationTotal=(quote:QuoteSnapshot)=>hasPendingSkylightPrices(quote)?quote.total>0?`${formatMoney(quote.total)} + TBD`:'TBD':formatMoney(quote.total);
+ const quotationTotal=(quote:QuoteSnapshot)=>quote.skylightsPricedSeparately?formatMoney(quote.total):hasPendingSkylightPrices(quote)?quote.total>0?`${formatMoney(quote.total)} + TBD`:'TBD':formatMoney(quote.total);
  const rateLabel=(p:CatalogItem,rate=p.unit_price)=>rate>0?`${formatMoney(rate)} / ${term(p.unit)}`:term('Price required');
  const {flow}=data;
  const revisionResource=useResource<{documentRevisions:ContractDocumentRevision[]}>(`/api/projects/${projectId}/contract-revisions`);
@@ -63,7 +64,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const facades=measured.filter(opening=>opening.opening_type==='Facade').sort((a,b)=>(a.facade_number??0)-(b.facade_number??0));
  const [choices,setChoices]=useState<OpeningChoice[]>(()=>quotableOpenings(data.openings).map(o=>{
   const saved=flow?.quotation.lines.find(l=>l.opening.id===o.id);
-  if(o.opening_type==='Skylight')return {openingId:o.id,systemId:'',...(saved&&!saved.system.pricePending&&!isUnpricedSkylightPrice(saved.system.rate)?{skylightUnitPrice:saved.system.rate}:{}),glassId:'',extras:[]};
+  if(o.opening_type==='Skylight')return {openingId:o.id,systemId:'',glassId:'',extras:[]};
   const subframeEligible=supportsOpeningSubframe(o);
   const savedSubframe=saved?.extras.find(isSubframe);
   const savedArch=saved?.extras.find(extra=>isCurtainWallArch(extra)&&extra.rateSource==='quotation');
@@ -121,9 +122,13 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const canUpdatePrices=!!flow&&canEdit&&!needsRevision&&viewVersion==='current'&&!['contract_signed','transferred_to_operations','cancelled','lost','closed'].includes(data.project.sales_status);
  const archived=viewVersion==='current'?undefined:data.history?.find(h=>String(h.version)===viewVersion);
  const shown=shownDocumentRevision?.contract.quotation??archived?.quotation??flow?.quotation;
+ const shownSchedule=shown&&!shownDocumentRevision&&(shown.skylightsPricedSeparately||!archived&&!flow?.signed_at&&!flow?.evidence&&!flow?.accepted_at&&!flow?.accepted_by)?otherSystemsQuotation(shown):shown;
+ const separateSkylights=!!shown&&shownSchedule!==shown;
+ const hasOtherSystems=!!shownSchedule&&(shownSchedule.lines.length>0||(shownSchedule.additionalItems?.length??0)>0);
+ const skylightQuotationPath=`/skylight?projectId=${encodeURIComponent(projectId)}&view=quotation`;
  let shownCatalogSelections:CatalogSpecificationSelection[]=[];
- if(shown){try{shownCatalogSelections=normalizeCatalogSpecificationSelections(shown,shown.catalogSpecificationSelections??[],{prune:true});}catch{/* Invalid legacy choices stay visibly unresolved. */}}
- const missingCatalogSheets=shown?catalogSpecificationProducts(shown).filter(product=>!product.specificationId&&!shownCatalogSelections.some(selection=>selection.productKey===product.productKey&&selection.specificationId!==null)):[];
+ if(shownSchedule){try{shownCatalogSelections=normalizeCatalogSpecificationSelections(shownSchedule,shownSchedule.catalogSpecificationSelections??[],{prune:true});}catch{/* Invalid legacy choices stay visibly unresolved. */}}
+ const missingCatalogSheets=shownSchedule?catalogSpecificationProducts(shownSchedule).filter(product=>!product.specificationId&&!shownCatalogSelections.some(selection=>selection.productKey===product.productKey&&selection.specificationId!==null)):[];
  const reference=`QT-${shownDocumentRevision?.contract.project.number??data.project.project_number}-R${archived?.version??shown?.version??1}${shownDocumentRevision?`-A${shownDocumentRevision.document_revision}`:''}`;
  async function printQuotation(){
   setPrinting(true);setError('');
@@ -134,7 +139,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  let draftTotal:number|undefined;
  let draftQuotation:QuoteSnapshot|undefined;
  let pricingError='';
- if(editing){try{draftQuotation=priceQuotationWithSizeChanges(activeMeasured,activeChoices,catalog,'preview',additionalItems,discountPercent,flow?.quotation,openingSizeChanges,pricingPolicy);draftQuotation.catalogSpecificationSelections=normalizeCatalogSpecificationSelections(draftQuotation,catalogSpecificationSelections,{prune:true});draftTotal=draftQuotation.total;}catch(e){pricingError=(e as Error).message;}}
+ if(editing){try{draftQuotation=separateSkylightSalesQuotation(priceQuotationWithSizeChanges(activeMeasured,activeChoices,catalog,'preview',additionalItems,discountPercent,flow?.quotation,openingSizeChanges,pricingPolicy));draftQuotation.catalogSpecificationSelections=normalizeCatalogSpecificationSelections(draftQuotation,catalogSpecificationSelections,{prune:true});draftTotal=draftQuotation.total;}catch(e){pricingError=(e as Error).message;}}
  const unreviewedCatalogProducts=draftQuotation?catalogSpecificationProducts(draftQuotation).filter(product=>!product.specificationId&&!draftQuotation!.catalogSpecificationSelections?.some(selection=>selection.productKey===product.productKey)):[];
  const discountChanged=QUOTATION_DISCOUNTS_ENABLED&&discountPercent!==(flow?.quotation.discount?.percent??0);
  let discountPreview:QuoteSnapshot|undefined;
@@ -144,7 +149,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const targetRates=new Map(sellingSuggestion?.openingRates.map(opening=>[opening.openingId,opening.rate]));
  const suggestedChoices=sellingSuggestion?choices.map(choice=>targetRates.has(choice.openingId)?{...choice,systemRate:targetRates.get(choice.openingId)}:choice):choices;
  let suggestedQuotation:QuoteSnapshot|undefined;
- if(sellingSuggestion?.canApply){try{suggestedQuotation=priceQuotationWithSizeChanges(activeMeasured,suggestedChoices.filter(choice=>openings.some(opening=>opening.id===choice.openingId)),catalog,'preview',additionalItems,discountPercent,flow?.quotation,openingSizeChanges,pricingPolicy);}catch{/* Incomplete selections remain editable. */}}
+ if(sellingSuggestion?.canApply){try{suggestedQuotation=separateSkylightSalesQuotation(priceQuotationWithSizeChanges(activeMeasured,suggestedChoices.filter(choice=>openings.some(opening=>opening.id===choice.openingId)),catalog,'preview',additionalItems,discountPercent,flow?.quotation,openingSizeChanges,pricingPolicy));}catch{/* Incomplete selections remain editable. */}}
  const suggestedPricing=suggestedQuotation?quotationSellingSuggestion(suggestedQuotation,catalog):sellingSuggestion?.canApply===false?sellingSuggestion:null;
  function applySuggestedRate(){
   if(!sellingSuggestion?.canApply||busy||pricePreview)return;
@@ -313,21 +318,13 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
     if(opening.opening_type==='Skylight'){
      const isNew=newOpenings.some(row=>row.id===opening.id);
      const quantity=opening.quantity??1;
-     const maximumPrice=Math.floor(Number.MAX_SAFE_INTEGER/quantity);
-     const price=choice.skylightUnitPrice;
-     const unpriced=isUnpricedSkylightPrice(price);
-     const valid=!unpriced&&Number.isSafeInteger(price)&&(price??0)>=1&&(price??0)<=maximumPrice;
-     const invalid=!unpriced&&!valid;
      return <section key={opening.id} data-opening-id={opening.id} className={`${card} quotation-opening`} aria-label={term('Opening {number}',{number:formatNumber(index+1)})}>
       <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{term('Opening {number}',{number:formatNumber(index+1)})} · {term('Skylight')}</h2><button type="button" disabled={!!editingSizeId} aria-label={term('Remove opening {number} from quotation',{number:formatNumber(index+1)})} className="min-h-11 rounded-md px-3 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700" onClick={()=>removeOpening(opening)}>{term('Remove from quotation')}</button></div>
       <p className="mt-2 text-sm text-slate-600">{term('Floor')} {term(opening.floor)} · {term(opening.room)} · {formatNumber(opening.width)} × {formatNumber(opening.height)} {term('cm')} · {term('Quantity')}: {formatNumber(quantity)}{isNew?` · ${term('Not saved yet')}`:''}</p>
-      <label htmlFor={`skylight-price-${opening.id}`} className="mt-5 block text-sm font-medium">{term('Skylight unit price (IQD)')}</label>
-      <input id={`skylight-price-${opening.id}`} aria-describedby={`skylight-price-help-${opening.id}${invalid?` skylight-price-error-${opening.id}`:''}`} aria-invalid={invalid} type="number" inputMode="numeric" min={0} max={maximumPrice} step={1} placeholder="TBD" value={unpriced?'':price??''} onChange={event=>edit(opening.id,{skylightUnitPrice:isUnpricedSkylightPrice(event.target.value)?undefined:Number(event.target.value)})} className={`${field} block sm:max-w-xs`}/>
-      <p id={`skylight-price-help-${opening.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Leave blank to show TBD on the quotation. Enter a unit price in whole IQD when available.')}</p>
+      <p className="mt-5 text-sm font-semibold text-slate-900">{term('Skylight total: TBD')}</p>
+      <p className="mt-2 text-sm leading-6 text-slate-600">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p>
+      {flow&&<Link href={skylightQuotationPath} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">{term('View skylight quotation')}</Link>}
       {flow?.quotation.lines.some(line=>line.opening.id===opening.id) ? <Link href={`/skylight?projectId=${projectId}&openingId=${opening.id}`} className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">{term('Open this skylight calculation')}</Link> : <p className="mt-2 text-xs leading-5 text-slate-600">{term('Save the quotation with a TBD skylight price to request an engineer calculation.')}</p>}
-      {invalid&&<p id={`skylight-price-error-${opening.id}`} className="mt-2 text-sm text-red-700">{term('Enter a valid skylight unit price greater than zero in whole IQD.')}</p>}
-      {valid&&<p className="mt-3 text-sm font-semibold tabular-nums text-slate-900">{term('Skylight total: {count} × {price} = {total}',{count:formatNumber(quantity),price:formatMoney(price!),total:formatMoney(price!*quantity)})}</p>}
-      {unpriced&&<p className="mt-3 text-sm font-semibold text-slate-900">{term('Skylight total: TBD')}</p>}
      </section>;
     }
     const system=catalog.find(p=>p.id===choice.systemId);
@@ -408,7 +405,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
      return <li key={opening.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0 text-sm"><p className="font-semibold">{term('Opening {number}',{number})} · {term(opening.opening_type)}</p><p className="mt-1 break-words text-slate-600">{term(opening.floor)} · {term(opening.room)} · {formatNumber(opening.width)} × {formatNumber(opening.height)} {term('cm')}</p></div><button type="button" className={secondary} onClick={()=>restoreOpening(opening.id)}>{term('Restore opening {number}',{number})}</button></li>;
     })}</ul>
    </section>}
-   {openings.some(o=>o.opening_type==='Skylight')&&<div className="rounded-lg bg-blue-50 p-4 text-sm leading-6"><p>{term('Skylights with no price are included in the quotation as TBD.')} {term('The assigned Project Engineer will calculate and update this skylight price.')} <Link href={`/initial-measurements/${projectId}`} className="font-semibold underline">{term('View skylight photos and drawings')}</Link></p><ul className="mt-2 space-y-1">{flow?.quotation.lines.filter(line=>line.opening.opening_type==='Skylight').map(line=><li key={line.opening.id}><Link href={`/skylight?projectId=${projectId}&openingId=${line.opening.id}`} className="inline-flex min-h-11 items-center font-semibold underline">{term('Open this skylight calculation')} · {term(line.opening.floor)} · {term(line.opening.room)}</Link></li>)}</ul></div>}
+   {openings.some(o=>o.opening_type==='Skylight')&&<div className="rounded-lg bg-blue-50 p-4 text-sm leading-6"><p>{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')} <Link href={`/initial-measurements/${projectId}`} className="font-semibold underline">{term('View skylight photos and drawings')}</Link></p>{flow&&<Link href={skylightQuotationPath} className="mt-2 inline-flex min-h-11 items-center font-semibold underline">{term('View skylight quotation')}</Link>}<ul className="mt-2 space-y-1">{flow?.quotation.lines.filter(line=>line.opening.opening_type==='Skylight').map(line=><li key={line.opening.id}><Link href={`/skylight?projectId=${projectId}&openingId=${line.opening.id}`} className="inline-flex min-h-11 items-center font-semibold underline">{term('Open this skylight calculation')} · {term(line.opening.floor)} · {term(line.opening.room)}</Link></li>)}</ul></div>}
    {addingOpening?<QuotationOpeningForm onAdd={addOpening} onCancel={()=>setAddingOpening(false)}/>:<button type="button" disabled={newOpenings.length>=100||addingFacade||!!editingSizeId} onClick={()=>setAddingOpening(true)} className={secondary}>{term("+ Add opening")}</button>}
    {(data.project.building_type==='commercial_building'||facades.length>0)&&<section className={card} aria-label={term('Recorded facade dimensions')}>
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">{term('Recorded facade dimensions')}</h2>{!addingFacade&&<button type="button" disabled={newOpenings.length>=100||facades.length>=1000||addingOpening||!!editingSizeId} onClick={()=>setAddingFacade(true)} className={secondary}>{term('+ Add facade')}</button>}</div>
@@ -470,16 +467,18 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
    </section>}
    {editing&&<p className="mb-3 text-sm text-slate-500 print:hidden">{term("Saved quotation below. Your draft changes will appear after saving.")}</p>}
    {shownDocumentRevision&&<div className="mb-5 print:hidden"><Link href={`/contract/${projectId}`} className={`${secondary} inline-flex items-center`}>{term('Review and sign revised contract')}</Link></div>}
-   {shown&&<DocumentPaper>
+   {separateSkylights&&<aside className="mb-5 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-950 print:hidden"><p className="font-semibold">{term('Skylight quotation: TBD')}</p><p>{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p><Link href={skylightQuotationPath} className="mt-2 inline-flex min-h-11 items-center font-semibold underline">{term('View skylight quotation')}</Link></aside>}
+   {shown&&shownSchedule&&(!separateSkylights||hasOtherSystems)&&<DocumentPaper>
     <DocumentHeader kind="Quotation" number={reference} createdAt={shown.createdAt}/>
     {shownDocumentRevision&&<p className="my-4 rounded-md border border-slate-300 p-3 text-sm font-semibold">{term(shownDocumentRevision.superseded_at?'Superseded revision':shownDocumentRevision.status==='signed'?'Signed quotation amendment':shownDocumentRevision.status==='approved'?'Approved quotation amendment · Awaiting signature':'Draft quotation amendment · Awaiting approval')}</p>}
     {archived&&<p className="my-5 border border-amber-400 bg-amber-50 p-3 font-semibold text-amber-900">{term("SUPERSEDED — For reference only. This quotation cannot be approved or signed.")}{archived.contract?' '+term('Contract {number} was also superseded.',{number:archived.contract.number}):''}</p>}
     <DocumentParties client={shownDocumentRevision?.contract.client??data.client} project={shownDocumentRevision?{...shownDocumentRevision.contract.project,branch:shownDocumentRevision.contract.branch??shownDocumentRevision.contract.project.branch}:{name:data.project.project_name,number:data.project.project_number,address:data.project.address,governorate:shown.governorate === undefined ? data.project.governorate : shown.governorate,branch:shown.branch === undefined ? data.project.branch : shown.branch}}/>
-    <OpeningSchedule quote={shown} areaBasis="billable" showAreaColors showOpeningAreaTotal colorDiscountPercent={QUOTATION_DISCOUNTS_ENABLED&&!archived&&!editing&&canUpdatePrices&&!pricePreview?discountPercent:undefined}/><p className="document-note">{term("Prepared from the recorded initial measurements and selected specifications. Contract terms are presented in the separate client contract.")}</p><DocumentFooter reference={reference}/>
-    <QuotationCatalogSpecifications quote={shown} reference={reference}/>
+    <OpeningSchedule quote={shownSchedule} areaBasis="billable" showAreaColors showOpeningAreaTotal colorDiscountPercent={QUOTATION_DISCOUNTS_ENABLED&&!archived&&!editing&&canUpdatePrices&&!pricePreview?discountPercent:undefined}/>{separateSkylights&&<p className="document-note" data-separate-skylight-reference>{term('Skylight quotation: TBD')}</p>}<p className="document-note">{term("Prepared from the recorded initial measurements and selected specifications. Contract terms are presented in the separate client contract.")}</p><DocumentFooter reference={reference}/>
+    <QuotationCatalogSpecifications quote={shownSchedule} reference={reference}/>
    </DocumentPaper>}
+   {separateSkylights&&!hasOtherSystems&&<p role="status" className={card}>{term('No other systems are included in this quotation.')}</p>}
    <div className="mt-6 flex flex-wrap gap-3 print:hidden">
-    <button disabled={printing||editing||discountChanged} onClick={()=>void printQuotation()} className={secondary}>{term(printing?'Preparing print…':'Print quotation')}</button>
+    {(!separateSkylights||hasOtherSystems)&&<button disabled={printing||editing||discountChanged} onClick={()=>void printQuotation()} className={secondary}>{term(printing?'Preparing print…':'Print quotation')}</button>}
     {!editing&&!archived&&!shownDocumentRevision&&!needsRevision&&flow.stage==='quotation'&&<div className="w-full border-t border-slate-200 pt-5"><label className="mb-4 flex items-center gap-3 text-sm"><input type="checkbox" disabled={busy||!!pricePreview||discountChanged} checked={approved} onChange={e=>setApproved(e.target.checked)}/>{term("The client approved this saved quotation.")}</label><button disabled={busy||!!pricePreview||discountChanged||!approved} onClick={()=>void act('approve')} className={button}>{term("Record client approval")}</button></div>}
     {!editing&&!archived&&!shownDocumentRevision&&!needsRevision&&flow.stage==='approved'&&<section aria-label={term('Contract generation')} className={`${card} w-full space-y-4`}>
      <h2 className="font-semibold">{term('Choose the contract type')}</h2>
@@ -489,7 +488,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
       <option value="commercial">{term('Commercial contract')}</option>
      </select></label>
      <p id={`contract-generation-help-${projectId}`} className="text-sm leading-6 text-slate-600">{term('Choose Residential or Commercial before generating the contract.')}</p>
-     {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('You can generate a contract with TBD skylight prices. The total remains provisional until the engineer completes the calculation.')}</p>}
+     {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p>}
      {template&&!hasPendingSkylightPrices(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template}/>}
      <button disabled={busy||!!pricePreview||discountChanged||!template} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
     </section>}

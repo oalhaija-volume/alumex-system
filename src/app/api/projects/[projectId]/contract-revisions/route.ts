@@ -9,6 +9,9 @@ import { buildScopeAdditionContract } from '@/lib/contracts/scopeAddition';
 import { priceQuotation, type CatalogItem, type OpeningChoice, type AdditionalChoice } from '@/lib/workflow/pricing';
 import { quotationOpenings } from '@/lib/workflow/quotationOpenings';
 import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
+import { buildSkylightQuotationAddition, type SkylightAttachmentCalculation, type SkylightQuotationVersion } from '@/lib/contracts/skylightQuotationAddition';
+import { requestMatchesOrigin, isSkylightRevision } from '@/lib/skylight-workflow/validation';
+import type { QuoteSnapshot } from '@/lib/workflow/pricing';
 
 type Context = { params: Promise<{ projectId: string }> };
 type RevisionRow = Database['public']['Tables']['contract_document_revisions']['Row'];
@@ -27,11 +30,53 @@ export async function GET(_request: Request, { params }: Context) {
 export async function POST(request: Request, { params }: Context) {
  const { projectId } = await params;
  const body = await request.json().catch(() => null) as Record<string, unknown> | null;
- if (!body || !['create', 'approve', 'sign', 'remove-skylights', 'discard-skylight-revision', 'add-scope', 'discard-scope-addition'].includes(String(body.action))) return NextResponse.json({ error: 'Choose a supported contract revision action.' }, { status: 400, headers: overviewHeaders });
+ if (!body || !['create', 'approve', 'sign', 'remove-skylights', 'discard-skylight-revision', 'add-scope', 'discard-scope-addition', 'add-skylight-quotation'].includes(String(body.action))) return NextResponse.json({ error: 'Choose a supported contract revision action.' }, { status: 400, headers: overviewHeaders });
+ if (body.action === 'add-skylight-quotation' && !requestMatchesOrigin(request)) return NextResponse.json({ error: 'Open the contract from Alumex before adding the skylight quotation.' }, { status: 403, headers: overviewHeaders });
  const access = await contractRevisionWriteAccess(projectId, body.action === 'create');
  if (access.response) return access.response;
  const { admin, auth } = access;
  const headers = { ...overviewHeaders, 'X-Alumex-Actor': auth.user.id };
+ if (body.action === 'add-skylight-quotation') {
+  if (!Number.isInteger(body.sourceRevision) || Number(body.sourceRevision) < 1
+   || !(body.sourceDocumentId === null || typeof body.sourceDocumentId === 'string' && overviewUuid.test(body.sourceDocumentId))
+   || body.clientSignedQuotationConfirmed !== true || typeof body.signerName !== 'string'
+   || body.signerName.trim().length < 2 || body.signerName.trim().length > 150
+   || !Array.isArray(body.calculationVersions) || body.calculationVersions.length < 1 || body.calculationVersions.length > 100
+   || body.calculationVersions.some(value => !value || typeof value !== 'object' || Array.isArray(value)
+    || typeof value.id !== 'string' || !overviewUuid.test(value.id) || !isSkylightRevision(value.revision)
+    || !Number.isSafeInteger(value.requestCycle) || value.requestCycle < 1)
+   || new Set(body.calculationVersions.map(value => value.id)).size !== body.calculationVersions.length) {
+   return NextResponse.json({ error: 'Enter the client signer and confirm the complete skylight quotation was signed.' }, { status: 400, headers });
+  }
+  const [workflow, revisions, project, calculations] = await Promise.all([
+   admin.from('sales_workflows').select('revision,quotation,contract,signed_at').eq('project_id', projectId).maybeSingle(),
+   admin.from('contract_document_revisions').select('id,document_revision,status,superseded_at,contract').eq('project_id', projectId).order('document_revision', { ascending: false }),
+   admin.from('projects').select('id,project_number,sales_status').eq('id', projectId).single(),
+   admin.from('skylight_calculations').select('id,project_id,opening_id,status,revision,request_cycle,opening_snapshot,selling_price_iqd,completed_at').eq('project_id', projectId).in('status', ['pending', 'draft', 'completed']),
+  ]);
+  if (workflow.error || revisions.error || project.error || calculations.error) return NextResponse.json({ error: 'Unable to load the signed contract and skylight quotation.' }, { status: 500, headers });
+  if (!workflow.data?.signed_at || !workflow.data.contract || ['cancelled', 'lost', 'closed'].includes(project.data.sales_status)) return NextResponse.json({ error: 'Add the skylight quotation to an active signed contract.' }, { status: 409, headers });
+  if (workflow.data.revision !== body.sourceRevision) return NextResponse.json({ error: 'The source contract changed. Reload and try again.' }, { status: 409, headers });
+  const rows = revisions.data ?? [];
+  if (rows.some(row => !row.superseded_at && row.status !== 'signed')) return NextResponse.json({ error: 'Complete the existing contract revision before creating another.' }, { status: 409, headers });
+  const previous = rows.find(row => !row.superseded_at && row.status === 'signed');
+  if ((previous?.id ?? null) !== body.sourceDocumentId) return NextResponse.json({ error: 'A newer signed contract revision exists. Reload and review it first.' }, { status: 409, headers });
+  const original = workflow.data.contract as unknown as ContractSnapshot;
+  const source = (previous?.contract ?? workflow.data.contract) as unknown as ContractSnapshot;
+  try {
+   const candidate = buildSkylightQuotationAddition({ source, currentQuotation: workflow.data.quotation as unknown as QuoteSnapshot,
+    calculations: calculations.data as unknown as SkylightAttachmentCalculation[], expectedVersions: body.calculationVersions as SkylightQuotationVersion[],
+    projectId, signerName: body.signerName, confirmed: true, reference: `SQ-${project.data.project_number}`,
+    actorId: auth.user.id, createdAt: new Date().toISOString(), number: `${original.number}-R${(rows[0]?.document_revision ?? 0) + 1}` });
+   const result = await admin.rpc('create_contract_scope_addition', { p_project: projectId, p_source_revision: body.sourceRevision as number,
+    p_source_document: body.sourceDocumentId as string | null, p_contract: candidate as unknown as Json, p_actor: auth.user.id });
+   if (result.error) { const failure = contractRevisionFailure(result.error); return NextResponse.json({ error: failure.message }, { status: failure.status, headers }); }
+   return NextResponse.json({ documentRevision: publicDocumentRevision(result.data as unknown as RevisionRow) }, { headers });
+  } catch (cause) {
+   const message = cause instanceof Error ? cause.message : 'Unable to add the skylight quotation to the contract.';
+   return NextResponse.json({ error: message }, { status: /changed|already included|already priced|Reload/.test(message) ? 409 : 400, headers });
+  }
+ }
  if (body.action === 'add-scope') {
   if (!Number.isInteger(body.sourceRevision) || Number(body.sourceRevision) < 1
    || !(body.sourceDocumentId === null || typeof body.sourceDocumentId === 'string' && overviewUuid.test(body.sourceDocumentId))
@@ -59,6 +104,7 @@ export async function POST(request: Request, { params }: Context) {
    if (selected.length !== body.measuredOpeningIds.length || selected.some(opening => alreadyQuoted.has(opening.id) || opening.opening_type === 'Facade')) throw new Error('Choose measured openings that are absent from the signed contract.');
    const all = quotationOpenings(openings.data, body.newOpenings);
    const added = [...selected, ...all.slice(openings.data.length)];
+   if (added.some(opening => opening.opening_type === 'Skylight')) throw new Error('Price skylights through the client-signed standalone skylight quotation.');
    if (added.some(opening => opening.opening_type === 'Facade') && project.data.building_type !== 'commercial_building') throw new Error('Facade and Internal works are only available for commercial buildings.');
    const additions = priceQuotation(added, body.choices as OpeningChoice[], projectQuotationCatalog(project.data, catalog.data as CatalogItem[]), auth.user.id, body.additionalItems as AdditionalChoice[], 0, source.quotation.pricingPolicy);
    const original = workflow.data.contract as unknown as ContractSnapshot;

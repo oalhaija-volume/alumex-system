@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { SalesFlow } from '@/lib/workflow/types';
@@ -8,6 +9,7 @@ import { hasPendingSkylightPrices, isUnpricedSkylightPrice, isQuotationProductRa
 import { DocumentFooter, DocumentHeader, DocumentParties, DocumentPaper, OpeningSchedule } from './CommercialDocument';
 import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 import { api, button, card, field, Notice, Workspace } from './ui';
+import { otherSystemsQuotation } from '@/lib/skylight-workflow/salesQuotation';
 
 type SharedQuotationData = {
   offlineQuotation?: { pending: boolean; recordedAt: string; error?: string };
@@ -44,7 +46,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     return {
       id: line.opening.id, rate: line.system.rate, quantity: line.system.quantity,
       minimum: QUOTATION_SYSTEM_RATE_MIN,
-      editable: skylight || editableCharge(line.system),
+      editable: !((quotation?.skylightsPricedSeparately || line.system.pricePending === true) && line.opening.opening_type === 'Skylight') && (skylight || editableCharge(line.system)),
       skylight,
       pricePending: skylight && line.system.pricePending === true,
     };
@@ -122,6 +124,9 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
   }
 
   const reference = `QT-${project.project_number}-R${quotation?.version ?? 1}`;
+  const shown = quotation?.skylightsPricedSeparately ? otherSystemsQuotation(quotation) : quotation;
+  const separateSkylights = !!quotation && shown !== quotation;
+  const hasOtherSystems = !!shown && (shown.lines.length > 0 || (shown.additionalItems?.length ?? 0) > 0);
   return <Workspace title={term('Quotation')} description={term('Shared quotation · Price editing')}>
     <Notice error={error || resourceError} />
     {data.offlineQuotation?.pending && <aside role="status" className="mb-5 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900"><p className="font-semibold">{term('Quotation saved on this device. It will sync when connected.')}</p>{data.offlineQuotation.error && <a className="mt-1 inline-block min-h-11 py-2 font-semibold text-blue-700 underline print:hidden" href={`#quotation-sync-review-${projectId}`}>{term('Review saved quotation')}</a>}</aside>}
@@ -143,7 +148,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
             <p className="mt-1 break-words text-sm text-slate-600">{term(line.opening.floor)} · {term(line.opening.room)}</p>
             <p className="mt-2 text-xs text-slate-500"><bdi>{formatNumber(line.opening.width)} × {formatNumber(line.opening.height)}</bdi> {term('cm')} · {term('Quantity')}: {formatNumber(line.opening.quantity ?? 1)}</p>
             <p className="mt-3 break-words text-sm text-slate-700">{term(line.system.name)}</p>
-            {rateInput(systemRows[index], systemRates[line.opening.id] ?? '', term(line.opening.opening_type === 'Skylight' ? 'Skylight unit price (IQD)' : 'System price for opening {number}', { number: formatNumber(index + 1) }), value => setSystemRates(rates => ({ ...rates, [line.opening.id]: value })))}
+            {(quotation.skylightsPricedSeparately || line.system.pricePending === true) && line.opening.opening_type === 'Skylight' ? <div className="mt-3 text-sm leading-6"><p className="font-semibold">{term('Skylight total: TBD')}</p><p className="mt-1 text-slate-600">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p><Link href={`/skylight?projectId=${encodeURIComponent(projectId)}&view=quotation`} className="mt-2 inline-flex min-h-11 items-center font-semibold text-blue-800 underline">{term('View skylight quotation')}</Link></div> : rateInput(systemRows[index], systemRates[line.opening.id] ?? '', term(line.opening.opening_type === 'Skylight' ? 'Skylight unit price (IQD)' : 'System price for opening {number}', { number: formatNumber(index + 1) }), value => setSystemRates(rates => ({ ...rates, [line.opening.id]: value })))}
             {chargeRows.filter(row=>row.openingId===line.opening.id).map(row=><div key={row.id}>{rateInput(row,chargeRates[row.id]??'',term('Unit price for {name}',{name:term(row.name)}),value=>setChargeRates(rates=>({...rates,[row.id]:value})))}</div>)}
           </section>)}
           {(quotation.additionalItems ?? []).map((item, index) => <section key={item.id} data-shared-item-id={item.id} className="min-w-0 rounded-md border border-slate-200 p-4">
@@ -159,7 +164,8 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
           <button type="submit" disabled={locked || busy || invalidRates || !hasChanges || flow.stage === 'contract' && !replaceUnsignedContract} className={`${button} mt-5 w-full sm:w-auto`}>{term(busy ? 'Saving…' : 'Save revised quotation')}</button>
         </div>
       </form>
-      <DocumentPaper><DocumentHeader kind="Quotation" number={reference} createdAt={quotation.createdAt} /><DocumentParties client={data.client} project={{ name: project.project_name, number: project.project_number, address: project.address, branch: project.branch, governorate: project.governorate }} /><OpeningSchedule quote={quotation} /><DocumentFooter reference={reference}/><QuotationCatalogSpecifications quote={quotation} reference={reference}/></DocumentPaper>
+      {shown && (!separateSkylights || hasOtherSystems) && <DocumentPaper><DocumentHeader kind="Quotation" number={reference} createdAt={quotation.createdAt} /><DocumentParties client={data.client} project={{ name: project.project_name, number: project.project_number, address: project.address, branch: project.branch, governorate: project.governorate }} /><OpeningSchedule quote={shown} />{separateSkylights && <p className="document-note" data-separate-skylight-reference>{term('Skylight quotation: TBD')}</p>}<DocumentFooter reference={reference}/><QuotationCatalogSpecifications quote={shown} reference={reference}/></DocumentPaper>}
+      {separateSkylights && !hasOtherSystems && <p role="status" className={card}>{term('No other systems are included in this quotation.')}</p>}
     </>}
   </Workspace>;
 }

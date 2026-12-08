@@ -110,7 +110,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
       }
       setContext(previous => previous ? { ...previous, calculation: result.calculation,
         quotationRevision: result.quotationRevision, readOnly: action === 'complete' || previous.readOnly } : previous);
-      setNotice(action === 'complete' ? 'Skylight selling price saved. The project quotation has been updated.' : 'Skylight calculation draft saved. The quotation remains TBD.');
+      setNotice(action === 'complete' ? 'Skylight quotation saved. The sales quotation remains unchanged.' : 'Skylight calculation draft saved. The quotation remains TBD.');
       if (action === 'complete') document.getElementById('skylight-project-context')?.scrollIntoView({ block: 'start' });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save skylight calculation.');
@@ -157,7 +157,10 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
         <p className="mt-4 text-sm leading-6 text-slate-700">{term('Calculate one skylight. The selected total is its selling price, with no additional markup.')}</p>
         {(context.opening.quantity ?? 1) > 1 && <p className="mt-2 text-sm text-slate-600">{term('The quotation applies this unit price to {count} identical skylights.', { count: formatNumber(context.opening.quantity ?? 1) })}</p>}
         {context.calculation && !context.calculation.assigned_to && !finished && <p className="mt-3 text-sm text-amber-800">{term('Awaiting Project Engineer assignment. The calculation request is saved.')}</p>}
-        {context.canViewQuotation && <Link href={`/quotation/${projectId}`} className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">{term('View quotation')}</Link>}
+        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+          <Link href={`/skylight?projectId=${encodeURIComponent(projectId ?? '')}&view=quotation`} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">{term('View skylight quotation')}</Link>
+          {context.canViewQuotation && <Link href={`/quotation/${projectId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">{term('View sales quotation')}</Link>}
+        </div>
         {!context.canCalculate && !finished && <p className="mt-2 text-sm text-slate-600">{term('The assigned Project Engineer will calculate and update this skylight price.')}</p>}
       </div>}
       {requests && queue && <>
@@ -176,7 +179,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
       <fieldset disabled={busy || Boolean(context?.readOnly) || Boolean(context && !context.canCalculate)} className="m-0 min-w-0 border-0 p-0">
         <SkylightStudio initialSnapshot={initialSnapshot} projectLabel={context?.projectLabel} onSnapshotChange={receiveSnapshot} inputIssues={missingInputs}
           completionSlot={context && context.canCalculate && !context.readOnly ? <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 print:hidden">
-            <p className="text-sm leading-6 text-blue-950">{term('Save a draft to continue later, or complete the calculation to replace TBD in the quotation. Enter the IQD exchange rate before completing.')}</p>
+            <p className="text-sm leading-6 text-blue-950">{term('Save a draft to continue later, or complete the skylight quotation. Enter the IQD exchange rate before completing.')}</p>
             {error && <p className="text-sm font-semibold text-red-800">{errorMessage(error)}</p>}
             {missingInputs.length > 0 && <ul aria-label={term('Missing calculation inputs')} className="space-y-1 text-sm text-red-800">
               {missingInputs.map(issue => <li key={`${issue.kind}:${issue.id}`} id={`skylight-issue-${issue.kind}-${issue.id}`}>
@@ -188,7 +191,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
             {notice && <p className="text-sm font-semibold text-green-900">{term(notice)}</p>}
             <div className="flex flex-wrap gap-3">
               <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save')}>{term(busy ? 'Saving…' : 'Save calculation draft')}</button>
-              <button type="button" className={actionClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('complete')}>{term(busy ? 'Saving…' : 'Complete calculation and update quotation')}</button>
+              <button type="button" className={actionClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('complete')}>{term(busy ? 'Saving…' : 'Complete skylight quotation')}</button>
             </div>
           </div> : undefined} />
       </fieldset>

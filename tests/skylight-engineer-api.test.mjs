@@ -32,7 +32,7 @@ function fixture({ role = 'Project Engineer', assigned = engineerId, authError =
   signed = false, pricePending = true, rpcError = null, validateError = null, additional = null, archived = null, realEngine = false } = {}) {
   const calls = [], validationCalls = [], reads = [];
   const project = { id: projectId, project_name: 'Atrium', project_number: 'PRJ-SKYLIGHT',
-    project_engineer_id: assigned, created_by: otherId, branch: 'Karkh', governorate: null,
+    project_engineer_id: assigned, created_by: otherId, branch: 'Karkh', governorate: null, client_id: 'client', address: 'Project site',
     governorate_office: null, sales_status: 'quotation_in_progress', archived_at: archived, additional_openings_state: additional };
   const opening = { id: openingId, floor: 'Roof', room: 'Atrium', width: 400, height: 300, quantity: 2,
     opening_type: 'Skylight', opening_direction: null };
@@ -47,7 +47,7 @@ function fixture({ role = 'Project Engineer', assigned = engineerId, authError =
     request_cycle: 1, source_workflow_revision: 4, assigned_to: assigned, requested_by: otherId,
     requested_at: '2026-12-07', snapshot: null, selling_price_iqd: null, engine_version: null,
     completed_by: null, completed_at: null, updated_at: '2026-12-07' };
-  const tables = { projects: [project], sales_workflows: [flow], skylight_calculations: [job] };
+  const tables = { projects: [project], sales_workflows: [flow], skylight_calculations: [job], clients: [{ id: 'client', client_name: 'Skylight customer', mobile: '07000000000' }] };
   const admin = {
     from(table) {
       const filters = [];
@@ -174,7 +174,7 @@ test('engine result is used as the unit selling price and forged client totals a
   const response = await x.post({ total: 1, sellingPriceIqd: 1, engineerId: otherId });
   assert.equal(response.status, 200);
   assert.equal(response.body.sellingPriceIqd, 2_400_000);
-  assert.equal(response.body.quotationRevision, 5);
+  assert.equal(response.body.quotationRevision, 4);
   assert.equal(x.validationCalls[0].kind, 'complete');
   const write = x.calls.find(call => call.name === 'complete_skylight_calculation');
   assert.equal(write.args.p_selling_price_iqd, 2_400_000);
@@ -226,7 +226,7 @@ test('assignment revoked during the request cannot pass the database permission 
   assert.equal((await x.post()).status, 403);
 });
 
-for (const options of [{ signed: true }, { stage: 'signed' }, { stage: 'operations' }, { stage: 'contract', signed: true }, { additional: 'requested' }, { pricePending: false }]) {
+for (const options of [{ signed: true }, { stage: 'contract', signed: true }, { additional: 'requested' }, { pricePending: false }]) {
   test(`locked or already priced quotation cannot be completed: ${JSON.stringify(options)}`, async () => {
     const x = fixture(options);
     assert.equal((await x.get()).body.readOnly, true);
@@ -234,6 +234,58 @@ for (const options of [{ signed: true }, { stage: 'signed' }, { stage: 'operatio
     assert.equal(x.validationCalls.length, 0);
   });
 }
+
+for (const stage of ['signed', 'operations']) test(`independent pricing continues after the main workflow reaches ${stage}`, async () => {
+  const x = fixture({ stage, signed: true });
+  x.tables.projects[0].sales_status = stage === 'signed' ? 'contract_signed' : 'transferred_to_operations';
+  const original = structuredClone(x.tables);
+  assert.equal((await x.get()).body.readOnly, false);
+  const saved = await x.post();
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.quotationRevision, 4);
+  assert.deepEqual(x.tables, original);
+});
+
+test('standalone skylight quotation includes only current customer-facing prices and multiplies quantities once', async () => {
+  const x = fixture();
+  const job = x.tables.skylight_calculations[0];
+  Object.assign(job, { status: 'completed', selling_price_iqd: 2_400_000, completed_at: '2026-12-08T09:00:00Z', snapshot: { confidentialCosts: true } });
+  const before = structuredClone(x.tables);
+  const result = await x.get(`?view=quotation&projectId=${projectId}`);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.reference, 'SQ-PRJ-SKYLIGHT');
+  assert.equal(result.body.client.name, 'Skylight customer');
+  assert.equal(result.body.items.length, 1);
+  assert.equal(result.body.items[0].unitPriceIqd, 2_400_000);
+  assert.equal(result.body.items[0].totalIqd, 4_800_000);
+  assert.equal(result.body.items[0].calculationRevision, job.revision);
+  assert.equal(result.body.pricedTotalIqd, 4_800_000);
+  assert.equal(result.body.workflowRevision, 4);
+  assert.equal(result.body.hasPendingPrices, false);
+  assert.doesNotMatch(JSON.stringify(result.body), /confidentialCosts|confidentialCommercialField/);
+  assert.deepEqual(x.tables, before);
+});
+
+test('a completed design cannot price a changed opening in the standalone document', async () => {
+  const x = fixture();
+  const job = x.tables.skylight_calculations[0];
+  job.status = 'completed'; job.selling_price_iqd = 2_400_000;
+  job.opening_snapshot.width++;
+  const result = await x.get(`?view=quotation&projectId=${projectId}`);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.hasPendingPrices, true);
+  assert.equal(result.body.pricedTotalIqd, 0);
+  assert.equal(result.body.items[0].unitPriceIqd, null);
+});
+
+test('standalone quotation preserves project access and rejects invalid repeated quantities or totals', async () => {
+  const denied = fixture({ assigned: otherId });
+  assert.equal((await denied.get(`?view=quotation&projectId=${projectId}`)).status, 404);
+  const x = fixture();
+  const job = x.tables.skylight_calculations[0];
+  job.status = 'completed'; job.selling_price_iqd = Number.MAX_SAFE_INTEGER;
+  assert.equal((await x.get(`?view=quotation&projectId=${projectId}`)).status, 503);
+});
 
 test('an unsigned TBD contract stays in the engineer queue and supports draft saving and calculated pricing', async () => {
   const x = fixture({ stage: 'contract' });

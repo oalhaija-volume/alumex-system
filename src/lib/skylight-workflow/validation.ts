@@ -79,6 +79,17 @@ export function skylightFlowIsReadOnly(flow: {
     || !!project.additional_openings_state;
 }
 
+/** Independent engineering prices never rewrite the signed sales document. */
+export function skylightCalculationIsReadOnly(
+  flow: Parameters<typeof skylightFlowIsReadOnly>[0],
+  project: Parameters<typeof skylightFlowIsReadOnly>[1],
+): boolean {
+  if (flow && ['signed', 'operations'].includes(flow.stage)) {
+    return ['cancelled', 'lost', 'closed'].includes(project.sales_status) || !!project.additional_openings_state;
+  }
+  return skylightFlowIsReadOnly(flow, project);
+}
+
 export function requestMatchesOrigin(request: Request): boolean {
   if (request.headers.get('sec-fetch-site') === 'cross-site') return false;
   const origin = request.headers.get('origin');

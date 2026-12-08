@@ -346,6 +346,23 @@ function snapshotWithSkylights() {
   return applyQuotationDiscount(saved);
 }
 
+test('shared and offline-compatible price edits cannot put an independent Skylight price into the main quotation', () => {
+ const { separateSkylightSalesQuotation } = load('lib/skylight-workflow/salesQuotation');
+ const saved = separateSkylightSalesQuotation(snapshotWithSkylights()), before = structuredClone(saved);
+ const input = prices(saved);
+ input.systemRates.find(row => row.openingId === 'skylight-one').rate = 100000;
+ assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /separate quotation and remain TBD/);
+ assert.deepEqual(saved, before);
+ const valid = prices(saved);
+ valid.systemRates.find(row => row.openingId === 'window').rate = 270000;
+ for (const row of valid.systemRates.filter(row => row.openingId.startsWith('skylight-'))) row.rate = null;
+ const revised = reviseSharedQuotationPrices(saved, valid, catalog, employeeId);
+ assert.ok(revised.lines.filter(line => line.opening.opening_type === 'Skylight').every(line => line.system.pricePending && line.total === 0));
+ assert.equal(revised.skylightsPricedSeparately, true);
+ assert.equal(revised.lines[0].system.rate, 270000);
+ assert.deepEqual(saved, before);
+});
+
 test('shared Skylight prices are entered per item, independently of catalog prices and the sqm minimum', () => {
   const saved = freeze(snapshotWithSkylights()), before = structuredClone(saved);
   const input = prices(saved);
@@ -383,7 +400,7 @@ test('shared Skylight revisions reject malformed saved charge identities and ove
   assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId));
 });
 
-for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) test(`shared employees can clear Skylight prices using ${JSON.stringify(rate)}, retain TBD, and supply a price later`, () => {
+for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) test(`shared employees can clear legacy Skylight prices using ${JSON.stringify(rate)} but TBD pricing stays independent`, () => {
   const saved = snapshotWithSkylights(), before = structuredClone(saved), input = prices(saved);
   input.systemRates[2].rate = rate;
   const pending = reviseSharedQuotationPrices(saved, input, catalog, employeeId);
@@ -394,9 +411,20 @@ for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) test(`shar
   const retained = prices(pending); retained.systemRates[2].rate = rate; retained.systemRates[0].rate = 270000;
   assert.equal(reviseSharedQuotationPrices(pending, retained, catalog, employeeId).lines[2].system.pricePending, true);
   const priced = prices(pending); priced.systemRates[2].rate = 120000;
-  const result = reviseSharedQuotationPrices(pending, priced, catalog, employeeId);
-  assert.equal(result.lines[2].system.total, 240000);
-  assert.equal(Object.hasOwn(result.lines[2].system, 'pricePending'), false);
+  assert.throws(() => reviseSharedQuotationPrices(pending, priced, catalog, employeeId), /separate quotation and remain TBD/);
+});
+
+test('pre-deployment unflagged pending Skylights cannot receive manual shared prices or forged nested charges', () => {
+ const saved = snapshotWithSkylights();
+ saved.lines[2].system = skylightCharge(saved.lines[2].opening, undefined);
+ saved.lines[2].total = 0; saved.total -= 200000;
+ assert.equal(saved.skylightsPricedSeparately, undefined);
+ const before = structuredClone(saved), input = prices(saved);
+ input.systemRates[2].rate = 120000;
+ assert.throws(() => reviseSharedQuotationPrices(saved, input, catalog, employeeId), /separate quotation and remain TBD/);
+ const forged = { ...prices(saved), chargeRates: [...chargePrices(saved), { openingId: saved.lines[2].opening.id, id: saved.lines[2].system.id, rate: 120000 }] };
+ assert.throws(() => reviseSharedQuotationPrices(saved, forged, catalog, employeeId), /Reload|Invalid/);
+ assert.deepEqual(saved, before);
 });
 
 for (const rate of [undefined, null, 0, '', ' ', '0', '0.00', ' 0 ']) test(`shared pending-only quotes accept ${JSON.stringify(rate)} and require a price change to save`, () => {

@@ -121,8 +121,10 @@ test('Indoor Sales adds a new unpriced Skylight alongside existing priced work i
   assert.equal(result.status, 200);
   assert.equal(x.calls.length, 1);
   const payload = x.calls[0].args.p_payload;
-  assert.equal(payload.total, 470000);
-  assert.deepEqual(payload.lines.slice(0, 2), before.sales_workflows[0].quotation.lines);
+  assert.equal(payload.total, 270000);
+  assert.deepEqual(payload.lines[0], before.sales_workflows[0].quotation.lines[0]);
+  assert.equal(payload.lines[1].system.pricePending, true);
+  assert.equal(payload.skylightsPricedSeparately, true);
   const added = payload.lines[2];
   assert.equal(added.opening.id, newId);
   assert.equal(added.opening.opening_type, 'Skylight');
@@ -149,15 +151,16 @@ for (const branch of ['Karkh', 'Rasafa', 'Najaf']) test(`${branch} Indoor Sales 
   assert.deepEqual(x.tables, before);
 });
 
-test('Indoor Sales can enter a price on a saved TBD Skylight without changing measured quantities', async () => {
+test('a supplied sales skylight price cannot replace its independent TBD placeholder', async () => {
   const x = fixture(), before = structuredClone(x.tables);
   const result = await x.post({ action: 'save', revision: 4, choices: [selection(existingId, 350000)] });
   assert.equal(result.status, 200);
   const payload = x.calls[0].args.p_payload;
-  assert.equal(payload.lines[0].system.rate, 350000);
+  assert.equal(payload.lines[0].system.rate, 0);
   assert.equal(payload.lines[0].system.quantity, 2);
-  assert.equal(payload.total, 700000);
-  assert.equal(Object.hasOwn(payload.lines[0].system, 'pricePending'), false);
+  assert.equal(payload.total, 0);
+  assert.equal(payload.lines[0].system.pricePending, true);
+  assert.equal(payload.skylightsPricedSeparately, true);
   assert.deepEqual(x.tables, before);
 });
 
@@ -189,24 +192,28 @@ for (const role of ['Indoor Sales', 'Sales Manager', 'Admin']) for (const includ
   assert.deepEqual(x.tables, before);
 });
 
-for (const method of ['hard_copy', 'digital', 'upload']) test(`a TBD contract cannot be signed by ${method}, before any storage or RPC write`, async () => {
+for (const method of ['digital', 'upload']) test(`a TBD contract still requires valid signing evidence for ${method}`, async () => {
   const x = fixture({ stage: 'contract', includeWindow: true });
   x.stored.contract = { quotation: structuredClone(x.stored.quotation) };
   const before = structuredClone(x.tables);
   const result = await x.post({ action: 'sign', revision: 4, method, signer: 'Client', consent: true, signature: 'forged', quotation: { total: 1 } });
-  assert.equal(result.status, 400);
-  assert.equal(result.body.error, 'Complete all TBD skylight prices before signing the contract.');
+  assert.equal(result.status, method === 'digital' ? 400 : 403);
+  assert.match(result.body.error, method === 'digital' ? /signature box/ : /signature digitally/);
   assert.deepEqual(x.calls, []);
   assert.deepEqual(x.tables, before);
 });
 
-test('contract signing also rejects a TBD saved contract when the current quotation is priced', async () => {
-  const x = fixture({ stage: 'contract', price: 350000 });
-  const pending = fixture().stored.quotation;
-  x.stored.contract = { quotation: pending };
-  assert.equal((await x.post({ action: 'sign', revision: 4, method: 'hard_copy', signer: 'Client', consent: true })).body.error,
-    'Complete all TBD skylight prices before signing the contract.');
-  assert.deepEqual(x.calls, []);
+for (const method of ['hard_copy', 'digital']) test(`the main contract can be signed with TBD skylights using valid ${method} evidence`, async () => {
+  const x = fixture({ stage: 'contract', includeWindow: true });
+  x.stored.contract = { quotation: structuredClone(x.stored.quotation) };
+  const before = structuredClone(x.tables);
+  const signature = 'data:image/png;base64,' + Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(500)]).toString('base64');
+  const response = await x.post({ action: 'sign', revision: 4, method, signer: 'Client', consent: true, signature });
+  assert.equal(response.status, 200);
+  assert.equal(x.calls.length, 1);
+  assert.equal(x.calls[0].args.p_action, 'sign');
+  assert.equal(x.calls[0].args.p_payload.signer, 'Client');
+  assert.deepEqual(x.tables, before);
 });
 
 test('a pending Skylight contract still requires the quotation to be client-approved', async () => {

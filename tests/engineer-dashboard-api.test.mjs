@@ -100,11 +100,11 @@ test('dashboard excludes unassigned, reassigned, archived, removed and changed o
   assert.deepEqual((await changed.get()).body.summary, { pending: 0, draft: 1, completed: 1, projects: 1 });
 });
 
-test('completed work remains reviewable after signature while pending jobs are read-only and hidden', async () => {
+test('independent pending and completed skylights remain available after the main contract is signed', async () => {
   const x = harness({ stage: 'signed' });
   const result = await x.get();
-  assert.deepEqual(result.body.summary, { pending: 0, draft: 0, completed: 1, projects: 0 });
-  assert.equal(result.body.calculations[0].status, 'completed');
+  assert.deepEqual(result.body.summary, { pending: 1, draft: 1, completed: 1, projects: 1 });
+  assert.ok(result.body.calculations.some(item => item.status === 'completed'));
 });
 
 test('manager workload permits configuration without relaxing engineer project ownership', async () => {

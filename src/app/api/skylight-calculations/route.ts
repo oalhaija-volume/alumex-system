@@ -1,7 +1,7 @@
 import { calculateSnapshotSellingPrice, SkylightIncompletePricingError, validateSkylightSnapshot } from '@/lib/skylight-engine/snapshot';
 import type { Json } from '@/lib/supabase/database.types';
 import {
-  loadSkylightContext, loadSkylightDashboard, loadSkylightQueue, requireSkylightSession, skylightFailure,
+  loadSkylightContext, loadSkylightDashboard, loadSkylightProjectQuotation, loadSkylightQueue, requireSkylightSession, skylightFailure,
   skylightJson, skylightProjectAccess,
 } from '@/lib/skylight-workflow/server';
 import { isSkylightId, isSkylightRevision, record, requestMatchesOrigin } from '@/lib/skylight-workflow/validation';
@@ -38,6 +38,13 @@ async function boundedCalculationBody(request: Request): Promise<{ text: string 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const projectId = params.get('projectId'), openingId = params.get('openingId');
+  if (params.get('view') === 'quotation') {
+    if (!isSkylightId(projectId) || openingId) return skylightJson({ error: 'Choose a valid project skylight.' }, 400);
+    const access = await skylightProjectAccess(projectId);
+    if ('response' in access) return access.response;
+    const quotation = await loadSkylightProjectQuotation(access);
+    return 'response' in quotation ? quotation.response : skylightJson(quotation, 200, access.auth.user.id);
+  }
   if (!projectId && !openingId) {
     const session = await requireSkylightSession();
     if ('response' in session) return session.response;
@@ -99,7 +106,7 @@ export async function POST(request: Request) {
       p_selling_price_iqd: trusted.sellingPriceIqd, p_engine_version: trusted.engineVersion,
     });
     if (result.error) return skylightFailure(result.error);
-    return skylightJson({ calculation: result.data, quotationRevision: context.quotationRevision + 1,
+    return skylightJson({ calculation: result.data, quotationRevision: context.quotationRevision,
       sellingPriceIqd: trusted.sellingPriceIqd }, 200, access.auth.user.id);
   } catch (cause) {
     if (cause instanceof SkylightIncompletePricingError) {

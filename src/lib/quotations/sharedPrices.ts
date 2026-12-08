@@ -86,6 +86,9 @@ export function reviseSharedQuotationPrices(
   function revise<T extends Charge>(charge: T, rate: number | null, opening?: MeasuredOpening): T {
     if (opening?.opening_type === 'Skylight') {
       if (!isSkylightCharge(charge, opening)) throw new Error('This product does not allow a quotation-specific price.');
+      if ((snapshot.skylightsPricedSeparately || charge.pricePending === true) && rate !== null) {
+        throw new Error('Skylights are priced in a separate quotation and remain TBD here.');
+      }
       const revised = skylightCharge(opening, rate === null ? undefined : rate);
       if (revised.rate === charge.rate && revised.pricePending === charge.pricePending) return charge;
       changed = true;

@@ -153,7 +153,7 @@ test('Project Engineer reads and marks only their own notifications without runn
 
 test('skylight notifications distinguish calculation requests from completed quotation prices', () => {
   assert.equal(delivery.notificationTitle('notifications.skylightCalculationRequested'), 'Skylight calculation awaiting you');
-  assert.equal(delivery.notificationTitle('notifications.skylightCalculationCompleted'), 'Skylight price added to quotation');
+  assert.equal(delivery.notificationTitle('notifications.skylightCalculationCompleted'), 'Skylight quotation ready');
   const link = `/skylight?projectId=${employeeId}&openingId=${notificationId}`;
   assert.equal(delivery.notificationLink({ link_path: link }), link);
 });

@@ -15,6 +15,7 @@ import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 import { ContractPaymentSummary } from '@/components/contracts/ContractPaymentSummary';
 import { ContractPrintRestriction } from '@/components/contracts/ContractPrintRestriction';
 import { FinanceContractPrintButton as ContractPrintButton } from './FinanceContractPrint';
+import { SkylightContractAttachment } from './SkylightContractAttachment';
 import { hasPendingSkylightPrices } from '@/lib/workflow/pricing';
 import { DocumentHeader,DocumentParties,OpeningSchedule,ContractTerms,DocumentFooter,DocumentPaper } from './CommercialDocument';
 import { api,button,card,field,Notice,secondary,useResource,Workspace } from './ui';
@@ -37,6 +38,7 @@ export function ContractWorkspace({projectId,canReviewRevisions=false,allowPaper
  const version=selectedVersion??latestRevision?.id??'original';
  const documentRevision=revisions.find(row=>row.id===version);
  function replaceRevision(updated:ContractDocumentRevision){revised.setData(current=>current?{...current,documentRevisions:current.documentRevisions.map(row=>row.id===updated.id?updated:row)}:current);}
+ function addRevision(updated:ContractDocumentRevision){revised.setData(current=>({documentRevisions:[updated,...(current?.documentRevisions??[]).filter(row=>row.id!==updated.id)]}));setSelectedVersion(updated.id);}
  function replaceFlow(updated:SalesFlow){setData(current=>current?{...current,flow:updated}:current);}
  return <Workspace title={term('Client contract')} description={term(allowPaperSigning?'Review the complete contract, print a copy for the client, and record the paper signature.':'Review the complete contract and capture the client signature on the iPad.')}>
   {allowPaperSigning?<p role="status" className="mb-5 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-900 print:hidden">{term('Temporary paper signing is available for Indoor Sales. Print the contract, obtain the client signature, and record the signed hard copy. Finance must confirm the first payment before Operations.')}</p>:<ContractPrintRestriction/>}<ProjectRecord projectId={projectId}/><Notice error={error||revised.error}/>
@@ -44,6 +46,7 @@ export function ContractWorkspace({projectId,canReviewRevisions=false,allowPaper
   {correction&&version==='original'&&<div className="mb-5 rounded-md bg-blue-50 p-4 text-sm text-blue-900 print:hidden"><p>{term('Client and project name corrections are shown in the latest contract revision.')}</p><button type="button" className={`${secondary} mt-3`} onClick={()=>setSelectedVersion(correction.id)}>{term('Open latest contract revision')}</button></div>}
   {canReviewRevisions&&contract&&<Link href={`/projects/${projectId}?section=contract`} className={`${secondary} mb-5 inline-flex items-center print:hidden`}>{term('Review contract revisions')}</Link>}
   {notice&&<p role="status" className="mb-5 rounded-md bg-green-50 p-4 text-sm text-green-800 print:hidden">{term(notice)}</p>}
+  {flow?.signed_at&&<SkylightContractAttachment projectId={projectId} flow={flow} revisions={revisions} closed={['cancelled','lost','closed'].includes(data?.project.sales_status??'')} onCreated={addRevision}/>}
   {loading||revised.loading?<p>{term('Loading contract…')}</p>:documentRevision?<div className="space-y-5"><ContractRevisionActions key={`${documentRevision.id}-${documentRevision.revision}`} documentRevision={documentRevision} canManage allowPaperSigning={allowPaperSigning} onUpdated={replaceRevision}/>{allowPaperSigning&&<ContractPrintButton contract={documentRevision.contract} documentRevision={documentRevision} signedAt={documentRevision.signed_at} evidence={documentRevision.evidence} payment={['skylight_removal','scope_addition'].includes(documentRevision.revision_reason??'')?undefined:data?.contractPayment}/>}<SavedContractDocument contract={documentRevision.contract} documentRevision={documentRevision} signedAt={documentRevision.signed_at} evidence={documentRevision.evidence} payment={['skylight_removal','scope_addition'].includes(documentRevision.revision_reason??'')?undefined:data?.contractPayment}/></div>:!data||!flow||!contract?<div className={card}>
    <p>{term('Generate the contract from a client-approved quotation first.')}</p>
    <Link href={`/quotation/${projectId}`} className="mt-4 inline-block text-blue-600">{term('Open quotation →')}</Link>
@@ -97,7 +100,7 @@ function ContractContent({projectId,project,flow,contract,payment,readOnly=false
   finally{setBusy(false);}
  }
  async function sign(){
-  if(busy||editingDetails||pendingSkylightPrices)return;
+  if(busy||editingDetails)return;
   setBusy(true);setError('');setNotice('');
   try{
    const init:RequestInit={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'sign',revision:flow.revision,method,signer,...(method==='digital'?{signature}:{}),consent})};
@@ -135,7 +138,7 @@ function ContractContent({projectId,project,flow,contract,payment,readOnly=false
    </div>
   </section>}
   <div className={editingDetails?'print:hidden':undefined}><DocumentPaper>
-   {pendingSkylightPrices&&<p role="status" data-contract-pending-prices className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950 print:hidden">{term('Skylight prices are TBD. This contract is provisional and cannot be signed until all skylights are priced. Approve the updated quotation and generate the contract again after the engineer completes the calculation.')}</p>}
+   {pendingSkylightPrices&&<p role="status" data-contract-pending-prices className="mb-5 rounded-md border border-blue-200 bg-blue-50 p-4 text-sm font-semibold text-blue-950 print:hidden">{term('The main contract can be signed with the skylight marked TBD. Add the client-signed skylight quotation later through a contract revision.')}</p>}
    {(flow.stage==='quotation'||flow.stage==='approved')&&!flow.signed_at&&<p role="status" data-contract-draft className="mb-5 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950 print:border-black print:bg-white print:text-black">{term('Revised copy · Awaiting approval and new signature')}</p>}
    {!sourceDocument&&<DocumentHeader kind="Contract" number={contract.number} createdAt={contract.createdAt}/>}
    {agreement?<Agreement2027Document contract={contract} signedAt={flow.signed_at} evidence={flow.evidence} payment={payment}/>:<>
@@ -154,7 +157,7 @@ function ContractContent({projectId,project,flow,contract,payment,readOnly=false
    </section>}
    {!sourceDocument&&<DocumentFooter reference={contract.number}/>}
   </DocumentPaper></div>
-  {flow.signed_at?<p role="status" className="mt-6 rounded-md bg-green-50 p-5 text-green-800 print:hidden">{term(flow.stage==='operations'?'The project is with Operations.':'Signed contract saved. Finance must confirm the first payment before this project moves to Operations.')}</p>:project.additional_openings_state?<p role="status" className="mt-6 rounded-md bg-amber-50 p-4 text-amber-900 print:hidden">{term('Complete the additional measurements and save a quotation revision before continuing.')}</p>:!pendingSkylightPrices&&canEditContract&&<section className={`${card} mt-6 print:hidden`}>
+  {flow.signed_at?<p role="status" className="mt-6 rounded-md bg-green-50 p-5 text-green-800 print:hidden">{term(flow.stage==='operations'?'The project is with Operations.':'Signed contract saved. Finance must confirm the first payment before this project moves to Operations.')}</p>:project.additional_openings_state?<p role="status" className="mt-6 rounded-md bg-amber-50 p-4 text-amber-900 print:hidden">{term('Complete the additional measurements and save a quotation revision before continuing.')}</p>:canEditContract&&<section className={`${card} mt-6 print:hidden`}>
    <h2 className="mb-5 text-xl font-semibold">{term('Complete signing')}</h2>
    <fieldset disabled={busy||editingDetails} className="min-w-0">
     {allowPaperSigning&&<div className="mb-5 flex flex-wrap gap-3"><button type="button" aria-pressed={method==='hard_copy'} className={method==='hard_copy'?button:secondary} onClick={()=>changeMethod('hard_copy')}>{term('Client signed hard copy')}</button><button type="button" aria-pressed={method==='digital'} className={method==='digital'?button:secondary} onClick={()=>changeMethod('digital')}>{term('Sign digitally')}</button></div>}

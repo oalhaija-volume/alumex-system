@@ -1,4 +1,4 @@
-import { calculateSnapshotSellingPrice, validateSkylightSnapshot } from '@/lib/skylight-engine/snapshot';
+import { calculateSnapshotSellingPrice, SkylightIncompletePricingError, validateSkylightSnapshot } from '@/lib/skylight-engine/snapshot';
 import type { Json } from '@/lib/supabase/database.types';
 import {
   loadSkylightContext, loadSkylightDashboard, loadSkylightQueue, requireSkylightSession, skylightFailure,
@@ -102,6 +102,9 @@ export async function POST(request: Request) {
     return skylightJson({ calculation: result.data, quotationRevision: context.quotationRevision + 1,
       sellingPriceIqd: trusted.sellingPriceIqd }, 200, access.auth.user.id);
   } catch (cause) {
+    if (cause instanceof SkylightIncompletePricingError) {
+      return skylightJson({ error: cause.message, missingInputs: cause.missingInputs }, 400);
+    }
     return skylightJson({ error: cause instanceof Error ? cause.message : 'Unable to validate the skylight calculation.' }, 400);
   }
 }

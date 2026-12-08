@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { calculateSnapshotSellingPrice, defaultSkylightSnapshot, type SkylightDesignSnapshot } from '../../src/lib/skylight-engine/snapshot';
+import { calculateSnapshotSellingPrice, defaultSkylightSnapshot, SkylightIncompletePricingError, type SkylightDesignSnapshot } from '../../src/lib/skylight-engine/snapshot';
 import type { Json } from '../../src/lib/supabase/database.types';
 import type { SkylightCalculation, SkylightCalculationContext, SkylightQueueItem } from '../../src/lib/skylight-workflow/types';
 
@@ -46,13 +46,13 @@ function projectContext(job: SkylightCalculation | null = calculation()): Skylig
   };
 }
 
-async function isolate(page: Page, context: () => SkylightCalculationContext, options: { conflict?: boolean; queue?: SkylightQueueItem[] } = {}) {
+async function isolate(page: Page, context: () => SkylightCalculationContext, options: { conflict?: boolean; queue?: SkylightQueueItem[]; locale?: 'en' | 'ar' } = {}) {
   const posts: SubmittedCalculation[] = [];
   const pageErrors: string[] = [];
   const unexpected: string[] = [];
   const result = { sellingPriceIqd: 0 };
   page.on('pageerror', error => pageErrors.push(error.message));
-  await page.addInitScript(() => localStorage.setItem('alumex_locale', 'en'));
+  await page.addInitScript(locale => localStorage.setItem('alumex_locale', locale), options.locale ?? 'en');
   await page.route('**/api/**', async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -69,7 +69,16 @@ async function isolate(page: Page, context: () => SkylightCalculationContext, op
       if (options.conflict) return route.fulfill({ status: 409, json: { error: 'Fixture: the quotation changed on another device.' } });
       const current = context();
       const previous = current.calculation!;
-      const trusted = body.action === 'complete' ? calculateSnapshotSellingPrice(body.snapshot) : null;
+      let trusted: ReturnType<typeof calculateSnapshotSellingPrice> | null = null;
+      if (body.action === 'complete') {
+        try { trusted = calculateSnapshotSellingPrice(body.snapshot); }
+        catch (error) {
+          if (error instanceof SkylightIncompletePricingError) {
+            return route.fulfill({ status: 400, json: { error: error.message, missingInputs: error.missingInputs } });
+          }
+          throw error;
+        }
+      }
       const next: SkylightCalculation = {
         ...previous, status: body.action === 'complete' ? 'completed' : 'draft', revision: previous.revision + 1,
         snapshot: body.snapshot as unknown as Json, selling_price_iqd: trusted?.sellingPriceIqd ?? null,
@@ -149,6 +158,71 @@ test('a revision conflict retains the design and blocks further saves until relo
   expect(fixture.posts).toHaveLength(1);
   expect(fixture.pageErrors).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
+});
+
+test('Arabic engineer can find missing base prices, preserve an unfinished draft and complete it after correction', async ({ page }) => {
+  const snapshot = completedInputs();
+  for (const id of ['curbConcrete', 'curbCapping', 'curbFlashing']) snapshot.prices[id] = '';
+  const job = calculation();
+  job.snapshot = snapshot as unknown as Json;
+  const current = projectContext(job);
+  const fixture = await isolate(page, () => current, { locale: 'ar' });
+  await page.goto(linkedPath);
+  const studio = page.getByTestId('skylight-studio');
+  await expect(studio).toBeVisible();
+  await studio.getByTestId('skylight-length').fill('4.5');
+  const save = studio.getByRole('button', { name: 'حفظ مسودة الحساب', exact: true });
+  const complete = studio.getByRole('button', { name: 'إكمال الحساب وتحديث عرض السعر', exact: true });
+  await complete.click();
+  const issues = studio.getByRole('list', { name: 'بيانات الحساب الناقصة', exact: true });
+  await expect(issues).toBeVisible();
+  await expect(issues.getByRole('button')).toHaveCount(3);
+  const baseInputs = [
+    ['curbConcrete', 'حجم القاعدة الخرسانية'],
+    ['curbCapping', 'مساحة أعلى القاعدة للعزل والتغطية'],
+    ['curbFlashing', 'محيط القاعدة الخارجي للفلاشينغ'],
+  ] as const;
+  for (const [id, label] of baseInputs) {
+    await issues.getByRole('button', { name: `أدخل سعر الوحدة للبند: ${label}.`, exact: true }).click();
+    await expect(studio.getByTestId(`price-${id}`)).toBeFocused();
+    await expect(studio.getByTestId(`price-${id}`)).toHaveAttribute('aria-invalid', 'true');
+    await expect(studio.getByTestId(`price-${id}`)).toHaveValue('');
+  }
+  await expect(studio).not.toContainText('تعذر إكمال هذا الإجراء. حاول مجدداً أو تواصل مع مسؤول النظام.');
+  await expect(save).toBeEnabled();
+  await expect(studio.getByTestId('skylight-length')).toHaveValue('4.5');
+  await page.screenshot({ path: test.info().outputPath('skylight-arabic-missing-base-prices.png'), fullPage: true });
+
+  // Editing clears the old validation response while retaining all entered data.
+  await studio.getByTestId('price-other').fill('77.25');
+  await expect(issues).toHaveCount(0);
+  await expect(page.locator('#skylight-project-context').getByRole('alert')).toHaveCount(0);
+  await save.click();
+  await expect(page.getByRole('status').filter({ hasText: 'تم حفظ مسودة حساب السكايلايت. يبقى سعره في عرض السعر TBD.' })).toBeVisible();
+  expect(current.calculation?.revision).toBe(3);
+  const saved = current.calculation?.snapshot as unknown as SkylightDesignSnapshot;
+  expect(saved.project.length).toBe(4.5);
+  expect(saved.prices.other).toBe('77.25');
+  for (const [id] of baseInputs) expect(saved.prices[id]).toBe('');
+
+  await complete.click();
+  await expect(issues).toBeVisible();
+  await issues.getByRole('button', { name: 'أدخل سعر الوحدة للبند: حجم القاعدة الخرسانية.', exact: true }).click();
+  await studio.getByTestId('price-curbConcrete').fill('0');
+  await expect(issues).toHaveCount(0);
+  await expect(page.locator('#skylight-project-context').getByRole('alert')).toHaveCount(0);
+  await studio.getByTestId('price-curbCapping').fill('0');
+  await studio.getByTestId('price-curbFlashing').fill('0');
+  await complete.click();
+  await expect(page.getByRole('status').filter({ hasText: 'تم حفظ سعر بيع السكايلايت وتحديث عرض سعر المشروع.' })).toBeVisible();
+  expect(fixture.posts.map(post => post.action)).toEqual(['complete', 'save', 'complete', 'complete']);
+  expect(fixture.posts.map(post => post.calculationRevision)).toEqual([2, 2, 3, 3]);
+  expect(current.calculation?.status).toBe('completed');
+  expect(current.quotationRevision).toBe(8);
+  expect(fixture.result.sellingPriceIqd).toBeGreaterThan(0);
+  expect(fixture.pageErrors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('legacy manually priced skylights without a calculation render read-only', async ({ page }) => {

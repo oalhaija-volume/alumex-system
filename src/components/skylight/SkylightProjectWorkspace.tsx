@@ -5,20 +5,29 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { NotificationCenter } from '@/components/notifications/NotificationCenter';
 import { SkylightStudio } from '@/components/skylight-studio/SkylightStudio';
-import { defaultSkylightSnapshot, type SkylightDesignSnapshot } from '@/lib/skylight-engine/snapshot';
+import { defaultSkylightSnapshot, type SkylightDesignSnapshot, type SkylightInputIssue } from '@/lib/skylight-engine/snapshot';
 import type { SkylightCalculationContext, SkylightQueueItem } from '@/lib/skylight-workflow/types';
 
 const actionClass = 'min-h-11 rounded-md bg-blue-800 px-4 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700';
 const secondaryClass = 'inline-flex min-h-11 items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700';
 
+function isInputIssue(value: unknown): value is SkylightInputIssue {
+  if (!value || typeof value !== 'object') return false;
+  const issue = value as Partial<SkylightInputIssue>;
+  return typeof issue.id === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(issue.id)
+    && (issue.kind === 'price' || issue.kind === 'quantity')
+    && typeof issue.label === 'string' && typeof issue.labelAr === 'string';
+}
+
 export function SkylightProjectWorkspace({ projectId, openingId, requests = false }: {
   projectId?: string; openingId?: string; requests?: boolean;
 }) {
-  const { term, formatMoney, formatNumber, errorMessage } = useI18n();
+  const { locale, term, formatMoney, formatNumber, errorMessage } = useI18n();
   const [context, setContext] = useState<SkylightCalculationContext | null>(null);
   const [queue, setQueue] = useState<SkylightQueueItem[] | null>(null);
   const [loading, setLoading] = useState(Boolean(projectId || openingId || requests));
   const [error, setError] = useState('');
+  const [missingInputs, setMissingInputs] = useState<SkylightInputIssue[]>([]);
   const [authRequired, setAuthRequired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -32,9 +41,12 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
     : '/skylight?requests=1';
 
   const receiveSnapshot = useCallback((next: SkylightDesignSnapshot) => {
+    if (snapshot.current && snapshot.current !== next && !conflict) {
+      setError(''); setMissingInputs([]); setNotice('');
+    }
     snapshot.current = next;
     setHasSnapshot(true);
-  }, []);
+  }, [conflict]);
 
   useEffect(() => {
     if (!linked && !requests) return;
@@ -61,7 +73,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
   }, [linked, openingId, projectId, requests, reloadVersion]);
 
   function reload() {
-    setError(''); setNotice(''); setConflict(false); setAuthRequired(false); setLoading(true); setContext(null);
+    setError(''); setMissingInputs([]); setNotice(''); setConflict(false); setAuthRequired(false); setLoading(true); setContext(null);
     snapshot.current = null; setHasSnapshot(false); setReloadVersion(value => value + 1);
   }
 
@@ -73,9 +85,15 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
     URL.revokeObjectURL(url);
   }
 
+  function focusInput(issue: SkylightInputIssue) {
+    const field = document.getElementById(`skylight-${issue.kind}-${issue.id}`);
+    field?.scrollIntoView({ block: 'center', inline: 'nearest' });
+    field?.focus({ preventScroll: true });
+  }
+
   async function save(action: 'save' | 'complete') {
     if (!context?.calculation || busy || !snapshot.current || conflict || context.readOnly || !context.canCalculate) return;
-    setBusy(true); setError(''); setNotice('');
+    setBusy(true); setError(''); setMissingInputs([]); setNotice('');
     try {
       const response = await fetch('/api/skylight-calculations', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -85,6 +103,9 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
       const result = await response.json();
       if (!response.ok) {
         if (response.status === 409) setConflict(true);
+        if (response.status === 400 && Array.isArray(result.missingInputs)) {
+          setMissingInputs(result.missingInputs.filter(isInputIssue));
+        }
         throw new Error(result.error || 'Unable to save skylight calculation.');
       }
       setContext(previous => previous ? { ...previous, calculation: result.calculation,
@@ -153,10 +174,17 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
     </section>}
     {(!linked && !requests || context && (context.canCalculate && !context.readOnly || savedSnapshot)) && <div key={`${context?.calculation?.id ?? 'standalone'}:${reloadVersion}`}>
       <fieldset disabled={busy || Boolean(context?.readOnly) || Boolean(context && !context.canCalculate)} className="m-0 min-w-0 border-0 p-0">
-        <SkylightStudio initialSnapshot={initialSnapshot} projectLabel={context?.projectLabel} onSnapshotChange={receiveSnapshot}
+        <SkylightStudio initialSnapshot={initialSnapshot} projectLabel={context?.projectLabel} onSnapshotChange={receiveSnapshot} inputIssues={missingInputs}
           completionSlot={context && context.canCalculate && !context.readOnly ? <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 print:hidden">
             <p className="text-sm leading-6 text-blue-950">{term('Save a draft to continue later, or complete the calculation to replace TBD in the quotation. Enter the IQD exchange rate before completing.')}</p>
             {error && <p className="text-sm font-semibold text-red-800">{errorMessage(error)}</p>}
+            {missingInputs.length > 0 && <ul aria-label={term('Missing calculation inputs')} className="space-y-1 text-sm text-red-800">
+              {missingInputs.map(issue => <li key={`${issue.kind}:${issue.id}`} id={`skylight-issue-${issue.kind}-${issue.id}`}>
+                <button type="button" onClick={() => focusInput(issue)} className="min-h-11 w-full rounded-md px-2 py-2 text-start font-semibold underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-800">
+                  {term(issue.kind === 'price' ? 'Enter a unit price for {item}.' : 'Enter a quantity for {item}.', { item: locale === 'ar' ? issue.labelAr : issue.label })}
+                </button>
+              </li>)}
+            </ul>}
             {notice && <p className="text-sm font-semibold text-green-900">{term(notice)}</p>}
             <div className="flex flex-wrap gap-3">
               <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save')}>{term(busy ? 'Saving…' : 'Save calculation draft')}</button>

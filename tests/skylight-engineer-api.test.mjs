@@ -26,9 +26,10 @@ const engineerId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const openingId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const otherId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const jobId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const snapshotEngine = modules({})('lib/skylight-engine/snapshot');
 
 function fixture({ role = 'Project Engineer', assigned = engineerId, authError = null, stage = 'quotation',
-  signed = false, pricePending = true, rpcError = null, validateError = null, additional = null, archived = null } = {}) {
+  signed = false, pricePending = true, rpcError = null, validateError = null, additional = null, archived = null, realEngine = false } = {}) {
   const calls = [], validationCalls = [], reads = [];
   const project = { id: projectId, project_name: 'Atrium', project_number: 'PRJ-SKYLIGHT',
     project_engineer_id: assigned, created_by: otherId, branch: 'Karkh', governorate: null,
@@ -86,15 +87,16 @@ function fixture({ role = 'Project Engineer', assigned = engineerId, authError =
     '@/lib/supabase/config': { hasSupabaseServiceRoleKey: () => true },
     '@/lib/supabase/admin': { createAdminClient: () => admin },
     '@/lib/skylight-engine/snapshot': {
+      SkylightIncompletePricingError: snapshotEngine.SkylightIncompletePricingError,
       validateSkylightSnapshot(value) {
         validationCalls.push({ kind: 'draft', value });
         if (validateError) throw new Error(validateError);
-        return canonicalSnapshot;
+        return realEngine ? snapshotEngine.validateSkylightSnapshot(value) : canonicalSnapshot;
       },
       calculateSnapshotSellingPrice(value) {
         validationCalls.push({ kind: 'complete', value });
         if (validateError) throw new Error(validateError);
-        return { snapshot: canonicalSnapshot, sellingPriceIqd: 2_400_000, engineVersion: '53' };
+        return realEngine ? snapshotEngine.calculateSnapshotSellingPrice(value) : { snapshot: canonicalSnapshot, sellingPriceIqd: 2_400_000, engineVersion: '53' };
       },
     },
   });
@@ -108,6 +110,26 @@ function fixture({ role = 'Project Engineer', assigned = engineerId, authError =
   const get = (query = `?projectId=${projectId}&openingId=${openingId}`) => route.GET(new Request(`http://localhost:3003/api/skylight-calculations${query}`));
   return { tables, calls, validationCalls, reads, post, get, canonicalSnapshot, load };
 }
+
+test('missing base prices return corrective fields while the same real design remains saveable as a draft', async () => {
+  const x = fixture({ realEngine: true });
+  const snapshot = snapshotEngine.defaultSkylightSnapshot();
+  snapshot.project.screwCount = 1;
+  snapshot.currency.iqdPerUsd = '1700';
+  const before = structuredClone(snapshot);
+  const complete = await x.post({ snapshot });
+  assert.equal(complete.status, 400);
+  assert.equal(complete.body.error, 'Complete all skylight quantities and prices before updating the quotation.');
+  assert.deepEqual(complete.body.missingInputs.map(({ id, kind }) => ({ id, kind })), [
+    { id: 'curbConcrete', kind: 'price' }, { id: 'curbCapping', kind: 'price' }, { id: 'curbFlashing', kind: 'price' },
+  ]);
+  assert.equal(x.calls.some(call => call.name === 'complete_skylight_calculation'), false);
+  const saved = await x.post({ action: 'save', snapshot });
+  assert.equal(saved.status, 200);
+  const write = x.calls.find(call => call.name === 'save_skylight_calculation');
+  assert.deepEqual(write.args.p_snapshot, before);
+  assert.deepEqual(snapshot, before);
+});
 
 test('assigned engineer sees one skylight context without the commercial quotation', async () => {
   const x = fixture();

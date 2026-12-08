@@ -15,7 +15,7 @@ function load(url) {
   return exports;
 }
 
-const { defaultSkylightSnapshot, validateSkylightSnapshot, calculateSnapshotSellingPrice } = load(new URL("../src/lib/skylight-engine/snapshot.ts", import.meta.url));
+const { defaultSkylightSnapshot, validateSkylightSnapshot, calculateSnapshotSellingPrice, SkylightIncompletePricingError } = load(new URL("../src/lib/skylight-engine/snapshot.ts", import.meta.url));
 const { mullionSection, pressureSection, capSection } = load(new URL("../src/lib/skylight-engine/profile-sections.ts", import.meta.url));
 const { area } = load(new URL("../src/lib/skylight-engine/geometry.ts", import.meta.url));
 
@@ -75,6 +75,36 @@ test("completion rejects missing quantities, missing prices, negative prices and
   huge.prices.other = "1000000000000";
   huge.currency.iqdPerUsd = "1000000000";
   assert.throws(() => calculateSnapshotSellingPrice(huge), /supported range/);
+});
+
+test("incomplete base prices identify the actual fields without assuming a zero price", () => {
+  const snapshot = fixture();
+  for (const id of ["curbConcrete", "curbCapping", "curbFlashing"]) delete snapshot.prices[id];
+  const before = structuredClone(snapshot);
+  assert.deepEqual(validateSkylightSnapshot(snapshot), snapshot);
+  assert.throws(() => calculateSnapshotSellingPrice(snapshot), error => {
+    assert.ok(error instanceof SkylightIncompletePricingError);
+    assert.deepEqual(error.missingInputs.map(({ id, kind }) => ({ id, kind })), [
+      { id: "curbConcrete", kind: "price" },
+      { id: "curbCapping", kind: "price" },
+      { id: "curbFlashing", kind: "price" },
+    ]);
+    assert.ok(error.missingInputs.every(issue => issue.label && /[\u0600-\u06ff]/.test(issue.labelAr)));
+    return true;
+  });
+  assert.deepEqual(snapshot, before);
+});
+
+test("completion distinguishes missing screw quantities from missing unit prices", () => {
+  const snapshot = fixture();
+  delete snapshot.project.screwCount;
+  delete snapshot.prices.screws;
+  assert.throws(() => calculateSnapshotSellingPrice(snapshot), error => {
+    assert.deepEqual(error.missingInputs.map(({ id, kind }) => ({ id, kind })), [
+      { id: "screws", kind: "quantity" }, { id: "screws", kind: "price" },
+    ]);
+    return true;
+  });
 });
 
 test("invalid design enums, non-finite measurements and unsupported engine versions are rejected", () => {

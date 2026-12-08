@@ -11,7 +11,7 @@ import { calculate, cutNames, fmt, heightNames, memberName, openingNames, shapeN
 import { configurationIssue } from "@/lib/skylight-engine/roof-layout";
 import { applyCatalogPrices, compareGlassQuotes, quoteQuantities, setGlassPrice } from "@/lib/skylight-engine/pricing";
 import { convertUsdToIqd } from "@/lib/skylight-engine/currency";
-import { defaultSkylightSnapshot, type SkylightDesignSnapshot } from "@/lib/skylight-engine/snapshot";
+import { defaultSkylightSnapshot, type SkylightDesignSnapshot, type SkylightInputIssue } from "@/lib/skylight-engine/snapshot";
 import { applySystem, skylightSystems } from "@/lib/skylight-engine/skylight-systems";
 import { curbMaterials, curbSpec } from "@/lib/skylight-engine/curb";
 import { memberInclination } from "@/lib/skylight-engine/angles";
@@ -26,6 +26,7 @@ type StudioProps = {
   onSnapshotChange?: (snapshot: SkylightDesignSnapshot) => void;
   projectLabel?: string;
   completionSlot?: ReactNode;
+  inputIssues?: SkylightInputIssue[];
 };
 
 const fieldClass = "ss-field";
@@ -42,7 +43,7 @@ function StockCutPlan({ label, plan }: { label: string; plan: StockPlan }) {
   </details>;
 }
 
-export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel, completionSlot }: StudioProps) {
+export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel, completionSlot, inputIssues = [] }: StudioProps) {
   const ready = useSyncExternalStore(subscribeReady, clientReady, serverReady);
   const [snapshot, setSnapshot] = useState<SkylightDesignSnapshot>(() => initialSnapshot ?? defaultSkylightSnapshot());
   const [view, setView] = useState<"3d" | "2d" | "section">("3d");
@@ -51,6 +52,8 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
   const [panePage, setPanePage] = useState(0);
   const [exportError, setExportError] = useState("");
   const { project, company, prices, currency, glassOption } = snapshot;
+  const missingPrices = new Set(inputIssues.filter(issue => issue.kind === 'price').map(issue => issue.id));
+  const missingQuantities = new Set(inputIssues.filter(issue => issue.kind === 'quantity').map(issue => issue.id));
   useEffect(() => { onSnapshotChange?.(snapshot); }, [snapshot, onSnapshotChange]);
 
   const result = useMemo(() => {
@@ -164,7 +167,7 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
 
     <section className="ss-panel ss-materials" aria-labelledby="ss-materials-title">
       <div className="ss-section-heading"><div><h2 id="ss-materials-title">الكميات والتسعير</h2><p>الأسعار بالدولار. المبالغ اليدوية تُضاف مرة واحدة، وأسعار الروطات تتبع قاعدة القص الأصلية.</p></div><Button variant="outline" onClick={() => setSnapshot(current => ({ ...current, prices: applyCatalogPrices(current.prices), glassOption: current.glassOption === "laminated" ? "laminated" : "standard" }))}>إعادة تطبيق التسعيرة</Button></div>
-      {design && quote ? <div className="ss-table-scroll"><table><thead><tr><th>البند</th><th>الكمية المحسوبة</th><th>كمية التسعير</th><th>سعر الوحدة USD</th><th>المبلغ USD</th></tr></thead><tbody>{design.rows.map((row, index) => <tr key={row.id}><th scope="row"><span dir="ltr">{row.label}</span><small>{row.ar}</small><details><summary>أساس الحساب</summary><p>{row.basis}</p></details></th><td>{row.id === "screws" ? <input data-testid="skylight-screws" aria-label="عدد البراغي Screws" type="number" min="0" max="1000000" step="1" value={numberValue(project.screwCount)} placeholder="العدد مطلوب" onChange={event => patchProject({ screwCount: event.target.value === "" ? undefined : Number(event.target.value) })} /> : row.unit === "USD" ? "مبلغ يدوي" : row.value === null ? "يحتاج إعداداً" : <span dir="ltr">{fmt(row.value, row.unit === "pcs" ? 0 : 3)} {row.unit}</span>}</td><td dir="ltr">{quote.lines[index].quantity === null ? "—" : `${fmt(quote.lines[index].quantity!, row.unit === "pcs" ? 0 : 3)} ${row.unit === "USD" ? "" : row.unit}`}</td><td><input data-testid={`price-${row.id}`} aria-label={`سعر ${row.label}`} type="number" min="0" max="1000000000000" step="0.01" inputMode="decimal" value={effectivePrices[row.id] ?? ""} placeholder="أدخل السعر" onChange={event => updatePrice(row.id, event.target.value)} /></td><td dir="ltr">{quote.lines[index].amount === null ? "—" : fmt(quote.lines[index].amount!, 2)}</td></tr>)}</tbody></table></div> : <p className="ss-muted">صحّح التصميم لإظهار الكميات.</p>}
+      {design && quote ? <div className="ss-table-scroll"><table><thead><tr><th>البند</th><th>الكمية المحسوبة</th><th>كمية التسعير</th><th>سعر الوحدة USD</th><th>المبلغ USD</th></tr></thead><tbody>{design.rows.map((row, index) => <tr key={row.id}><th scope="row"><span dir="ltr">{row.label}</span><small>{row.ar}</small><details><summary>أساس الحساب</summary><p>{row.basis}</p></details></th><td>{row.id === "screws" ? <input id="skylight-quantity-screws" data-testid="skylight-screws" aria-invalid={missingQuantities.has("screws") || undefined} aria-describedby={missingQuantities.has("screws") ? "skylight-issue-quantity-screws" : undefined} aria-label="عدد البراغي Screws" type="number" min="0" max="1000000" step="1" value={numberValue(project.screwCount)} placeholder="العدد مطلوب" onChange={event => patchProject({ screwCount: event.target.value === "" ? undefined : Number(event.target.value) })} /> : row.unit === "USD" ? "مبلغ يدوي" : row.value === null ? "يحتاج إعداداً" : <span dir="ltr">{fmt(row.value, row.unit === "pcs" ? 0 : 3)} {row.unit}</span>}</td><td dir="ltr">{quote.lines[index].quantity === null ? "—" : `${fmt(quote.lines[index].quantity!, row.unit === "pcs" ? 0 : 3)} ${row.unit === "USD" ? "" : row.unit}`}</td><td><input id={`skylight-price-${row.id}`} data-testid={`price-${row.id}`} aria-invalid={missingPrices.has(row.id) || undefined} aria-describedby={missingPrices.has(row.id) ? `skylight-issue-price-${row.id}` : undefined} aria-label={`سعر ${row.label}`} type="number" min="0" max="1000000000000" step="0.01" inputMode="decimal" value={effectivePrices[row.id] ?? ""} placeholder="أدخل السعر" onChange={event => updatePrice(row.id, event.target.value)} /></td><td dir="ltr">{quote.lines[index].amount === null ? "—" : fmt(quote.lines[index].amount!, 2)}</td></tr>)}</tbody></table></div> : <p className="ss-muted">صحّح التصميم لإظهار الكميات.</p>}
     </section>
 
     {design && <>

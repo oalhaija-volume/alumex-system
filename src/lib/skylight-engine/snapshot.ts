@@ -5,6 +5,23 @@ import { skylightSystems } from "./skylight-systems";
 
 export const SKYLIGHT_ENGINE_VERSION = "53" as const;
 
+export type SkylightInputIssue = {
+  id: string;
+  kind: "price" | "quantity";
+  label: string;
+  labelAr: string;
+};
+
+export class SkylightIncompletePricingError extends Error {
+  readonly missingInputs: SkylightInputIssue[];
+
+  constructor(missingInputs: SkylightInputIssue[]) {
+    super("Complete all skylight quantities and prices before updating the quotation.");
+    this.name = "SkylightIncompletePricingError";
+    this.missingInputs = missingInputs;
+  }
+}
+
 /** One design and one selling price for one physical skylight. */
 export type SkylightDesignSnapshot = {
   engineVersion: typeof SKYLIGHT_ENGINE_VERSION;
@@ -118,7 +135,16 @@ export function calculateSnapshotSellingPrice(value: unknown): {
   const design = calculate(snapshot.project, snapshot.company);
   const prices = snapshot.glassOption === "custom" ? snapshot.prices : setGlassPrice(snapshot.prices, snapshot.glassOption);
   const quote = quoteQuantities(design.rows, prices, design.company.waste);
-  if (!quote.complete) throw new Error("Complete all skylight quantities and prices before updating the quotation.");
+  if (!quote.complete) {
+    const missingInputs: SkylightInputIssue[] = [];
+    for (const [index, line] of quote.lines.entries()) {
+      if (line.amount !== null) continue;
+      const label = { id: line.id, label: line.label, labelAr: design.rows[index].ar };
+      if (line.quantity === null) missingInputs.push({ ...label, kind: "quantity" });
+      if (line.rate === null) missingInputs.push({ ...label, kind: "price" });
+    }
+    throw new SkylightIncompletePricingError(missingInputs);
+  }
   if (quote.total <= 0) throw new Error("The skylight selling price must be greater than zero.");
   const converted = convertUsdToIqd(quote.total, snapshot.currency.iqdPerUsd);
   if (converted.error === "rate") throw new Error("Enter a valid IQD exchange rate before updating the quotation.");

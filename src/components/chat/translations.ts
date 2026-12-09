@@ -1,7 +1,7 @@
 const en = {
   title: "Employee chat", close: "Close chat", back: "Conversations", newChat: "New conversation",
-  searchConversations: "Search conversations", selectConversation: "Choose a conversation to start messaging", employeeChannel: "Alumex team channel", today: "Today", yesterday: "Yesterday",
-  search: "Search permitted colleagues", empty: "No conversations yet.", noContacts: "No permitted colleagues found. Contact an administrator to request access.",
+  searchConversations: "Search conversations", selectConversation: "Choose a conversation to start messaging", employeeChannel: "Alumex team channel", systemSupport: "System support", today: "Today", yesterday: "Yesterday",
+  search: "Search permitted colleagues", empty: "No conversations yet. Start a new chat; Admin support is available automatically.", noContacts: "No matching contacts found. Active Admin accounts are available automatically for system support; try another name.",
   notice: "Company communication channel. Authorized administrators can review messages and attachments.",
   loading: "Loading…", reconnecting: "Reconnecting…", unavailable: "Chat is unavailable. Please retry.", retry: "Retry", failed: "Message failed", sending: "Sending…",
   send: "Send", sent: "Sent", read: "Read", message: "Message", attachment: "Attach PDF or JPEG", remove: "Remove attachment",
@@ -17,8 +17,8 @@ const en = {
 } as const;
 const ar: Record<keyof typeof en, string> = {
   title: "محادثات الموظفين", close: "إغلاق المحادثة", back: "المحادثات", newChat: "محادثة جديدة",
-  searchConversations: "البحث في المحادثات", selectConversation: "اختر محادثة لبدء المراسلة", employeeChannel: "قناة فريق ألومكس", today: "اليوم", yesterday: "أمس",
-  search: "البحث عن الزملاء المسموح بمراسلتهم", empty: "لا توجد محادثات بعد.", noContacts: "لا يوجد زملاء مسموح بمراسلتهم. تواصل مع مسؤول النظام لطلب الصلاحية.",
+  searchConversations: "البحث في المحادثات", selectConversation: "اختر محادثة لبدء المراسلة", employeeChannel: "قناة فريق ألومكس", systemSupport: "دعم النظام", today: "اليوم", yesterday: "أمس",
+  search: "البحث عن الزملاء المسموح بمراسلتهم", empty: "لا توجد محادثات بعد. ابدأ محادثة جديدة؛ التواصل مع مسؤول النظام متاح تلقائياً.", noContacts: "لا توجد جهات اتصال مطابقة. حسابات مسؤولي النظام النشطة متاحة تلقائياً لدعم النظام؛ جرّب اسماً آخر.",
   notice: "قناة تواصل خاصة بالشركة. يمكن للمسؤولين المخولين مراجعة الرسائل والمرفقات.",
   loading: "جارٍ التحميل…", reconnecting: "جارٍ إعادة الاتصال…", unavailable: "المحادثات غير متاحة. يرجى إعادة المحاولة.", retry: "إعادة المحاولة", failed: "تعذر إرسال الرسالة", sending: "جارٍ الإرسال…",
   send: "إرسال", sent: "تم الإرسال", read: "مقروءة", message: "الرسالة", attachment: "إرفاق ملف PDF أو صورة JPEG", remove: "إزالة المرفق",

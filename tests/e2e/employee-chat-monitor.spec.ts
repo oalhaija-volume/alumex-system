@@ -49,7 +49,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar') {
   const errors: string[] = [], unexpected: string[] = [], monitoring: URL[] = [], mutations: Record<string, unknown>[] = [];
   const state = {
     employees,
-    contacts: [] as { user_low: string; user_high: string }[],
+    contacts: [{ user_low: employeeOne, user_high: monitorId }] as { user_low: string; user_high: string }[],
     monitors: [{ user_id: monitorId }],
     limits: { fileBytes: 3145728, voiceBytes: 3145728, voiceSeconds: 120 },
   };
@@ -117,6 +117,12 @@ for (const locale of ['en', 'ar'] as const) {
   test(`chat settings manage mutual contacts and explicit monitoring (${locale})`, async ({ page, context }) => {
     const fixture = await mount(page, context, locale), ar = locale === 'ar';
     await page.getByRole('button', { name: ar ? 'صلاحيات التواصل والإعدادات' : 'Contact permissions & settings', exact: true }).click();
+    await expect(page.getByText(ar ? 'محادثة الدعم مع مسؤول النظام متاحة تلقائياً في الاتجاهين.' : 'Admin support chat is automatic in both directions.', { exact: false })).toBeVisible();
+    for (const name of [ar ? 'الموظف الأول' : 'First employee', ar ? 'الموظف الثاني' : 'Second employee']) {
+      await expect(page.getByRole('combobox', { name, exact: true }).getByRole('option', { name: /Selected Administrator/ })).toHaveCount(0);
+    }
+    await expect(page.getByRole('checkbox', { name: /Selected Administrator/ })).toBeChecked();
+    await expect(page.getByRole('button', { name: ar ? 'إلغاء التواصل' : 'Revoke contact', exact: true })).toHaveCount(0);
     await page.getByRole('combobox', { name: ar ? 'الموظف الأول' : 'First employee', exact: true }).selectOption(employeeOne);
     await page.getByRole('combobox', { name: ar ? 'الموظف الثاني' : 'Second employee', exact: true }).selectOption(employeeTwo);
     await expect(page.getByRole('option', { name: /Company Owner/ })).toHaveCount(0);

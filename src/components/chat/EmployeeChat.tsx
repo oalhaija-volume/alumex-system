@@ -376,7 +376,7 @@ export function EmployeeChat() {
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               {choosing ? contactsLoading ? <p role="status" className="px-4 py-6 text-sm text-muted">{copy.loading}</p> : contacts.length ? contacts.map(contact => <button key={contact.id} disabled={loading}
                 className="flex min-h-20 w-full items-center gap-3 border-b border-border/60 px-4 py-3 text-start hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-material-primary disabled:opacity-50" onClick={() => void start(contact.id)}>
-                <span aria-hidden="true" className={avatar}>{initials(contact.full_name)}</span><span className="min-w-0"><span className="block truncate text-sm font-semibold">{contact.full_name}</span><span className="mt-1 block text-xs text-muted">{term(contact.role)}</span></span>
+                <span aria-hidden="true" className={avatar}>{initials(contact.full_name)}</span><span className="min-w-0"><span className="block truncate text-sm font-semibold">{contact.full_name}</span><span className="mt-1 block text-xs text-muted">{term(contact.role)}{contact.role === "Admin" ? ` · ${copy.systemSupport}` : ""}</span></span>
               </button>) : <p className="px-4 py-6 text-sm leading-relaxed text-muted">{copy.noContacts}</p>
                 : filteredConversations.length ? filteredConversations.map(item => <button key={item.id} aria-current={selected === item.id ? "true" : undefined}
                   className={`flex min-h-20 w-full items-center gap-3 border-b border-border/60 px-4 py-3 text-start focus-visible:outline-2 focus-visible:outline-material-primary ${selected === item.id ? "bg-material-primary-container/60" : "hover:bg-surface-muted"}`}

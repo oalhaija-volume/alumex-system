@@ -26,9 +26,10 @@ const copy = {
     empty: 'No conversations match. Try another employee or a wider date range.',
     select: 'Choose a conversation to review its saved history.', older: 'Load older messages',
     more: 'More conversations', previous: 'Previous page', emptyHistory: 'No messages in this date range.',
-    mutual: 'Contact permissions are mutual. Employees can only start or send messages to explicitly allowed contacts. Revoking permission blocks new messages immediately and retains access to existing history. Company Owner accounts cannot be contacts.',
+    support: 'Admin support chat is automatic in both directions. Active Admin accounts and employees can contact each other without contact setup.',
+    mutual: 'Additional employee-to-employee permissions are mutual. Revoking a pair blocks new messages between those employees and retains existing history. Company Owner accounts remain hidden.',
     first: 'First employee', second: 'Second employee', choose: 'Choose an employee', allow: 'Allow contact', revoke: 'Revoke contact',
-    noContacts: 'No contact pairs are enabled.', contacts: 'Allowed contact pairs',
+    noContacts: 'No additional employee pairs are enabled. Admin support is already available.', contacts: 'Additional employee contact pairs',
     monitors: 'Monitoring permission', monitorHelp: 'Selected employees can review every conversation and attachment. They do not become participants. Only active Admin accounts can change these settings.',
     limits: 'Upload and recording limits', fileLimit: 'PDF / JPEG limit (KiB)', voiceLimit: 'Voice-note limit (KiB)', duration: 'Voice-note duration (seconds)', save: 'Save limits',
     limitHelp: '1 KiB = 1,024 bytes. Maximum upload size: 3,584 KiB (3.5 MiB); maximum voice duration: 300 seconds. Existing attachments remain readable.',
@@ -43,9 +44,10 @@ const copy = {
     empty: 'لا توجد محادثات مطابقة. جرّب موظفاً آخر أو نطاق تواريخ أوسع.',
     select: 'اختر محادثة لمراجعة سجلها المحفوظ.', older: 'تحميل رسائل أقدم',
     more: 'محادثات إضافية', previous: 'الصفحة السابقة', emptyHistory: 'لا توجد رسائل ضمن نطاق التواريخ.',
-    mutual: 'صلاحيات التواصل متبادلة. لا يمكن للموظفين بدء المحادثات أو إرسال الرسائل إلا لجهات الاتصال المسموح بها صراحةً. إلغاء الصلاحية يمنع الرسائل الجديدة فوراً مع الاحتفاظ بإمكانية قراءة السجل السابق. لا يمكن إضافة حسابات مالك الشركة إلى جهات الاتصال.',
+    support: 'محادثة الدعم مع مسؤول النظام متاحة تلقائياً في الاتجاهين. يمكن لمسؤولي النظام والموظفين ذوي الحسابات النشطة التواصل دون إعداد جهات اتصال.',
+    mutual: 'صلاحيات التواصل الإضافية بين الموظفين متبادلة. إلغاء الصلاحية يمنع الرسائل الجديدة بين الموظفين مع الاحتفاظ بالسجل السابق. تبقى حسابات مالك الشركة مخفية.',
     first: 'الموظف الأول', second: 'الموظف الثاني', choose: 'اختر موظفاً', allow: 'السماح بالتواصل', revoke: 'إلغاء التواصل',
-    noContacts: 'لم يتم تفعيل أي جهات اتصال.', contacts: 'جهات الاتصال المسموح بها',
+    noContacts: 'لم يتم تفعيل تواصل إضافي بين الموظفين. محادثة الدعم مع مسؤول النظام متاحة بالفعل.', contacts: 'جهات التواصل الإضافية بين الموظفين',
     monitors: 'صلاحية مراقبة المحادثات', monitorHelp: 'يمكن للموظفين المحددين مراجعة جميع المحادثات والمرفقات دون الانضمام إليها. يمكن لحسابات المدير النشطة فقط تغيير هذه الإعدادات.',
     limits: 'حدود الرفع والتسجيل', fileLimit: 'حد PDF / JPEG (KiB)', voiceLimit: 'حد التسجيل الصوتي (KiB)', duration: 'مدة التسجيل الصوتي (بالثواني)', save: 'حفظ الحدود',
     limitHelp: 'كل KiB يساوي 1,024 بايت. الحد الأقصى للرفع 3,584 KiB ‏(3.5 MiB)، وللتسجيل 300 ثانية. تبقى المرفقات السابقة متاحة للقراءة.',
@@ -201,31 +203,34 @@ function ContactSettings() {
   if (error && !data) return <ErrorNotice error={error} retry={reload}/>;
   if (!data) return null;
   const employees = data.employees.filter(person => person.role !== 'Company Owner');
-  const names = new Map(data.employees.map(person => [person.id, person.full_name || person.id]));
+  const pairEmployees = employees.filter(person => person.role !== 'Admin');
+  const pairEmployeeIds = new Set(pairEmployees.map(person => person.id));
+  const manualContacts = data.contacts.filter(pair => pairEmployeeIds.has(pair.user_low) && pairEmployeeIds.has(pair.user_high));
+  const names = new Map(employees.map(person => [person.id, person.full_name || person.id]));
   return <div className="space-y-5">
-    <p className="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-900">{text.mutual}</p>
+    <div className="rounded-md border border-blue-200 bg-blue-50 p-4 text-sm leading-6 text-blue-900"><p className="font-semibold">{text.support}</p><p className="mt-2">{text.mutual}</p></div>
     {actionError && <p role="alert" className="rounded-md bg-red-50 p-4 text-sm text-red-700">{errorMessage(actionError)}</p>}
     {notice && <p role="status" className="rounded-md bg-green-50 p-4 text-sm text-green-800">{notice}</p>}
     <section className={`${card} space-y-5`}>
       <h2 className="text-lg font-semibold">{text.contacts}</h2>
       <form className="grid items-end gap-4 sm:grid-cols-2" onSubmit={event => { event.preventDefault(); void update({ action: 'contact', firstId: first, secondId: second, allowed: true }); }}>
         <div className="min-w-0 text-sm font-medium"><label htmlFor="chat-contact-first">{text.first}</label><select id="chat-contact-first" required value={first} onChange={event => { setFirst(event.target.value); if (event.target.value === second) setSecond(''); }} className={field}>
-          <option value="">{text.choose}</option>{employees.map(person => <option key={person.id} value={person.id}>{person.full_name || person.id} · {term(person.role)}</option>)}
+          <option value="">{text.choose}</option>{pairEmployees.map(person => <option key={person.id} value={person.id}>{person.full_name || person.id} · {term(person.role)}</option>)}
         </select></div>
         <div className="min-w-0 text-sm font-medium"><label htmlFor="chat-contact-second">{text.second}</label><select id="chat-contact-second" required value={second} onChange={event => setSecond(event.target.value)} className={field}>
-          <option value="">{text.choose}</option>{employees.filter(person => person.id !== first).map(person => <option key={person.id} value={person.id}>{person.full_name || person.id} · {term(person.role)}</option>)}
+          <option value="">{text.choose}</option>{pairEmployees.filter(person => person.id !== first).map(person => <option key={person.id} value={person.id}>{person.full_name || person.id} · {term(person.role)}</option>)}
         </select></div>
         <button type="submit" disabled={busy || !first || !second || first === second} className={`${button} sm:col-span-2 sm:justify-self-start`}>{busy ? text.working : text.allow}</button>
       </form>
-      {!data.contacts.length && <p className="text-sm text-slate-600">{text.noContacts}</p>}
-      <ul className="space-y-3">{data.contacts.map(pair => <li key={`${pair.user_low}:${pair.user_high}`} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
+      {!manualContacts.length && <p className="text-sm text-slate-600">{text.noContacts}</p>}
+      <ul className="space-y-3">{manualContacts.map(pair => <li key={`${pair.user_low}:${pair.user_high}`} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
         <span className="min-w-0 break-words text-sm [overflow-wrap:anywhere]">{names.get(pair.user_low) || text.unknown} · {names.get(pair.user_high) || text.unknown}</span>
         <button type="button" disabled={busy} className={secondary} onClick={() => void update({ action: 'contact', firstId: pair.user_low, secondId: pair.user_high, allowed: false })}>{text.revoke}</button>
       </li>)}</ul>
     </section>
     <section className={`${card} space-y-4`}>
       <h2 className="text-lg font-semibold">{text.monitors}</h2><p className="text-sm leading-6 text-slate-600">{text.monitorHelp}</p>
-      <div className="grid gap-2 sm:grid-cols-2">{data.employees.map(person => <label key={person.id} className="flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-md border border-slate-200 p-3 text-sm">
+      <div className="grid gap-2 sm:grid-cols-2">{employees.map(person => <label key={person.id} className="flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-md border border-slate-200 p-3 text-sm">
         <input type="checkbox" className="h-5 w-5 shrink-0 accent-blue-600" disabled={busy} checked={data.monitors.some(monitor => monitor.user_id === person.id)} onChange={event => void update({ action: 'monitor', userId: person.id, allowed: event.target.checked })}/>
         <span className="min-w-0 break-words [overflow-wrap:anywhere]">{person.full_name || person.id}<span className="mt-1 block text-xs text-slate-600">{term(person.role)}</span></span>
       </label>)}</div>

@@ -64,8 +64,11 @@ async function mount(page:Page,context:BrowserContext,locale:'en'|'ar',kind:'ori
 
 for(const locale of['en','ar']as const)for(const kind of['original','revision']as const)test(`${locale}: Indoor Sales prints the ${kind} contract before payment and records its paper signature`,async({page,context},testInfo)=>{
  const x=await mount(page,context,locale,kind),paper=page.locator('.commercial-document');
- await page.getByRole('button',{name:x.term('Print contract'),exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as unknown as ProbeWindow).__paperPrints.length)).toBe(1);
+ const printButton=page.getByRole('button',{name:x.term(kind==='original'?'Print for client signature':'Print contract'),exact:true});
+ await expect(printButton).toBeEnabled();await printButton.click();await expect.poll(()=>page.evaluate(()=>(window as unknown as ProbeWindow).__paperPrints.length)).toBe(1);
  const printed=await page.evaluate(()=>(window as unknown as ProbeWindow).__paperPrints[0]);expect(printed).toContain(kind==='original'?'THE COMPLETE ORIGINAL CONTRACT':'THE COMPLETE REVISED CONTRACT');expect(printed).not.toContain('PRIVATE WORKSPACE CONTROLS');expect(x.posts).toEqual([]);
+ expect(x.flow).toEqual(x.before);expect(x.documentRevision.signed_at).toBeNull();
+ await expect(page.locator('[data-finance-contract-print] [data-contract-signature-space]')).toHaveCount(1);
  await page.emulateMedia({media:'print'});await expect(page.locator('[data-finance-contract-print]')).toBeVisible();await expect(page.locator('#root')).not.toBeVisible();await page.emulateMedia({media:'screen'});await page.evaluate(()=>dispatchEvent(new Event('afterprint')));await expect(page.locator('[data-finance-contract-print]')).toHaveCount(0);
  const scope=kind==='revision'?page.getByRole('region',{name:x.term('Contract revision review'),exact:true}):page;
  await scope.getByRole('button',{name:x.term('Client signed hard copy'),exact:true}).click();
@@ -73,18 +76,18 @@ for(const locale of['en','ar']as const)for(const kind of['original','revision']a
  await scope.getByRole('textbox',{name:x.term('Client signer’s full name'),exact:true}).fill('Paper client signer');await expect(save).toBeDisabled();
  await scope.getByRole('checkbox',{name:x.term('I confirm the client has signed the complete printed contract shown above.'),exact:true}).check();await expect(save).toBeEnabled();
  await page.screenshot({path:testInfo.outputPath(`${locale}-${kind}-paper-ready.png`),fullPage:true});await save.click();await expect(save).toHaveCount(0);expect(x.posts).toHaveLength(1);
- if(kind==='original'){expect(x.flow.stage).toBe('signed');await expect(page.getByText(x.term('Signed contract saved. Finance must confirm the first payment before this project moves to Operations.'),{exact:true})).toBeVisible();}else expect(x.flow).toEqual(x.before);
+ if(kind==='original'){expect(x.flow.stage).toBe('signed');await expect(page.getByRole('button',{name:x.term('Print for client signature'),exact:true})).toHaveCount(0);await expect(page.getByText(x.term('Signed contract saved. Finance must confirm the first payment before this project moves to Operations.'),{exact:true})).toBeVisible();}else expect(x.flow).toEqual(x.before);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await expect(paper).toContainText('Paper client signer');expect(x.errors).toEqual([]);expect(x.unexpected).toEqual([]);
 });
 
 for(const role of['Admin','Sales Manager','Company Owner']as const)for(const kind of['original','revision']as const)test(`${role} retains digital-only ${kind} signing and cannot print with the Indoor Sales exception`,async({page,context})=>{
- const x=await mount(page,context,'en',kind,role);await expect(page.getByRole('button',{name:'Print contract',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Client signed hard copy',exact:true})).toHaveCount(0);await expect(page.locator('canvas')).toHaveCount(1);
+ const x=await mount(page,context,'en',kind,role);await expect(page.getByRole('button',{name:'Print contract',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Print for client signature',exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Client signed hard copy',exact:true})).toHaveCount(0);await expect(page.locator('canvas')).toHaveCount(1);
  await page.emulateMedia({media:'print'});await expect(page.locator('.commercial-document')).not.toBeVisible();await page.emulateMedia({media:'screen'});expect(x.posts).toEqual([]);expect(x.errors).toEqual([]);expect(x.unexpected).toEqual([]);
 });
 
 for(const locale of['en','ar']as const)test(`${locale}: Indoor Sales prints the unsigned source-pdf-2027 contract before payment with complete stationery`,async({page,context},testInfo)=>{
  test.setTimeout(60000);const x=await mount(page,context,locale,'original','Indoor Sales',true);await expect(page.locator('[data-agreement-page]')).toHaveCount(7);
- await page.getByRole('button',{name:x.term('Print contract'),exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as unknown as ProbeWindow).__paperPrints.length)).toBe(1);
+ await page.getByRole('button',{name:x.term('Print for client signature'),exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as unknown as ProbeWindow).__paperPrints.length)).toBe(1);
  await page.emulateMedia({media:'print'});const portal=page.locator('[data-finance-contract-print]');await expect(portal).toBeVisible();await expect(portal.locator('.commercial-document')).toHaveCount(1);await expect(portal.locator('[data-agreement-page]')).toHaveCount(7);await expect(page.locator('#root')).not.toBeVisible();
  await expect(portal.locator('[data-agreement-company-signature]')).toContainText('PAPER COMPANY SIGNER');expect(await portal.locator('[data-agreement-page]').evaluateAll(pages=>pages.every(element=>element.scrollWidth<=element.clientWidth+2))).toBe(true);
  const path=testInfo.outputPath(`${locale}-unsigned-paper-source-contract.pdf`);await page.pdf({path,printBackground:true,preferCSSPageSize:true});const pdf=await PDFDocument.load(readFileSync(path));expect(pdf.getPageCount()).toBeGreaterThanOrEqual(7);expect(pdf.getPageCount()).toBeLessThanOrEqual(9);

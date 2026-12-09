@@ -45,7 +45,7 @@ function ReadyDocument({ request, onReady, onError }: { request: PrintRequest; o
   return <div ref={documentRoot}><SavedContract contract={request.contract} signedAt={request.signedAt} evidence={request.evidence} payment={request.payment} documentRevision={request.documentRevision}/></div>;
 }
 
-export function FinanceContractPrintButton({ contract, signedAt, evidence, payment, documentRevision, disabled = false }: ContractPrintData & { disabled?: boolean }) {
+export function FinanceContractPrintButton({ contract, signedAt, evidence, payment, documentRevision, disabled = false, label = 'Print contract' }: ContractPrintData & { disabled?: boolean; label?: string }) {
   const { term, direction, locale } = useI18n();
   const [request, setRequest] = useState<PrintRequest | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -104,7 +104,7 @@ export function FinanceContractPrintButton({ contract, signedAt, evidence, payme
   }
 
   return <>
-    <button type="button" disabled={preparing || disabled} aria-busy={preparing || undefined} onClick={print} className={`${secondary} print:hidden`}>{term(preparing ? 'Preparing print…' : 'Print contract')}</button>
+    <button type="button" disabled={preparing || disabled} aria-busy={preparing || undefined} onClick={print} className={`${secondary} print:hidden`}>{term(preparing ? 'Preparing print…' : label)}</button>
     {error && <p role="alert" className="w-full text-sm text-red-800 print:hidden">{term(error)}</p>}
     {request && createPortal(<section className={`${styles.document} finance-contract-print-document`} data-finance-contract-print aria-hidden="true" dir={direction} lang={locale}>
       <PrintBoundary key={request.id} onError={failed}><Suspense fallback={null}><ReadyDocument request={request} onReady={ready} onError={failed}/></Suspense></PrintBoundary>

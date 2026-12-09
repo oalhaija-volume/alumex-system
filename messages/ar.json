@@ -3998,7 +3998,9 @@
     "Unable to load the skylight quotation.": "تعذر تحميل عرض سعر السكايلايت.",
     "See signed skylight quotation": "راجع عرض سعر السكايلايت الموقّع",
     "Signed skylight quotation prices are included in this total.": "أسعار عرض سعر السكايلايت الموقّع مشمولة في هذا الإجمالي.",
-    "Remaining skylight prices marked TBD are not included in the total.": "أسعار السكايلايت المتبقية والمحددة بـ TBD غير مشمولة في الإجمالي."
+    "Remaining skylight prices marked TBD are not included in the total.": "أسعار السكايلايت المتبقية والمحددة بـ TBD غير مشمولة في الإجمالي.",
+    "Print for client signature": "طباعة العقد لتوقيع العميل",
+    "Print the contract for the client to sign, then record the signed hard copy below.": "اطبع العقد ليوقّعه العميل، ثم سجّل توقيع النسخة الورقية أدناه."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

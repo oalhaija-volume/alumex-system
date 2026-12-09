@@ -20,8 +20,9 @@ export function SavedContractDocument({ contract, signedAt, evidence, documentRe
    <DocumentParties client={contract.client} project={{ ...contract.project, branch: contract.branch ?? contract.project.branch }}/>
    <ContractPaymentSummary contract={contract} payment={payment}/><ContractTerms terms={contract.terms}/><OpeningSchedule quote={contract.quotation} areaBasis="billable"/>
   </>}
-  {!source && <section className={`${agreement ? typography.body : ''} mt-8 border-t border-slate-200 pt-5`}>
+  {!source && <section className={`${agreement ? typography.body : ''} mt-8 break-inside-avoid border-t border-slate-200 pt-5`}>
    <h3 className="font-semibold">{term('Client signature')}</h3>
+   {!signedAt && <div data-contract-signature-space className="mt-8 h-16 border-b border-slate-400"><p className="text-sm text-slate-600">{term('Name: ____________________ Date: ____________________')}</p></div>}
    {signedAt && <p className="mt-2 text-sm">{evidence?.signer} · {formatDateTime(signedAt)}</p>}
    {evidence?.method === 'hard_copy' && <p className="mt-2 text-sm">{term('Client signed hard copy')}</p>}
    {evidence?.signature && <img src={evidence.signature} alt={term('Client signature')} className="mt-3 max-h-40 max-w-full"/>}

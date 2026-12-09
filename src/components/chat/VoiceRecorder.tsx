@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/i18n/I18nProvider";
 import { chatCopy } from "./translations";
+import { ChatRequestError } from "./client";
 import type { ChatLimits } from "./types";
 
 const button = "min-h-11 rounded-full px-3 text-sm font-semibold hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-material-primary disabled:opacity-50";
@@ -54,7 +55,7 @@ export function VoiceRecorder({ limits, disabled, onSend }: {
     if (recorder.current?.state === "recording") recorder.current.stop();
     stopTracks();
     if (previewUrl.current) URL.revokeObjectURL(previewUrl.current);
-    previewUrl.current = ""; blob.current = null; setPreview(""); setState("idle"); setSeconds(0);
+    previewUrl.current = ""; blob.current = null; setPreview(""); setState("idle"); setSeconds(0); setError("");
   }
   async function record() {
     setError("");
@@ -100,9 +101,18 @@ export function VoiceRecorder({ limits, disabled, onSend }: {
   async function send() {
     if (!blob.current) return;
     const extension = blob.current.type.includes("mp4") ? "m4a" : blob.current.type.includes("ogg") ? "ogg" : "webm";
-    setState("sending");
+    setError(""); setState("sending");
     try { await onSend(new File([blob.current], `voice-note.${extension}`, { type: blob.current.type }), duration.current); cancel(); }
-    catch { if (alive.current) { setState("preview"); setError(copy.unavailable); } }
+    catch (failure) {
+      if (!alive.current) return;
+      const code = failure instanceof ChatRequestError ? failure.code : undefined;
+      const message = code === "invalid_file" ? copy.invalidVoice
+        : code === "too_large" ? copy.voiceLimit
+        : code === "forbidden" ? copy.blocked
+        : code === "rate_limited" ? copy.rateLimited
+        : failure instanceof DOMException && failure.name === "AbortError" ? copy.voiceUploadCancelled : copy.voiceUploadFailed;
+      setState("preview"); setError(message);
+    }
   }
   return <div data-chat-voice-recorder className={state === 'idle' && !error ? 'shrink-0' : 'min-w-0 basis-full rounded-xl bg-surface p-2'}>
     <div className="flex min-w-0 flex-wrap items-center gap-2">

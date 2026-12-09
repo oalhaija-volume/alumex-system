@@ -52,6 +52,8 @@ Every preview, open, download, and playback action starts at `/api/chat/attachme
 
 The recording controls request microphone permission only when recording starts. They offer stop, duration display, preview, cancel, and send, and release microphone tracks on stop, cancel, component close, and unmount. The browser selects a supported MediaRecorder format; standard WebM/Opus, Ogg/Opus, and MP4/AAC containers are validated server-side, including their measured duration. Exotic WebM lacing and Ogg/Vorbis are rejected with a useful error instead of being accepted without validation. Unavailable or denied recording produces a useful message. Audio is subject to the same private access checks as other attachments.
 
+WebM streaming Clusters emitted by `MediaRecorder.start(250)` are parsed as siblings, including Clusters with an unknown encoded size. The parser retains its nesting, element, byte and measured-duration limits. Native five-second WebM and MP4 recordings are retained as synthetic regression fixtures. Browser verification records through the real MediaRecorder implementation, uploads those bytes for actual server validation, sends the resulting voice note, and checks playback. A failed upload keeps the recording preview for retry and shows the specific localized failure.
+
 Uploads are reserved before storage and linked atomically during message sending. A failed send can be retried with its original client UUID. Signed upload capabilities expire after two hours and do not allow overwriting an existing object. Failed signed uploads are marked for deletion and their object is removed when possible, while the reservation metadata is retained for 24 hours. This lets cleanup catch any late upload using an already issued capability after that capability has expired.
 
 The Admin **Clean up orphaned uploads** button calls `POST /api/chat/admin/cleanup`, processing at most 50 expired, unlinked uploads per run after **24 hours**. Linked conversation files are never candidates. No automatic production schedule is installed. Run this bounded cleanup periodically through an approved authenticated maintenance process or the Admin UI. No new environment variables or package dependencies are required.
@@ -66,7 +68,7 @@ Run all feature checks with:
 
 ```sh
 node --test tests/chat-*.test.mjs
-npx playwright test tests/e2e/employee-chat.spec.ts tests/e2e/employee-chat-monitor.spec.ts tests/e2e/chat-notifications.spec.ts --workers=1
+npx playwright test tests/e2e/employee-chat.spec.ts tests/e2e/employee-chat-monitor.spec.ts tests/e2e/chat-notifications.spec.ts tests/e2e/chat-voice-recording.spec.ts --workers=1
 npx tsc --noEmit -p tests/tsconfig.application.json
 npm run lint -- src
 ```

@@ -6,7 +6,8 @@
     "../src/**/*.ts",
     "../src/**/*.tsx",
     "./e2e/employee-chat*.spec.ts",
-    "./e2e/chat-notifications.spec.ts"
+    "./e2e/chat-notifications.spec.ts",
+    "./e2e/chat-voice-recording.spec.ts"
   ],
   "exclude": ["../node_modules", "../artifacts", "../.next"]
 }

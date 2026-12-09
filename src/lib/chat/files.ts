@@ -129,17 +129,31 @@ function webmDuration(b: Uint8Array) {
   let scale = 1000000, cluster = 0, total = 0, opus = false, audio = false, blocks = 0, elements = 0;
   const timestamps: { ticks: number; duration: number }[] = [];
   const containers = new Set([0x1a45dfa3, 0x18538067, 0x1549a966, 0x1654ae6b, 0xae, 0x1f43b675, 0xa0]);
-  function read(start: number, end: number, depth: number) {
+  const segmentChildren = new Set([0x114d9b74, 0x1549a966, 0x1654ae6b, 0x1f43b675, 0x1c53bb6b, 0x1941a469, 0x1043a770, 0x1254c367]);
+  const parents = new Map<number, number | null>([
+    [0x1a45dfa3, null], [0x18538067, null], [0x1549a966, 0x18538067], [0x1654ae6b, 0x18538067],
+    [0xae, 0x1654ae6b], [0x1f43b675, 0x18538067], [0xa0, 0x1f43b675],
+  ]);
+  function read(start: number, end: number, depth: number, parent: number | null = null, unknownParent = false): number {
     if (depth > 10) invalid();
     let p = start;
     while (p < end) {
+      const id = vint(b, p, true);
+      // Streaming MediaRecorder emits an unknown-size Cluster per timeslice.
+      // A Segment child starts its next sibling (RFC 8794 section 6.2), rather
+      // than nesting inside the preceding Cluster. Void/CRC remain children.
+      if (parent === 0x1f43b675 && unknownParent && segmentChildren.has(id.value)) return p;
       if (++elements > 100000) invalid();
-      const id = vint(b, p, true); p += id.length;
+      if ((parents.has(id.value) && parents.get(id.value) !== parent) || (segmentChildren.has(id.value) && parent !== 0x18538067)) invalid();
+      p += id.length;
       const size = vint(b, p); p += size.length;
+      // WebM permits unknown sizes only for these streaming master elements.
+      // A leaf with unknown size must never consume the remaining recording.
+      if (size.unknown && id.value !== 0x18538067 && id.value !== 0x1f43b675) invalid();
       const finish = size.unknown ? end : p + size.value;
       if (finish > end || finish < p) invalid();
-      if (containers.has(id.value)) read(p, finish, depth + 1);
-      else if ([0x2ad7b1, 0xe7, 0x83].includes(id.value)) {
+      if (containers.has(id.value)) { p = read(p, finish, depth + 1, id.value, size.unknown); continue; }
+      if ([0x2ad7b1, 0xe7, 0x83].includes(id.value)) {
         if (finish - p > 6) invalid();
         let n = 0; for (let k = p; k < finish; k++) n = n * 256 + b[k];
         if (id.value === 0x2ad7b1) scale = n;
@@ -156,6 +170,7 @@ function webmDuration(b: Uint8Array) {
       }
       p = finish;
     }
+    return p;
   }
   read(0, b.length, 0);
   if (!opus || !audio || !blocks || scale <= 0 || scale > 1000000000) invalid();

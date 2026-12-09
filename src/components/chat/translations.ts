@@ -13,6 +13,9 @@ const en = {
   microphone: "Microphone access was denied or unavailable. Check browser permissions and use HTTPS.",
   recording: "Recording", fileLimit: "This file exceeds the configured size limit (up to 2 MB).", fileType: "Choose a file to attach.",
   voiceLimit: "Recording exceeds the configured size limit. Please record a shorter note.",
+  invalidVoice: "This recording could not be verified. Your preview is saved. Try sending again or record a new note.",
+  voiceUploadFailed: "The voice note could not be uploaded. Your preview is saved. Please retry.",
+  voiceUploadCancelled: "Upload cancelled. Your recording is ready to send again.",
   messageLimit: "Maximum 4,000 characters.", uploadCancel: "Cancel upload", refresh: "Refresh chat", fileHint: "File limit",
   rateLimited: "Too many requests. Wait a moment, then retry.", invalidFile: "The file content is invalid or its format is unsupported.", invalidRequest: "Unable to send. Check the message and attachment limits, then retry.",
 } as const;
@@ -31,6 +34,9 @@ const ar: Record<keyof typeof en, string> = {
   microphone: "تم رفض إذن الميكروفون أو تعذر الوصول إليه. تحقق من صلاحيات المتصفح واتصال HTTPS.",
   recording: "جارٍ التسجيل", fileLimit: "حجم الملف يتجاوز الحد المسموح (حتى 2 ميغابايت).", fileType: "اختر ملفاً لإرفاقه.",
   voiceLimit: "حجم التسجيل يتجاوز الحد المسموح. يرجى تسجيل رسالة أقصر.",
+  invalidVoice: "تعذر التحقق من التسجيل. تم الاحتفاظ بالمعاينة. حاول الإرسال مجدداً أو سجّل رسالة جديدة.",
+  voiceUploadFailed: "تعذر رفع الرسالة الصوتية. تم الاحتفاظ بالمعاينة. يرجى إعادة المحاولة.",
+  voiceUploadCancelled: "تم إلغاء الرفع. التسجيل جاهز لإعادة الإرسال.",
   messageLimit: "الحد الأقصى 4,000 حرف.", uploadCancel: "إلغاء الرفع", refresh: "تحديث المحادثات", fileHint: "الحد الأقصى لحجم الملف",
   rateLimited: "طلبات كثيرة. انتظر قليلاً ثم أعد المحاولة.", invalidFile: "محتوى الملف غير صالح أو صيغته غير مدعومة.", invalidRequest: "تعذر الإرسال. تحقق من حدود الرسالة والمرفقات ثم أعد المحاولة.",
 };

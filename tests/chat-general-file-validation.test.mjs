@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import { typeScriptModules } from './helpers/load-typescript-module.mjs';
 
 const { validateChatFile, safeGeneralChatName, chatStorageContentType, MAX_CHAT_FILE_BYTES } = typeScriptModules()('lib/chat/files');
-const limits = { fileBytes: 5 * 1024 * 1024, voiceBytes: 5 * 1024 * 1024, voiceSeconds: 120 };
+const limits = { fileBytes: 2 * 1024 * 1024, voiceBytes: 2 * 1024 * 1024, voiceSeconds: 120 };
 const fixtures = JSON.parse(fs.readFileSync(new URL('./fixtures/employee-chat-media.json', import.meta.url), 'utf8'));
 
-test('a file of exactly 5 MiB is accepted while one byte over or a smaller configured limit is rejected', async () => {
-  assert.equal(MAX_CHAT_FILE_BYTES, 5242880);
+test('a file of exactly 2 MiB is accepted while one byte over or a smaller configured limit is rejected', async () => {
+  assert.equal(MAX_CHAT_FILE_BYTES, 2097152);
   const file = Buffer.alloc(MAX_CHAT_FILE_BYTES); file.set([0x50, 0x4b, 0x03, 0x04]);
   const result = await validateChatFile(file, 'archive.zip', 'application/zip', limits, 'file');
   assert.deepEqual(result, { name: 'archive.zip', mime: 'application/octet-stream', kind: 'file', duration_ms: null });

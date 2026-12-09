@@ -1,7 +1,7 @@
 export type ChatLimits = { fileBytes: number; voiceBytes: number; voiceSeconds: number };
 export type VerifiedChatFile = { name: string; mime: string; kind: 'file' | 'image' | 'voice'; duration_ms: number | null };
 export type ChatFilePurpose = 'file' | 'voice';
-export const MAX_CHAT_FILE_BYTES = 5 * 1024 * 1024;
+export const MAX_CHAT_FILE_BYTES = 2 * 1024 * 1024;
 
 function truncateName(value: string, maximum: number) {
   let result = '';

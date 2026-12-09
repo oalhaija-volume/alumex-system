@@ -72,7 +72,7 @@ async function mount(page: Page, locale: "en" | "ar", failFirst = false) {
     if (url.origin !== "http://localhost:3003") return route.abort("blockedbyclient");
     if (url.pathname === "/__qa_employee_chat") return route.fulfill({ contentType: "text/html", body: `<!doctype html><html lang="${locale}" dir="${locale === "ar" ? "rtl" : "ltr"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}</head><body><div id="root"></div><script src="/__qa_employee_chat.js"></script></body></html>` });
     if (url.pathname === "/__qa_employee_chat.js") return route.fulfill({ contentType: "text/javascript", body: bundle });
-    if (url.pathname === "/api/chat") return route.fulfill({ json: { userId: currentActor, canMonitor: false, canManage: false, limits: { fileBytes: 5242880, voiceBytes: 5242880, voiceSeconds: 120 }, conversations: [{ id: conversationId, peer: { id: peerId, full_name: "Colleague Beta", role: "Indoor Sales" }, last_message_at: messages.at(-1)!.created_at, last_message_preview: messages.at(-1)!.body, unread_count: messages.filter(message => message.sender_id !== actorId && message.seq > readSeq).length, can_send: allowed, peer_read_seq: 0 }], unreadCount: messages.filter(message => message.sender_id !== actorId && message.seq > readSeq).length } });
+    if (url.pathname === "/api/chat") return route.fulfill({ json: { userId: currentActor, canMonitor: false, canManage: false, limits: { fileBytes: 2097152, voiceBytes: 2097152, voiceSeconds: 120 }, conversations: [{ id: conversationId, peer: { id: peerId, full_name: "Colleague Beta", role: "Indoor Sales" }, last_message_at: messages.at(-1)!.created_at, last_message_preview: messages.at(-1)!.body, unread_count: messages.filter(message => message.sender_id !== actorId && message.seq > readSeq).length, can_send: allowed, peer_read_seq: 0 }], unreadCount: messages.filter(message => message.sender_id !== actorId && message.seq > readSeq).length } });
     if (url.pathname === "/api/chat/contacts") return route.fulfill({ json: [{ id: peerId, full_name: "Colleague Beta", role: "Indoor Sales" }] });
     if (url.pathname === "/api/chat/conversations") return route.fulfill({ json: { id: conversationId } });
     if (url.pathname === `/api/chat/conversations/${conversationId}/messages`) {
@@ -94,7 +94,7 @@ async function mount(page: Page, locale: "en" | "ar", failFirst = false) {
       const body = request.postDataJSON() as { name: string; bytes: number; mime: string; purpose: string };
       expect(request.headers()['content-type']).toBe('application/json');
       if (!allowed) return route.fulfill({ status: 403, json: { error: 'Permission revoked', code: 'forbidden' } });
-      if (body.bytes > 5242880) return route.fulfill({ status: 413, json: { error: 'File too large', code: 'too_large' } });
+      if (body.bytes > 2097152) return route.fulfill({ status: 413, json: { error: 'File too large', code: 'too_large' } });
       const voice = body.purpose === 'voice', image = /\.jpe?g$/i.test(body.name), pdf = /\.pdf$/i.test(body.name);
       const attachment: ChatAttachment = { id: `attachment-${pending.size + 1}`, name: body.name, mime: voice ? "audio/webm" : image ? "image/jpeg" : pdf ? "application/pdf" : "application/octet-stream", bytes: body.bytes, kind: voice ? "voice" : image ? "image" : "file", duration_ms: voice ? 1000 : null };
       pending.set(attachment.id, { attachment, uploaded: false });
@@ -280,16 +280,16 @@ test("switching accounts clears cached history and local read cursors", async ({
   expect(state.errors).toEqual([]);
 });
 
-test("general files use private direct uploads and accept the full five MB boundary", async ({ page }) => {
+test("general files use private direct uploads and accept the full two MB boundary", async ({ page }) => {
   const state = await mount(page, "en"); await state.open();
   await expect(page.locator('input[type="file"]')).not.toHaveAttribute('accept', /.+/);
   for (const file of [
-    { name: 'site-drawings.zip', mimeType: 'application/zip', buffer: Buffer.alloc(5 * 1024 * 1024, 80) },
+    { name: 'site-drawings.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2 * 1024 * 1024, 80) },
     { name: 'pricing.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: Buffer.from('Synthetic spreadsheet fixture') },
     { name: 'notes.custom', mimeType: '', buffer: Buffer.from('Unknown file extension fixture') },
   ]) {
     await page.locator('input[type="file"]').setInputFiles(file);
-    await expect(page.getByText(file.name === 'site-drawings.zip' ? 'site-drawings.zip · 5.0 MB' : `${file.name} · 1 KB`, { exact: true })).toBeVisible();
+    await expect(page.getByText(file.name === 'site-drawings.zip' ? 'site-drawings.zip · 2.0 MB' : `${file.name} · 1 KB`, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expect(page.locator('[data-chat-scroll]').getByText(file.name, { exact: true })).toBeVisible();
   }
@@ -300,7 +300,7 @@ test("general files use private direct uploads and accept the full five MB bound
 test("oversized files are rejected without uploading or losing a text draft", async ({ page }) => {
   const state = await mount(page, "en"); await state.open();
   await page.getByLabel('Message', { exact: true }).fill('Keep my text while I choose another file');
-  await page.locator('input[type="file"]').setInputFiles({ name: 'too-large.zip', mimeType: 'application/zip', buffer: Buffer.alloc(5 * 1024 * 1024 + 1) });
+  await page.locator('input[type="file"]').setInputFiles({ name: 'too-large.zip', mimeType: 'application/zip', buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
   await expect(page.getByRole('alert')).toContainText('size limit');
   await expect(page.getByLabel('Message', { exact: true })).toHaveValue('Keep my text while I choose another file');
   expect(state.uploads).toHaveLength(0); expect(state.completions).toHaveLength(0);

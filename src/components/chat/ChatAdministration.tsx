@@ -32,7 +32,7 @@ const copy = {
     noContacts: 'No additional employee pairs are enabled. Admin support is already available.', contacts: 'Additional employee contact pairs',
     monitors: 'Monitoring permission', monitorHelp: 'Selected employees can review every conversation and attachment. They do not become participants. Only active Admin accounts can change these settings.',
     limits: 'Upload and recording limits', fileLimit: 'File limit (KiB)', voiceLimit: 'Voice-note limit (KiB)', duration: 'Voice-note duration (seconds)', save: 'Save limits',
-    limitHelp: '1 KiB = 1,024 bytes. Maximum upload size: 5,120 KiB (5 MiB); maximum voice duration: 300 seconds. Existing attachments remain readable.',
+    limitHelp: '1 KiB = 1,024 bytes. Maximum upload size: 2,048 KiB (2 MiB); maximum voice duration: 300 seconds. Existing attachments remain readable.',
     saved: 'Settings saved.', working: 'Saving…', cleanup: 'Clean up orphaned uploads', cleanupHelp: 'Remove only unlinked uploads older than 24 hours, up to 50 per run. Saved conversation attachments are retained.', cleanupDone: 'Orphan cleanup completed.', unknown: 'Employee unavailable',
   },
   ar: {
@@ -50,7 +50,7 @@ const copy = {
     noContacts: 'لم يتم تفعيل تواصل إضافي بين الموظفين. محادثة الدعم مع مسؤول النظام متاحة بالفعل.', contacts: 'جهات التواصل الإضافية بين الموظفين',
     monitors: 'صلاحية مراقبة المحادثات', monitorHelp: 'يمكن للموظفين المحددين مراجعة جميع المحادثات والمرفقات دون الانضمام إليها. يمكن لحسابات المدير النشطة فقط تغيير هذه الإعدادات.',
     limits: 'حدود الرفع والتسجيل', fileLimit: 'حد حجم الملف (KiB)', voiceLimit: 'حد التسجيل الصوتي (KiB)', duration: 'مدة التسجيل الصوتي (بالثواني)', save: 'حفظ الحدود',
-    limitHelp: 'كل KiB يساوي 1,024 بايت. الحد الأقصى للرفع 5,120 KiB ‏(5 MiB)، وللتسجيل 300 ثانية. تبقى المرفقات السابقة متاحة للقراءة.',
+    limitHelp: 'كل KiB يساوي 1,024 بايت. الحد الأقصى للرفع 2,048 KiB ‏(2 MiB)، وللتسجيل 300 ثانية. تبقى المرفقات السابقة متاحة للقراءة.',
     saved: 'تم حفظ الإعدادات.', working: 'جارٍ الحفظ…', cleanup: 'تنظيف الملفات غير المرتبطة', cleanupHelp: 'إزالة الملفات غير المرتبطة برسالة فقط بعد مرور 24 ساعة، حتى 50 ملفاً في كل مرة. تُحفظ مرفقات المحادثات.', cleanupDone: 'اكتمل تنظيف الملفات غير المرتبطة.', unknown: 'الموظف غير متاح',
   },
 };
@@ -249,8 +249,8 @@ function Limits({ limits, busy, update }: { limits: Settings['limits']; busy: bo
     <h2 className="text-lg font-semibold">{text.limits}</h2>
     <p className="text-sm leading-6 text-slate-600">{text.limitHelp}</p>
     <div className="grid gap-4 sm:grid-cols-3">
-      <label className="min-w-0 text-sm font-medium">{text.fileLimit}<input required type="number" min={1} max={5120} step={1} className={field} value={fileKiB} onChange={event => setFileKiB(event.target.valueAsNumber)}/></label>
-      <label className="min-w-0 text-sm font-medium">{text.voiceLimit}<input required type="number" min={1} max={5120} step={1} className={field} value={voiceKiB} onChange={event => setVoiceKiB(event.target.valueAsNumber)}/></label>
+      <label className="min-w-0 text-sm font-medium">{text.fileLimit}<input required type="number" min={1} max={2048} step={1} className={field} value={fileKiB} onChange={event => setFileKiB(event.target.valueAsNumber)}/></label>
+      <label className="min-w-0 text-sm font-medium">{text.voiceLimit}<input required type="number" min={1} max={2048} step={1} className={field} value={voiceKiB} onChange={event => setVoiceKiB(event.target.valueAsNumber)}/></label>
       <label className="min-w-0 text-sm font-medium">{text.duration}<input required type="number" min={1} max={300} step={1} className={field} value={seconds} onChange={event => setSeconds(event.target.valueAsNumber)}/></label>
     </div>
     <button type="submit" disabled={busy} className={button}>{busy ? text.working : text.save}</button>

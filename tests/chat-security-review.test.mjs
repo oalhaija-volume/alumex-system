@@ -7,7 +7,7 @@ import { typeScriptModules } from './helpers/load-typescript-module.mjs';
 const { validateChatFile } = typeScriptModules({ 'pdf-lib': pdfLib })('lib/chat/files');
 const media = JSON.parse(fs.readFileSync(new URL('./fixtures/employee-chat-media.json', import.meta.url),'utf8'));
 const source = Buffer.from(media['audio/mp4'],'base64');
-const limits = { fileBytes:3145728, voiceBytes:3145728, voiceSeconds:120 };
+const limits = { fileBytes:2097152, voiceBytes:2097152, voiceSeconds:120 };
 
 function boxes(bytes) {
   const result = [];
@@ -39,7 +39,7 @@ test('MP4 sample timing enforces the duration limit when declared mdhd duration 
   const firstAudio=top.find(x=>x.type==='mdat').payload.subarray(0,959);
   // Repeat a genuine encoded audio sample in a regular (nonfragmented) MP4.
   // Its stts timeline exceeds 120 seconds; mdhd falsely declares one ms.
-  const samples=2200, delta=2740;
+  const samples=2100, delta=2880;
   function rewrite(container,offset) {
     return Buffer.concat(boxes(container).filter(x=>x.type!=='mvex').map(part=>{
       if (['trak','mdia','minf','stbl'].includes(part.type)) return box(part.type,rewrite(part.payload,offset));

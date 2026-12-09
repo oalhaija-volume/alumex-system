@@ -10,6 +10,7 @@ export type ChatMessage = {
 export type ChatConversation = {
   id: string; peer: ChatContact; last_message_at: string | null;
   last_message_preview: string | null; unread_count: number; can_send: boolean; peer_read_seq: number;
+  last_incoming_id?: string | null; last_incoming_seq?: number;
 };
 export type ChatLimits = { fileBytes: number; voiceBytes: number; voiceSeconds: number };
 export type ChatBootstrap = {

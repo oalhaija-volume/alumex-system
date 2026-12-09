@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { typeScriptModules } from './helpers/load-typescript-module.mjs';
 
 const actor = '11111111-1111-4111-8111-111111111111', conversation = '22222222-2222-4222-8222-222222222222', attachment = '33333333-3333-4333-8333-333333333333';
-const maximum = 5242880, limits = { fileBytes: maximum, voiceBytes: maximum, voiceSeconds: 120 };
+const maximum = 2097152, limits = { fileBytes: maximum, voiceBytes: maximum, voiceSeconds: 120 };
 const storageUrl = 'https://uxbwmufyllwabqtjpain.supabase.co';
 const pending = { id: attachment, conversation_id: conversation, object_path: `${conversation}/${attachment}`, name: 'workbook.xlsx', bytes: maximum, status: 'uploading', kind: 'file', mime: 'application/octet-stream', duration_ms: null };
 const context = { params: Promise.resolve({ id: conversation, attachmentId: attachment }) };
@@ -30,7 +30,7 @@ function harness({ record = pending, rpc, storage = {} } = {}) {
   return { load, calls };
 }
 
-test('5 MiB arbitrary files prepare an immutable private upload without passing file bytes through the function', async () => {
+test('2 MiB arbitrary files prepare an immutable private upload without passing file bytes through the function', async () => {
   const { load, calls } = harness({ storage: { createSignedUploadUrl: async (path, options) => {
     assert.equal(path, pending.object_path); assert.deepEqual(options, { upsert: false });
     return { data: { signedUrl: `${storageUrl}/storage/v1/object/upload/sign/employee-chat/${path}?token=fixture` } };
@@ -49,7 +49,16 @@ test('oversized file metadata is rejected before issuing a storage capability', 
   assert.equal(response.status, 413); assert.deepEqual(calls.map(call => call.name), ['chat_begin_upload']);
 });
 
-test('completion verifies actual 5 MiB bytes and overwrites untrusted storage MIME before trusted finalization', async () => {
+test('the application 2 MiB ceiling rejects stale larger settings before granting an upload capability', async () => {
+  const { load, calls } = harness({ rpc: async name => {
+    assert.equal(name, 'chat_begin_upload');
+    return { data: { limits: { ...limits, fileBytes: 5242880, voiceBytes: 5242880 } } };
+  } });
+  const response = await load('app/api/chat/conversations/[id]/attachments/route').POST(request({ name: 'old-limit.zip', bytes: maximum + 1, purpose: 'file' }), context);
+  assert.equal(response.status, 413); assert.deepEqual(calls.map(call => call.name), ['chat_begin_upload']);
+});
+
+test('completion verifies actual 2 MiB bytes and overwrites untrusted storage MIME before trusted finalization', async () => {
   const events = [];
   const { load, calls } = harness({ storage: {
     createSignedUrl: async () => ({ data: { signedUrl: `${storageUrl}/storage/v1/object/sign/employee-chat/object?token=fixture` } }),
@@ -76,6 +85,22 @@ test('invalid actual size is rejected and its deletion tombstone survives until 
     globalThis.fetch = async () => new Response(new Uint8Array(10));
     const response = await load('app/api/chat/conversations/[id]/attachments/[attachmentId]/complete/route').POST(request({}), context);
     assert.equal(response.status, 400); assert.equal(removed, 1);
+    assert.equal(calls.some(call => call.name === 'chat_finalize_uploaded_attachment' || call.name === 'chat_finish_cleanup'), false);
+    assert.equal(calls.at(-1).name, 'chat_abandon_attachment');
+  } finally { globalThis.fetch = original; }
+});
+
+test('actual stored bytes over 2 MiB cannot bypass the declared size or reach trusted completion', async () => {
+  let removed = 0;
+  const { load, calls } = harness({ storage: {
+    createSignedUrl: async () => ({ data: { signedUrl: `${storageUrl}/storage/v1/object/sign/employee-chat/object?token=fixture` } }),
+    remove: async paths => { assert.deepEqual(paths, [pending.object_path]); removed++; return { error: null }; },
+  } });
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(new Uint8Array(maximum + 1));
+    const response = await load('app/api/chat/conversations/[id]/attachments/[attachmentId]/complete/route').POST(request({}), context);
+    assert.equal(response.status, 413); assert.equal(removed, 1);
     assert.equal(calls.some(call => call.name === 'chat_finalize_uploaded_attachment' || call.name === 'chat_finish_cleanup'), false);
     assert.equal(calls.at(-1).name, 'chat_abandon_attachment');
   } finally { globalThis.fetch = original; }

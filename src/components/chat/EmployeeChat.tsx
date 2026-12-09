@@ -8,6 +8,7 @@ import { hasSupabaseConfig } from "@/lib/supabase/config";
 import { ChatMessages, fileSize } from "./ChatMessages";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { chatCopy } from "./translations";
+import { useChatNotifications } from "./useChatNotifications";
 import { ChatRequestError, chatRequest, mergeMessages, uploadChatAttachment } from "./client";
 import type { ChatAttachment, ChatBootstrap, ChatContact, ChatDraft, ChatHistory, ChatMessage } from "./types";
 
@@ -24,6 +25,7 @@ export function EmployeeChat() {
   const excluded = /^\/(login|auth|unauthorized)(\/|$)/.test(pathname);
   const [bootstrap, setBootstrap] = useState<ChatBootstrap | null>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "hidden" | "error">("loading");
+  const { snapshot: notificationSnapshot, incoming: notifyIncoming, reset: resetNotifications } = useChatNotifications(!excluded && status !== 'hidden');
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [histories, setHistories] = useState<Record<string, ChatHistory>>({});
@@ -51,12 +53,15 @@ export function EmployeeChat() {
   const selectedRef = useRef(selected);
   const isOpenRef = useRef(open);
   const bootRequest = useRef<Promise<void> | null>(null);
+  const bootDirtyGeneration = useRef<number | null>(null);
   const authGeneration = useRef(0);
   const authUser = useRef<string | null>(null);
   const historyRef = useRef(histories);
   useEffect(() => { selectedRef.current = selected; isOpenRef.current = open; }, [selected, open]);
   useEffect(() => { historyRef.current = histories; }, [histories]);
   const clearAccountState = useCallback(() => {
+    resetNotifications();
+    bootDirtyGeneration.current = null;
     readState.current = {}; visibleSeq.current = {}; reading.current.clear();
     historyRef.current = {}; scrollAdjustment.current = null; inFlightSend.current.clear();
     selectedRef.current = null; isOpenRef.current = false;
@@ -64,7 +69,7 @@ export function EmployeeChat() {
     setOpen(false); setSelected(null); setBootstrap(null); setHistories({});
     setTexts({}); setAttachments({}); setPending({}); setUpload(null);
     setChoosing(false); setSearch(''); setContacts([]); setError(''); setLoading(false); setContactsLoading(false);
-  }, []);
+  }, [resetNotifications]);
   useLayoutEffect(() => {
     if (open && selected && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, [open, selected]);
@@ -76,7 +81,7 @@ export function EmployeeChat() {
     scrollAdjustment.current = null;
   }, [histories, selected]);
 
-  const refreshBootstrap = useCallback(async () => {
+  const refreshBootstrap = useCallback(async (): Promise<void> => {
     if (bootRequest.current) return bootRequest.current;
     const generation = authGeneration.current;
     const request = (async () => {
@@ -87,6 +92,7 @@ export function EmployeeChat() {
           authGeneration.current++; clearAccountState();
         }
         authUser.current = result.userId;
+        notificationSnapshot(result);
         setBootstrap(result); setStatus("ready");
       } catch (failure) {
         if (generation !== authGeneration.current) return;
@@ -96,8 +102,16 @@ export function EmployeeChat() {
       }
     })();
     bootRequest.current = request;
-    try { await request; } finally { if (bootRequest.current === request) bootRequest.current = null; }
-  }, [clearAccountState]);
+    try { await request; } finally {
+      if (bootRequest.current === request) {
+        bootRequest.current = null;
+        if (bootDirtyGeneration.current === authGeneration.current) {
+          bootDirtyGeneration.current = null;
+          queueMicrotask(() => { if (generation === authGeneration.current) void refreshBootstrap(); });
+        }
+      }
+    }
+  }, [clearAccountState, notificationSnapshot]);
 
   const loadHistory = useCallback(async (id: string, before?: number, showLoading = false) => {
     if (showLoading) setLoading(true);
@@ -140,6 +154,12 @@ export function EmployeeChat() {
     if (isOpenRef.current && selectedRef.current) void loadHistory(selectedRef.current);
   }, [loadHistory, refreshBootstrap]);
 
+  const refreshFromRealtime = useCallback(() => {
+    if (bootRequest.current) bootDirtyGeneration.current = authGeneration.current;
+    else void refreshBootstrap();
+    if (document.visibilityState === 'visible' && isOpenRef.current && selectedRef.current) void loadHistory(selectedRef.current);
+  }, [loadHistory, refreshBootstrap]);
+
   useEffect(() => {
     if (excluded) {
       authGeneration.current++; bootRequest.current = null; requestRef.current?.abort();
@@ -180,16 +200,25 @@ export function EmployeeChat() {
   useEffect(() => {
     if (!bootstrap?.userId || excluded || !hasSupabaseConfig()) return;
     const client = createClient();
-    const channel = client.channel(`employee-chat:${bootstrap.userId}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "chat_messages" }, refresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "chat_participants" }, refresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "chat_conversations" }, refresh)
+    const actor = bootstrap.userId, generation = authGeneration.current;
+    const refreshForActor = () => {
+      if (generation === authGeneration.current && authUser.current === actor) refreshFromRealtime();
+    };
+    const channel = client.channel(`employee-chat:${actor}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "chat_messages" }, payload => {
+        if (generation !== authGeneration.current || authUser.current !== actor) return;
+        if (payload.eventType === 'INSERT') notifyIncoming(payload.new);
+        refreshForActor();
+      })
+      .on("postgres_changes", { event: "*", schema: "public", table: "chat_participants" }, refreshForActor)
+      .on("postgres_changes", { event: "*", schema: "public", table: "chat_conversations" }, refreshForActor)
       .subscribe(state => {
+        if (generation !== authGeneration.current || authUser.current !== actor) return;
         if (state === "SUBSCRIBED") { setReconnecting(false); refresh(); }
         else if (["CHANNEL_ERROR", "TIMED_OUT", "CLOSED"].includes(state)) setReconnecting(true);
       });
     return () => { void client.removeChannel(channel); };
-  }, [bootstrap?.userId, excluded, refresh]);
+  }, [bootstrap?.userId, excluded, refresh, refreshFromRealtime, notifyIncoming]);
 
   useEffect(() => {
     if (!open || !selected) return;
@@ -342,8 +371,9 @@ export function EmployeeChat() {
       aria-expanded={open} aria-controls="employee-chat-panel" onClick={() => { setOpen(value => !value); if (!open) refresh(); else requestRef.current?.abort(); }}
       className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] end-4 z-[115] flex h-14 w-14 items-center justify-center rounded-full border border-material-primary bg-material-primary text-material-on-primary shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-material-primary md:bottom-5">
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-7 w-7"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H5l-3 2V11.5A8.5 8.5 0 0 1 10.5 3h2a8.5 8.5 0 0 1 8.5 8.5Z"/><path d="M7 9h10M7 13h7"/></svg>
-      {!!bootstrap?.unreadCount && <span className="absolute -end-1 -top-1 rounded-full bg-danger-text px-1.5 py-0.5 text-xs font-bold text-surface">{formatNumber(Math.min(bootstrap.unreadCount, 99))}{bootstrap.unreadCount > 99 ? "+" : ""}</span>}
+      {!!bootstrap?.unreadCount && <span data-chat-unread-count aria-hidden="true" className="absolute -end-1.5 -top-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-none text-white ring-2 ring-white">{formatNumber(Math.min(bootstrap.unreadCount, 99))}{bootstrap.unreadCount > 99 ? "+" : ""}</span>}
     </button>
+    <span data-chat-unread-status role="status" aria-live="polite" aria-atomic="true" className="sr-only">{copy.unreadStatus.replace('{count}', formatNumber(bootstrap?.unreadCount ?? 0))}</span>
     {open && <section ref={panel} id="employee-chat-panel" tabIndex={-1} role="dialog" aria-modal="false" aria-label={copy.title}
       className="fixed inset-2 z-[120] flex max-h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-xl border border-border bg-surface text-foreground shadow-2xl outline-none md:inset-auto md:bottom-22 md:end-5 md:h-[min(680px,calc(100dvh-7rem))] md:max-h-none md:w-[min(820px,calc(100vw-2.5rem))]">
       <button type="button" className={`${iconButton} absolute end-2 top-2 z-10`} aria-label={copy.close} onClick={() => { setOpen(false); requestRef.current?.abort(); trigger.current?.focus(); }}>

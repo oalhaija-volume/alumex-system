@@ -70,7 +70,7 @@ export async function proxy(request: NextRequest) {
   if (pathname === "/offline") return publicWorkspaceResponse(request);
   if (pathname === "/sw.js") return NextResponse.next();
   // Retired pages cannot expose the old UI, even through saved URLs.
-  if (!isActiveSystemRoute(pathname) && !["/login", "/auth/callback", "/auth/logout", "/mobile-required"].includes(pathname)) {
+  if (pathname !== '/admin/chat' && !isActiveSystemRoute(pathname) && !["/login", "/auth/callback", "/auth/logout", "/mobile-required"].includes(pathname)) {
     return NextResponse.redirect(new URL("/intake", request.url));
   }
   if (pathname === "/unauthorized") return NextResponse.next();
@@ -157,6 +157,12 @@ export async function proxy(request: NextRequest) {
       : normalizeAppRole(profileData?.role);
 
   if (pathname === "/auth/logout") return response;
+  // Chat monitoring uses a separate explicit permission, including delegated roles.
+  if (pathname === '/admin/chat') {
+    const { data, error } = await supabase.rpc('chat_bootstrap');
+    if (error || (!data?.canMonitor && !data?.canManage)) return NextResponse.redirect(new URL('/unauthorized', request.url));
+    return response;
+  }
   if (isFinanceRole(role) && !canAccessRoute(pathname, role)) return NextResponse.redirect(new URL('/finance', request.url));
   if (usesMobileWorkspace(role, request.headers) && !isMobileWorkspaceRoute(pathname)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));

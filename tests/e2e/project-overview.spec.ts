@@ -523,7 +523,8 @@ for (const locale of ['en', 'ar'] as const) for (const revisionRole of ['Admin',
     await expect(paper).toContainText('Original signed client');
     await expect(paper.getByRole('img', { name: state.term('Client signature'), exact: true })).toHaveCount(1);
     await expect(page.getByRole('link', { name: state.term('Download signed copy'), exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: state.term('Print contract'), exact: true })).toHaveCount(0);
+    if (revisionRole === 'Admin') await expect(page.getByRole('button', { name: state.term('Print contract'), exact: true })).toBeVisible();
+    else await expect(page.getByRole('button', { name: state.term('Print contract'), exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(state.errors).toEqual([]);
     expect(state.unexpected).toEqual([]);

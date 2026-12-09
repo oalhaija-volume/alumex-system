@@ -4000,7 +4000,8 @@
     "Signed skylight quotation prices are included in this total.": "Signed skylight quotation prices are included in this total.",
     "Remaining skylight prices marked TBD are not included in the total.": "Remaining skylight prices marked TBD are not included in the total.",
     "Print for client signature": "Print for client signature",
-    "Print the contract for the client to sign, then record the signed hard copy below.": "Print the contract for the client to sign, then record the signed hard copy below."
+    "Print the contract for the client to sign, then record the signed hard copy below.": "Print the contract for the client to sign, then record the signed hard copy below.",
+    "Review the contract and print a copy for the client to sign.": "Review the contract and print a copy for the client to sign."
   },
   "registration": {
     "title": "New client & project",

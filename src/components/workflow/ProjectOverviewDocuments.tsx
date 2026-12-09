@@ -7,10 +7,12 @@ import { ContractPrintRestriction } from '@/components/contracts/ContractPrintRe
 import { ContractRevisionActions } from '@/components/contracts/ContractRevisionActions';
 import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions';
 import { canPrepareQuotation } from '@/lib/auth/permissions';
+import { canPrintSalesContract } from '@/lib/contracts/paperWorkflow';
 import type { ProjectOverviewData } from '@/lib/workflow/projectOverview';
 import { DocumentFooter, DocumentHeader, DocumentPaper, DocumentParties, OpeningSchedule } from './CommercialDocument';
 import { card, Notice, secondary } from './ui';
 import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
+import { FinanceContractPrintButton } from './FinanceContractPrint';
 
 export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: ProjectOverviewData; kind: 'quotation' | 'contract'; onRevisionUpdated: (revision: ContractDocumentRevision) => void }) {
  const { term, formatNumber, formatDateTime } = useI18n();
@@ -27,6 +29,7 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
  const quotationReference = `QT-${documentRevision?.contract.project.number??data.project.project_number}-${documentRevision?'R':''}${quote?.version ?? 1}${documentRevision?`-A${documentRevision.document_revision}`:''}`;
  const present = kind === 'quotation' ? quote : contract;
  const history = data.history.filter(row => kind === 'quotation' || row.contract);
+ const allowPrinting = canPrintSalesContract(data.actor.role);
  async function printDocument() {
   if (kind !== 'quotation') return;
   setPrinting(true); setError('');
@@ -35,7 +38,7 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
   finally { setPrinting(false); }
  }
  return <div className={kind === 'contract' ? 'space-y-5 print:hidden' : 'space-y-5'} data-project-document={kind}>
-  {kind === 'contract' && <ContractPrintRestriction/>}
+  {kind === 'contract' && !allowPrinting && <ContractPrintRestriction/>}
   <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
    <label className="block text-sm font-medium">{term(kind === 'quotation' ? 'Quotation version' : 'Contract version')}
     <select aria-label={term(kind === 'quotation' ? 'Quotation version' : 'Contract version')} value={version} onChange={event => { setVersion(event.target.value); setError(''); }} className="mt-2 block min-h-11 max-w-full rounded-md border border-slate-300 bg-white px-3 py-2">
@@ -46,6 +49,7 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
    </label>
    <div className="flex flex-wrap gap-3">
     {present && kind === 'quotation' && <button type="button" disabled={printing} onClick={() => void printDocument()} className={secondary}>{term(printing ? 'Preparing print…' : 'Print quotation')}</button>}
+    {kind === 'contract' && contract && allowPrinting && <FinanceContractPrintButton contract={contract} signedAt={documentRevision ? documentRevision.signed_at : version === 'current' ? data.flow?.signed_at ?? null : null} evidence={documentRevision ? documentRevision.evidence : version === 'current' ? data.flow?.evidence ?? null : null} documentRevision={documentRevision} payment={documentRevision&&['skylight_removal','scope_addition'].includes(documentRevision.revision_reason??'')?undefined:data.contractPayment}/>}
    </div>
   </div>
   <Notice error={error}/>

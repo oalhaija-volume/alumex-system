@@ -4000,7 +4000,8 @@
     "Signed skylight quotation prices are included in this total.": "أسعار عرض سعر السكايلايت الموقّع مشمولة في هذا الإجمالي.",
     "Remaining skylight prices marked TBD are not included in the total.": "أسعار السكايلايت المتبقية والمحددة بـ TBD غير مشمولة في الإجمالي.",
     "Print for client signature": "طباعة العقد لتوقيع العميل",
-    "Print the contract for the client to sign, then record the signed hard copy below.": "اطبع العقد ليوقّعه العميل، ثم سجّل توقيع النسخة الورقية أدناه."
+    "Print the contract for the client to sign, then record the signed hard copy below.": "اطبع العقد ليوقّعه العميل، ثم سجّل توقيع النسخة الورقية أدناه.",
+    "Review the contract and print a copy for the client to sign.": "راجع العقد واطبع نسخة ليوقّعها العميل."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

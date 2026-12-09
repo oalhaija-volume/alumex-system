@@ -12,31 +12,47 @@ export async function chatRequest<T>(path: string, options?: RequestInit): Promi
   return payload as T;
 }
 
-export function uploadChatAttachment<T>(conversationId: string, file: File, durationMs: number | undefined,
+export async function uploadChatAttachment<T>(conversationId: string, file: File, durationMs: number | undefined,
   progress: (percent: number) => void, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
+  if (signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
+  const path = `/conversations/${conversationId}/attachments`;
+  const prepared = await chatRequest<{ attachmentId: string; uploadUrl: string }>(path, {
+    method: "POST", signal,
+    body: JSON.stringify({ name: file.name, bytes: file.size, mime: file.type || "application/octet-stream", purpose: durationMs === undefined ? "file" : "voice" }),
+  });
+  await new Promise<void>((resolve, reject) => {
     const request = new XMLHttpRequest();
-    request.open("POST", `/api/chat/conversations/${conversationId}/attachments`);
-    request.withCredentials = true;
+    request.open("PUT", prepared.uploadUrl);
+    request.withCredentials = false;
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("x-upsert", "false");
     request.timeout = 120_000;
     const abort = () => request.abort();
     signal.addEventListener("abort", abort, { once: true });
-    request.upload.onprogress = event => { if (event.lengthComputable) progress(Math.round(event.loaded * 100 / event.total)); };
+    request.upload.onprogress = event => { if (!signal.aborted && event.lengthComputable) progress(Math.round(event.loaded * 95 / event.total)); };
     request.onloadend = () => signal.removeEventListener("abort", abort);
     request.onerror = request.ontimeout = () => reject(new Error("Upload failed. Please retry."));
     request.onabort = () => reject(new DOMException("Upload cancelled", "AbortError"));
     request.onload = () => {
-      let payload: unknown;
-      try { payload = JSON.parse(request.responseText); } catch { reject(new Error("Upload failed.")); return; }
-      if (request.status >= 200 && request.status < 300) resolve(payload as T);
-      else reject(new ChatRequestError((payload as { error?: string })?.error || "Upload failed.", request.status, (payload as { code?: string })?.code));
+      if (request.status >= 200 && request.status < 300) { resolve(); return; }
+      reject(new ChatRequestError("Upload failed. Please retry.", request.status, "upload_failed"));
     };
-    const data = new FormData();
-    data.append("file", file);
-    if (durationMs !== undefined) data.append("durationMs", String(durationMs));
     if (signal.aborted) { reject(new DOMException("Upload cancelled", "AbortError")); return; }
-    request.send(data);
+    request.send(file);
   });
+  progress(96);
+  // Retry the same reservation if its completion response is lost. The server
+  // finalizes idempotently; a retry never creates another stored attachment.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const result = await chatRequest<T>(`${path}/${encodeURIComponent(prepared.attachmentId)}/complete`, {
+        method: "POST", signal, body: "{}",
+      });
+      progress(100); return result;
+    } catch (error) {
+      if (signal.aborted || attempt > 0 || !(error instanceof TypeError || error instanceof ChatRequestError && [502, 503, 504].includes(error.status))) throw error;
+    }
+  }
 }
 
 export function mergeMessages(current: import("./types").ChatMessage[], incoming: import("./types").ChatMessage[]) {

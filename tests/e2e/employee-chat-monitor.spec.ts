@@ -51,7 +51,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar') {
     employees,
     contacts: [{ user_low: employeeOne, user_high: monitorId }] as { user_low: string; user_high: string }[],
     monitors: [{ user_id: monitorId }],
-    limits: { fileBytes: 3145728, voiceBytes: 3145728, voiceSeconds: 120 },
+    limits: { fileBytes: 5242880, voiceBytes: 5242880, voiceSeconds: 120 },
   };
   page.on('pageerror', error => errors.push(error.message));
   await context.addInitScript(value => localStorage.setItem('alumex_locale', value), locale);
@@ -134,11 +134,11 @@ for (const locale of ['en', 'ar'] as const) {
     const monitor = page.getByRole('checkbox', { name: /Employee Alpha/ });
     await monitor.check(); await expect(monitor).toBeChecked();
     assert.ok(fixture.mutations.some(body => body.action === 'monitor' && body.userId === employeeOne && body.allowed === true));
-    const fileLimit = page.getByLabel(ar ? 'حد PDF / JPEG (KiB)' : 'PDF / JPEG limit (KiB)', { exact: true });
+    const fileLimit = page.getByLabel(ar ? 'حد حجم الملف (KiB)' : 'File limit (KiB)', { exact: true });
     await fileLimit.fill('2048');
     await page.getByRole('button', { name: ar ? 'حفظ الحدود' : 'Save limits', exact: true }).click();
     await expect.poll(() => fixture.state.limits.fileBytes).toBe(2097152);
-    await expect(fileLimit).toHaveAttribute('max', '3584');
+    await expect(fileLimit).toHaveAttribute('max', '5120');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     assert.deepEqual(fixture.unexpected, []); assert.deepEqual(fixture.errors, []);
   });

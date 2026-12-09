@@ -67,7 +67,7 @@ export function dateFilters(url: URL) {
 }
 
 /** Bound incoming bytes before multipart/JSON parsing, including chunked requests. */
-export async function boundedBody(request: Request, maximum: number) {
+export async function boundedBody(request: Pick<Request, 'headers' | 'body'>, maximum: number) {
   const length = Number(request.headers.get('content-length'));
   if (Number.isFinite(length) && length > maximum) throw new ChatError('The file or request is too large.', 413, 'too_large');
   const reader = request.body?.getReader();

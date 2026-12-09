@@ -1,12 +1,39 @@
-import { PDFDocument, PDFDict, PDFName, PDFArray, PDFStream, type PDFObject } from 'pdf-lib';
-
 export type ChatLimits = { fileBytes: number; voiceBytes: number; voiceSeconds: number };
 export type VerifiedChatFile = { name: string; mime: string; kind: 'file' | 'image' | 'voice'; duration_ms: number | null };
-export const MAX_CHAT_FILE_BYTES = 3670016;
+export type ChatFilePurpose = 'file' | 'voice';
+export const MAX_CHAT_FILE_BYTES = 5 * 1024 * 1024;
+
+function truncateName(value: string, maximum: number) {
+  let result = '';
+  for (const character of value) {
+    if (result.length + character.length > maximum) break;
+    const code = character.charCodeAt(0);
+    result += character.length === 1 && code >= 0xd800 && code <= 0xdfff ? '_' : character;
+  }
+  return result;
+}
+
+/** A display/download name only; storage objects always use generated paths. */
+export function safeGeneralChatName(name: string) {
+  const basename = name.normalize('NFKC').split(/[\\/]/).at(-1) ?? '';
+  const cleaned = basename.replace(/[\p{Cc}\p{Cf}\u2028\u2029<>:"|?*]/gu, '_')
+    .replace(/^[.\s]+|[.\s]+$/g, '')
+    .replace(/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?=\.|$)/i, '_$1') || 'attachment';
+  const dot = cleaned.lastIndexOf('.');
+  const suffix = dot > 0 && cleaned.length - dot <= 80 ? cleaned.slice(dot) : '';
+  return truncateName(suffix ? cleaned.slice(0, dot) : cleaned, 160 - suffix.length) + truncateName(suffix, 80);
+}
 
 export function safeChatName(name: string, extension: string) {
-  const cleaned = name.normalize('NFKC').split(/[\\/]/).at(-1)!.replace(/[\x00-\x1f\x7f<>:"|?*\u202a-\u202e\u2066-\u2069]/g, '_').replace(/^\.+/, '').trim().slice(0, 140);
-  return `${cleaned.replace(/\.[^.]*$/, '') || 'attachment'}.${extension}`;
+  const cleaned = safeGeneralChatName(name);
+  return safeGeneralChatName(`${cleaned.replace(/\.[^.]*$/, '') || 'attachment'}.${extension}`);
+}
+
+/** Arbitrary documents are opaque downloads, even if the browser claims HTML. */
+export function chatStorageContentType(file: Pick<VerifiedChatFile, 'kind' | 'mime'>) {
+  if (file.kind === 'image' && file.mime === 'image/jpeg') return 'image/jpeg';
+  if (file.kind === 'voice' && ['audio/webm', 'audio/ogg', 'audio/mp4'].includes(file.mime)) return file.mime;
+  return 'application/octet-stream';
 }
 
 function invalid(): never { throw new Error('The file content is invalid or this recording format is unsupported.'); }
@@ -42,7 +69,7 @@ function jpeg(b: Uint8Array) {
       }
     }
   }
-  if (!frame || !scan) invalid();
+  if (!frame || !scan || !Number.isFinite(p) || (p !== b.length - 2 && p !== b.length)) invalid();
 }
 
 function opusMilliseconds(packet: Uint8Array) {
@@ -231,37 +258,32 @@ function mp4Duration(b: Uint8Array) {
   return Math.ceil(duration);
 }
 
-export async function validateChatFile(bytes: Uint8Array, name: string, claimedMime: string, limits: ChatLimits): Promise<VerifiedChatFile> {
+export async function validateChatFile(bytes: Uint8Array, name: string, claimedMime: string, limits: ChatLimits, purpose?: ChatFilePurpose): Promise<VerifiedChatFile> {
   const mime = claimedMime.toLowerCase().split(';')[0].trim();
-  const voice = ['audio/webm', 'audio/ogg', 'audio/mp4'].includes(mime);
+  const recordingTypes = ['audio/webm', 'audio/ogg', 'audio/mp4'];
+  // Explicit file uploads remain files, including MP3/MP4 and other recordings.
+  // The inference preserves legacy recorder requests that predate purpose.
+  const requestedPurpose = purpose ?? (recordingTypes.includes(mime) ? 'voice' : 'file');
+  if (!['file', 'voice'].includes(requestedPurpose)) invalid();
+  const voice = requestedPurpose === 'voice';
   const max = Math.min(MAX_CHAT_FILE_BYTES, voice ? limits.voiceBytes : limits.fileBytes);
-  if (!bytes.length || !Number.isFinite(max) || bytes.length > max) throw new Error('The file exceeds the configured size limit.');
-  if (mime === 'image/jpeg') { jpeg(bytes); return { name: safeChatName(name, 'jpg'), mime, kind: 'image', duration_ms: null }; }
-  if (mime === 'application/pdf') {
-    if (ascii(bytes, 0, 5) !== '%PDF-') invalid();
-    const pdf = await PDFDocument.load(bytes, { ignoreEncryption: false, throwOnInvalidObject: true });
-    if (!pdf.getPageCount() || pdf.getPageCount() > 1000) invalid();
-    // Inspect parsed dictionaries as well as syntax; compressed objects are included.
-    const forbidden = new Set(['JS', 'JavaScript', 'AA', 'OpenAction', 'Launch', 'EmbeddedFiles', 'EmbeddedFile', 'RichMedia', 'XFA']);
-    const visited = new Set<PDFObject>();
-    const inspect = (object: PDFObject, depth = 0) => {
-      if (visited.has(object)) return;
-      if (depth > 64) invalid();
-      visited.add(object);
-      if (object instanceof PDFDict) for (const [key, value] of object.entries()) {
-        if (forbidden.has(key.decodeText()) || (value instanceof PDFName && forbidden.has(value.decodeText()))) throw new Error('PDF files with active content or embedded files are not allowed.');
-        inspect(value, depth + 1);
-      }
-      if (object instanceof PDFArray) object.asArray().forEach(child => inspect(child, depth + 1));
-      if (object instanceof PDFStream) inspect(object.dict, depth + 1);
-    };
-    for (const [, object] of pdf.context.enumerateIndirectObjects()) inspect(object);
-    return { name: safeChatName(name, 'pdf'), mime, kind: 'file', duration_ms: null };
-  }
+  if (!bytes.length || !Number.isFinite(max) || max <= 0 || bytes.length > max) throw new Error('The file is empty or exceeds the configured size limit.');
   if (voice) {
+    if (!recordingTypes.includes(mime)) throw new Error('This voice recording format is unsupported.');
     const duration = mime === 'audio/webm' ? webmDuration(bytes) : mime === 'audio/ogg' ? oggDuration(bytes) : mp4Duration(bytes);
-    if (duration > limits.voiceSeconds * 1000) throw new Error('The voice note exceeds the configured duration limit.');
+    if (!Number.isFinite(limits.voiceSeconds) || limits.voiceSeconds <= 0 || duration > limits.voiceSeconds * 1000) throw new Error('The voice note exceeds the configured duration limit.');
     return { name: safeChatName(name, mime === 'audio/webm' ? 'webm' : mime === 'audio/ogg' ? 'ogg' : 'm4a'), mime, kind: 'voice', duration_ms: duration };
   }
-  throw new Error('Only PDF, JPEG and supported voice recordings are allowed.');
+  // A server-validated JPEG is the only selected-file format rendered inline.
+  // All other bytes stay opaque downloads. Client MIME claims never enable a preview.
+  if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+    try {
+      jpeg(bytes);
+      return { name: safeChatName(name, 'jpg'), mime: 'image/jpeg', kind: 'image', duration_ms: null };
+    } catch { /* Invalid image data is still transferable as an opaque file. */ }
+  }
+  return {
+    name: safeGeneralChatName(name), mime: ascii(bytes, 0, 5) === '%PDF-' ? 'application/pdf' : 'application/octet-stream',
+    kind: 'file', duration_ms: null,
+  };
 }

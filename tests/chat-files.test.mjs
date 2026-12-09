@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import * as pdfLib from 'pdf-lib';
 import { typeScriptModules } from './helpers/load-typescript-module.mjs';
 
-const { validateChatFile, safeChatName } = typeScriptModules({ 'pdf-lib': pdfLib })('lib/chat/files');
-const limits = { fileBytes: 3145728, voiceBytes: 3145728, voiceSeconds: 120 };
+const { validateChatFile, safeChatName, chatStorageContentType } = typeScriptModules()('lib/chat/files');
+const limits = { fileBytes: 5242880, voiceBytes: 5242880, voiceSeconds: 120 };
 const fixtures = JSON.parse(fs.readFileSync(new URL('./fixtures/employee-chat-media.json', import.meta.url), 'utf8'));
 
 test('PDF and genuine browser JPEG validate with safe names and accurate metadata', async () => {
@@ -19,15 +19,19 @@ test('PDF and genuine browser JPEG validate with safe names and accurate metadat
   assert.doesNotMatch(safeChatName('../a\u202e.exe.jpg', 'jpg'), /[\/\u202e]/);
 });
 
-test('file contents, active PDF actions and configured byte limits are enforced', async () => {
-  await assert.rejects(validateChatFile(new TextEncoder().encode('<script>alert(1)</script>'), 'photo.jpg', 'image/jpeg', limits));
-  await assert.rejects(validateChatFile(Buffer.from(fixtures.jpeg, 'base64'), 'image.pdf', 'application/pdf', limits));
+test('content determines safe previews; arbitrary documents remain opaque downloads with configured byte limits', async () => {
+  const disguised = await validateChatFile(new TextEncoder().encode('<script>alert(1)</script>'), 'photo.jpg', 'image/jpeg', limits, 'file');
+  assert.equal(disguised.kind, 'file'); assert.equal(chatStorageContentType(disguised), 'application/octet-stream');
+  const actualImage = await validateChatFile(Buffer.from(fixtures.jpeg, 'base64'), 'image.pdf', 'application/pdf', limits, 'file');
+  assert.equal(actualImage.kind, 'image'); assert.equal(actualImage.mime, 'image/jpeg'); assert.equal(actualImage.name, 'image.jpg');
   await assert.rejects(validateChatFile(Buffer.from(fixtures.jpeg, 'base64'), 'photo.jpg', 'image/jpeg', { ...limits, fileBytes: 10 }), /size limit/);
   await assert.rejects(validateChatFile(new Uint8Array(), 'blank.pdf', 'application/pdf', limits));
   const pdf = await pdfLib.PDFDocument.create(); pdf.addPage();
   const nested = pdf.context.obj({ S: 'JavaScript', JS: pdfLib.PDFString.of('app.alert(1)') });
   pdf.catalog.set(pdfLib.PDFName.of('Names'), pdf.context.obj({ hidden: [nested] }));
-  await assert.rejects(validateChatFile(await pdf.save(), 'active.pdf', 'application/pdf', limits), /active content/);
+  const active = await validateChatFile(await pdf.save(), 'active.pdf', 'application/pdf', limits, 'file');
+  assert.equal(active.kind, 'file'); assert.equal(active.mime, 'application/pdf');
+  assert.equal(chatStorageContentType(active), 'application/octet-stream', 'PDF content is transferred only as an opaque download');
 });
 
 for (const [mime, base64] of Object.entries(fixtures).filter(([mime]) => mime.startsWith('audio/'))) {
@@ -53,5 +57,5 @@ test('Ogg Opus packets determine duration and non-Opus/invalid containers are re
   assert.equal(note.duration_ms, 20);
   await assert.rejects(validateChatFile(Buffer.from('OggSbad'), 'note.ogg', 'audio/ogg', limits));
   await assert.rejects(validateChatFile(Buffer.from('not audio'), 'note.webm', 'audio/webm', limits));
-  await assert.rejects(validateChatFile(Buffer.from('not audio'), 'note.mp3', 'audio/mpeg', limits), /Only PDF/);
+  await assert.rejects(validateChatFile(Buffer.from('not audio'), 'note.mp3', 'audio/mpeg', limits, 'voice'), /unsupported/);
 });

@@ -14,6 +14,12 @@ export function attachmentUrl(id: string, monitor = false, download = false) {
 export function fileSize(bytes: number) {
   return bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+function attachmentLabel(name: string, mime: string, kind: string) {
+  if (kind === 'image' && mime === 'image/jpeg') return 'JPEG';
+  if (mime === 'application/pdf') return 'PDF';
+  const extension = name.split('.').length > 1 ? name.split('.').at(-1) : '';
+  return extension && /^[a-z0-9]{1,8}$/i.test(extension) ? extension.toUpperCase() : 'FILE';
+}
 
 export function ChatMessages({ messages, userId, peerReadSeq = 0, monitor = false, senderNames = {}, onVisibleSeq }: {
   messages: ChatMessage[]; userId?: string; peerReadSeq?: number; monitor?: boolean;
@@ -64,14 +70,14 @@ export function ChatMessages({ messages, userId, peerReadSeq = 0, monitor = fals
         {monitor && startsGroup && <p className="mb-1 text-xs font-semibold text-material-primary">{senderNames[message.sender_id] || message.sender_id}</p>}
         {message.body && <p dir="auto" className="whitespace-pre-wrap px-0.5 [overflow-wrap:anywhere]">{message.body}</p>}
         {(message.attachments ?? []).map(attachment => <div key={attachment.id} className="mb-1 mt-1 min-w-0 overflow-hidden rounded-lg bg-background/60 p-2">
-          {attachment.mime === "image/jpeg" && <a href={attachmentUrl(attachment.id, monitor)} target="_blank" rel="noreferrer" aria-label={`${copy.open} ${attachment.name}`}>
+          {attachment.kind === "image" && attachment.mime === "image/jpeg" && <a href={attachmentUrl(attachment.id, monitor)} target="_blank" rel="noreferrer" aria-label={`${copy.open} ${attachment.name}`}>
             {/* Private authenticated media endpoint cannot use the public image optimizer. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={attachmentUrl(attachment.id, monitor)} alt={attachment.name} loading="lazy" width="280" height="180" className="mb-2 max-h-60 w-full rounded-md object-contain" />
           </a>}
-          {(attachment.kind === "voice" || attachment.mime.startsWith("audio/"))
+          {attachment.kind === "voice"
             ? <><p className="mb-2 flex items-center gap-2 text-xs text-muted"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>{copy.voice} · {Math.ceil((attachment.duration_ms ?? 0) / 1000)}s</p><audio aria-label={copy.voice} controls preload="none" src={attachmentUrl(attachment.id, monitor)} className="h-10 w-full min-w-0" /></>
-            : <div className="flex min-w-0 items-center gap-2.5">{attachment.mime === 'application/pdf' && <span aria-hidden="true" className="flex h-11 w-9 shrink-0 items-center justify-center rounded-md bg-danger-surface text-[10px] font-bold text-danger-text">PDF</span>}<div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{attachment.name}</p><p className="mt-0.5 text-[11px] text-muted">{attachment.mime === "application/pdf" ? "PDF · " : "JPEG · "}{fileSize(attachment.bytes)}</p></div></div>}
+            : <div className="flex min-w-0 items-center gap-2.5">{attachment.kind !== 'image' && <span aria-hidden="true" className={`flex h-11 min-w-9 shrink-0 items-center justify-center rounded-md px-1 text-[10px] font-bold ${attachment.mime === 'application/pdf' ? 'bg-danger-surface text-danger-text' : 'bg-surface-muted text-muted'}`}>{attachmentLabel(attachment.name, attachment.mime, attachment.kind)}</span>}<div className="min-w-0"><p className="font-medium [overflow-wrap:anywhere]">{attachment.name}</p><p className="mt-0.5 text-[11px] text-muted">{attachmentLabel(attachment.name, attachment.mime, attachment.kind)} · {fileSize(attachment.bytes)}</p></div></div>}
           <div className="mt-1 flex flex-wrap gap-5 text-xs font-semibold text-material-primary">
             <a href={attachmentUrl(attachment.id, monitor)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-1 hover:underline">{copy.open}<svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 3h7v7m0-7L10 14m0-9H4v15h15v-6"/></svg></a>
             <a href={attachmentUrl(attachment.id, monitor, true)} download className="flex min-h-11 items-center gap-1 hover:underline">{copy.download}<svg aria-hidden="true" className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg></a>

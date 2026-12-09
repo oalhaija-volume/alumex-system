@@ -294,7 +294,6 @@ export function EmployeeChat() {
     const id = selected;
     if (!id || !bootstrap || requestRef.current) throw new Error("Upload unavailable");
     if (file.size > (durationMs === undefined ? bootstrap.limits.fileBytes : bootstrap.limits.voiceBytes)) { setError("fileLimit"); throw new Error("File too large"); }
-    if (durationMs === undefined && !["application/pdf", "image/jpeg"].includes(file.type)) { setError("fileType"); throw new Error("Unsupported file"); }
     const controller = new AbortController(); requestRef.current = controller;
     const generation = authGeneration.current;
     setUpload({ conversationId: id, percent: 0 }); setError("");
@@ -416,7 +415,7 @@ export function EmployeeChat() {
                 {staged.length > 0 && <div className="flex flex-wrap gap-2 px-1">{staged.map(item => <div key={item.id} className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-border bg-surface ps-3 text-xs"><span className="truncate">{item.name} · {fileSize(item.bytes)}</span><button className="min-h-11 shrink-0 px-3 text-material-primary" aria-label={`${copy.remove} ${item.name}`} disabled={busy} onClick={() => setAttachments(current => ({ ...current, [selected]: (current[selected] ?? []).filter(value => value.id !== item.id) }))}>{copy.cancel}</button></div>)}</div>}
                 {upload && <div role="status" className="px-2 text-xs"><span>{copy.upload} {upload.percent}%</span><progress value={upload.percent} max={100} className="mt-1 h-1.5 w-full" /><button type="button" className="min-h-10 text-material-primary underline" onClick={() => requestRef.current?.abort()}>{copy.uploadCancel}</button></div>}
                 <form onSubmit={event => { event.preventDefault(); submit(); }} className="flex flex-wrap items-end gap-1.5">
-                  <input ref={fileInput} type="file" accept="application/pdf,image/jpeg,.pdf,.jpg,.jpeg" className="hidden" aria-label={copy.attachment} onChange={event => { const file = event.target.files?.[0]; if (file) void uploadFile(file).catch(() => undefined); }} />
+                  <input ref={fileInput} type="file" className="hidden" aria-label={copy.attachment} onChange={event => { const file = event.target.files?.[0]; if (file) void uploadFile(file).catch(() => undefined); }} />
                   <button type="button" className={iconButton} aria-label={copy.attachment} title={`${copy.attachment} · ${fileSize(bootstrap.limits.fileBytes)}`} disabled={!canSend || busy || staged.length >= 4} onClick={() => fileInput.current?.click()}>
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-6 w-6"><path d="m8 13 6.5-6.5a3 3 0 0 1 4.2 4.2L10 19.4a5 5 0 0 1-7.1-7.1l9-9a2 2 0 0 1 2.8 2.8L6 14.8a1 1 0 0 0 1.4 1.4L16 7.6"/></svg>
                   </button>

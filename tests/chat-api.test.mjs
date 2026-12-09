@@ -19,7 +19,8 @@ function setup({ signedIn = true, rpc, storage, service = true } = {}) {
     'next/server': { NextResponse: { json: (body, init) => new Response(JSON.stringify(body), { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } }) } },
     '@/lib/supabase/server': { createClient: async () => client },
     '@/lib/supabase/admin': { createAdminClient: () => ({ ...client, storage: { from: () => storage } }) },
-    '@/lib/supabase/config': { hasSupabaseConfig: () => true, hasSupabaseServiceRoleKey: () => service },
+    '@/lib/supabase/config': { hasSupabaseConfig: () => true, hasSupabaseServiceRoleKey: () => service,
+      getSupabaseConfig: () => ({ supabaseUrl: 'https://uxbwmufyllwabqtjpain.supabase.co', supabaseKey: 'fixture' }) },
   });
   return { load, calls };
 }
@@ -75,12 +76,15 @@ test('JPEG upload validates bytes, reserves an owned object and finalizes only a
   assert.equal(response.status, 200); assert.equal(calls.find(x => x.name === 'chat_finalize_attachment').params.p_actor, actor);
 });
 
-test('private attachment streaming supports audio ranges and audits the monitor access mode', async () => {
-  const { load, calls } = setup({ rpc: async () => ({ data: { object_path: 'private-object', mime: 'audio/webm', name: 'voice.webm', bytes: 6 } }), storage: { download: async () => ({ data: new Blob(['abcdef']) }) } });
+test('private attachment playback receives a short signed redirect after audited authorization', async () => {
+  const { load, calls } = setup({ rpc: async () => ({ data: { object_path: 'private-object', mime: 'audio/webm', kind: 'voice', name: 'voice.webm', bytes: 6 } }), storage: { createSignedUrl: async (path, seconds, options) => {
+    assert.equal(path, 'private-object'); assert.equal(seconds, 60); assert.equal(options, undefined);
+    return { data: { signedUrl: 'https://uxbwmufyllwabqtjpain.supabase.co/storage/v1/object/sign/employee-chat/private-object?token=fixture' } };
+  } } });
   const response = await load('app/api/chat/attachments/[id]/route').GET(new Request(`http://localhost:3003/api/chat/attachments/${attachment}?monitor=1`, { headers: { Range: 'bytes=1-3' } }), context(attachment));
-  assert.equal(response.status, 206); assert.equal(await response.text(), 'bcd');
+  assert.equal(response.status, 307); assert.equal(await response.text(), '');
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
-  assert.equal(response.headers.get('Content-Range'), 'bytes 1-3/6');
+  assert.equal(new URL(response.headers.get('Location')).hostname, 'uxbwmufyllwabqtjpain.supabase.co');
   assert.equal(calls[0].params.p_monitor, true);
 });
 

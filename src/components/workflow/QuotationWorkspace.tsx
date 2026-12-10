@@ -28,6 +28,7 @@ import { OpeningSizeEditor,type OpeningSizePreview } from './OpeningSizeEditor';
 import { discountedSystemRate,measuredOpeningArea,billableOpeningArea,openingSellingBand,quotationSellingSuggestion,isQuotationCurtainRateEditable } from '@/lib/workflow/pricing';
 import { OpeningAreaBadge,OpeningSellingLegend } from './OpeningAreaIndicator';
 import { ContractPaymentPreview } from '@/components/contracts/ContractPaymentPreview';
+import { normalizeContractDeliveryDays } from '@/lib/contracts/deliveryDuration';
 import { DocumentHeader,DocumentParties,OpeningSchedule,DocumentFooter,DocumentPaper } from './CommercialDocument';
 import { api,button,card,field,Notice,secondary,useResource,Workspace } from './ui';
 import { SharedQuotationPrices } from './SharedQuotationPrices';
@@ -116,6 +117,10 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
   try{return typeof window!=='undefined'&&window.localStorage.getItem(suggestionPreferenceKey)==='1';}catch{return false;}
  });
  const [template,setTemplate]=useState<'residential'|'commercial'|''>('');
+ const [deliveryDays,setDeliveryDays]=useState('');
+ const [deliveryDaysTouched,setDeliveryDaysTouched]=useState(false);
+ let invalidDeliveryDays=false;
+ try{normalizeContractDeliveryDays(deliveryDays);}catch{invalidDeliveryDays=true;}
  const waiting=data.project.additional_openings_state==='requested';
  const needsRevision=!!data.project.additional_openings_state;
  const canEdit=!waiting&&!['contract_signed','transferred_to_operations','cancelled','lost','closed'].includes(data.project.sales_status)&&(!flow||(!flow.signed_at&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by&&['quotation','approved','contract'].includes(flow.stage)));
@@ -240,10 +245,10 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
   setAddingFacade(false);
  }
  async function act(action:string){
-  if(busy||pricePreview||action==='save'&&(hasUnappliedGroupRates||!!editingSizeId||unreviewedCatalogProducts.length>0)||action==='contract'&&!template)return;
+  if(busy||pricePreview||action==='save'&&(hasUnappliedGroupRates||!!editingSizeId||unreviewedCatalogProducts.length>0)||action==='contract'&&(!template||invalidDeliveryDays))return;
   setBusy(true);setError('');clearActionError();
   try{
-   const payload=action==='contract'?{action,revision:flow?.revision??0,template}:{action,choices:activeChoices,excludedOpeningIds,additionalItems,newOpenings,...(action==='save'?{catalogSpecificationSelections:normalizeCatalogSpecificationSelections(draftQuotation!,catalogSpecificationSelections,{prune:true,requireComplete:true})}:{}),...(action==='save'&&openingSizeChanges.length?{openingSizeChanges}:{}),discountPercent,revision:flow?.revision??0,confirmed:approved,template,replaceUnsignedContract:replaceContract};
+   const payload=action==='contract'?{action,revision:flow?.revision??0,template,deliveryDays:normalizeContractDeliveryDays(deliveryDays)}:{action,choices:activeChoices,excludedOpeningIds,additionalItems,newOpenings,...(action==='save'?{catalogSpecificationSelections:normalizeCatalogSpecificationSelections(draftQuotation!,catalogSpecificationSelections,{prune:true,requireComplete:true})}:{}),...(action==='save'&&openingSizeChanges.length?{openingSizeChanges}:{}),discountPercent,revision:flow?.revision??0,confirmed:approved,template,replaceUnsignedContract:replaceContract};
    await api(`/api/sales-flow/${projectId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
    await reload();
   }catch(e){setError((e as Error).message);}finally{setBusy(false);}
@@ -488,9 +493,15 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
       <option value="commercial">{term('Commercial contract')}</option>
      </select></label>
      <p id={`contract-generation-help-${projectId}`} className="text-sm leading-6 text-slate-600">{term('Choose Residential or Commercial before generating the contract.')}</p>
+     {template&&<div className="space-y-2">
+      <label className="block text-sm font-medium" htmlFor={`contract-delivery-days-${projectId}`}>{term('Delivery days')}</label>
+      <input id={`contract-delivery-days-${projectId}`} type="text" inputMode="numeric" disabled={busy||!!pricePreview} value={deliveryDays} placeholder="60" onChange={event=>setDeliveryDays(event.target.value)} onBlur={()=>setDeliveryDaysTouched(true)} aria-invalid={deliveryDaysTouched&&invalidDeliveryDays} aria-describedby={`contract-delivery-help-${projectId}${deliveryDaysTouched&&invalidDeliveryDays?` contract-delivery-error-${projectId}`:''}`} className={`${field} block sm:max-w-sm`}/>
+      <p id={`contract-delivery-help-${projectId}`} className="text-sm leading-6 text-slate-600">{term('Leave blank to use 60 working days.')}</p>
+      {deliveryDaysTouched&&invalidDeliveryDays&&<p id={`contract-delivery-error-${projectId}`} role="alert" className="text-sm text-red-700">{term('Enter a positive whole number of delivery days.')}</p>}
+     </div>}
      {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p>}
      {template&&!hasPendingSkylightPrices(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template}/>}
-     <button disabled={busy||!!pricePreview||discountChanged||!template} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
+     <button disabled={busy||!!pricePreview||discountChanged||!template||invalidDeliveryDays} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
     </section>}
     {!editing&&!busy&&!pricePreview&&!discountChanged&&flow.contract&&<Link href={`/contract/${projectId}`} className={button}>{term("Open contract →")}</Link>}
    </div>

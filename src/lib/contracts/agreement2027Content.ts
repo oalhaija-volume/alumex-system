@@ -74,15 +74,19 @@ function scaledWords(value: number, index: number, last: boolean): string {
  return `${quantity} ${scale.one}`;
 }
 
-export function arabicDinarAmount(total: number): string {
- validAmount(total);
- if (total === 0) return 'فقط صفر دينار عراقي لا غير';
+function arabicWholeNumberWords(total: number): string {
  const groups: number[] = [];
  let remaining = BigInt(total);
  while (remaining > BigInt(0)) { groups.push(Number(remaining % BigInt(1000))); remaining /= BigInt(1000); }
  const lowestNonzero = groups.findIndex(value => value !== 0);
- let words = groups.map((value, index) => value ? scaledWords(value, index, index === lowestNonzero) : '')
+ return groups.map((value, index) => value ? scaledWords(value, index, index === lowestNonzero) : '')
   .reverse().filter(Boolean).join(' و');
+}
+
+export function arabicDinarAmount(total: number): string {
+ validAmount(total);
+ if (total === 0) return 'فقط صفر دينار عراقي لا غير';
+ let words = arabicWholeNumberWords(total);
  const lower = total % 100;
  if (total % 1000 !== 0 && lower === 1) {
   words = words.replace(/واحد$/, 'دينار عراقي واحد');
@@ -121,15 +125,17 @@ const sharedTerms: readonly ContractSection[] = [
  { title: 'التاسع عشر: عدد بنود العقد', text: 'عدد بنود العقد تسعة عشر بنداً، بما فيهم هذا البند.' },
 ];
 
-export function agreement2027Terms(kind: ContractKind | 'unified' = 'unified'): ContractSection[] {
+export function agreement2027Terms(kind: ContractKind | 'unified' = 'unified', deliveryDays: number = 60): ContractSection[] {
  if (kind !== 'residential' && kind !== 'commercial' && kind !== 'unified') throw new Error('Choose a supported contract template.');
+ const days = deliveryDays;
+ if (!Number.isSafeInteger(days) || days <= 0) throw new Error('Enter a positive whole number of delivery days.');
  const residentialPayments = 'للمشاريع السكنية — الأعمال التي يتم تجهيزها بالكامل داخل مصنع الفريق الثاني لا سيما الأبواب والشبابيك: يلتزم الفريق الأول بدفع نسبة (50%) من القيمة الإجمالية للعقد إلى الفريق الثاني عند توقيع العقد، وبدفع نسبة (50%) عند جهوزية البضاعة في مصنع الفريق الثاني خلال مدة أقصاها سبعة أيام من تاريخ إخبار الفريق الأول، وبذلك يكون الفريق الأول قد سدد كامل المبلغ المتبقي في ذمته حسب الفاتورة النهائية الصادرة من قبل الفريق الثاني وفقاً لذرعة واقع الحال.';
  const commercialPayments = 'للمشاريع التجارية والمؤسسات الكبيرة بما يخص أعمال مقاطع الكيرتن وول (CURTAIN WALL) والسكاي لايت (SKYLIGHT): يلتزم الفريق الأول بدفع قيمة العقد على أربع دفعات: (30%) عند توقيع العقد، و(30%) عند توريد وتركيب شبكة بروفيلات الألمنيوم في الموقع، و(35%) عند توريد وتركيب الزجاج في الموقع، و(5%) بعد تركيب الزجاج وقبل التشطيب النهائي للسلكون والبرشر والكاب وما يرتبط بها من أعمال. تستحق الدفعات المرحلية استناداً إلى فواتير الإنجاز والمستندات المؤيدة وتسدد خلال مدة أقصاها سبعة أيام من تقديمها، حسب الفاتورة النهائية الصادرة من قبل الفريق الثاني وفقاً لذرعة واقع الحال.';
  const paymentTerms = kind === 'unified' ? `${residentialPayments}\n${commercialPayments}` : kind === 'residential' ? residentialPayments : commercialPayments;
  return sharedTerms.map((section, index) => index === 2 ? {
   ...section,
   text: `يتعهد الفريق الأول بدفع قيمة العقد المبينة رقماً وكتابةً في هذا العقد، بالدينار العراقي، للفريق الثاني مقابل قيامه بالأعمال الموكلة إليه في العقد. مبلغ العقد قابل للنقصان أو الزيادة حسب الفاتورة النهائية للأعمال المنفذة.\n${paymentTerms}\nيلتزم الفريق الثاني بتقديم كفالة مدتها عشرة سنوات بعد تسديد كافة المستحقات المالية وعند تسليم المشروع للفريق الأول وحسب شروط بطاقة الكفالة الخاصة بالفريق الثاني.\nالأسعار التفصيلية لكل بند أو وحدة موجودة في بيان الأقيسة والمواصفات المرفق بعقد الاتفاقية.`,
- } : { ...section });
+ } : index === 14 ? { ...section, text: section.text.replace('(60) ستون', `(${days}) ${arabicWholeNumberWords(days)}`) } : { ...section });
 }
 
 export const agreement2027SpecificationNotes: readonly string[] = Object.freeze([

@@ -211,6 +211,8 @@ export async function POST(request:Request,context:Context){
    if(!flow||flow.stage!=='approved'||flow.signed_at||project.sales_status!=='quotation_approved')throw new Error('Generate the contract from a client-approved quotation first.');
    const kind=body.template;
    if(kind!=='residential'&&kind!=='commercial')throw new Error('Choose the residential or commercial contract template.');
+   const {normalizeContractDeliveryDays}=await import('@/lib/contracts/deliveryDuration');
+   const deliveryDays=normalizeContractDeliveryDays(body.deliveryDays);
    let branch=project.branch;
    if((auth.role === 'Indoor Sales' || auth.role === 'Sales Manager')){
     const creator=await admin.from('profiles').select('branch').eq('id',auth.user.id).single();
@@ -226,10 +228,11 @@ export async function POST(request:Request,context:Context){
    const {loadAgreement2027Snapshot,agreement2027Terms}=await import('@/lib/contracts/agreement2027Server');
    const agreement2027=await loadAgreement2027Snapshot(admin,projectId,flow.quotation,kind,auth.user.id);
    const client={name:agreement2027.fields.clientLegalName,mobile:agreement2027.fields.directPhone||null,client_type:agreement2027.fields.clientClassification==='شركة'?'company':agreement2027.fields.clientClassification==='فرد'?'individual':null};
-   const terms=agreement2027Terms(kind),prepared=flow.contract;
-   // Retain a reviewed delivery promise only for the same unsigned quotation.
+   const terms=agreement2027Terms(kind,deliveryDays),prepared=flow.contract;
+   // Older callers retain a reviewed promise for the same unsigned quotation.
+   // An explicit delivery choice (including the 60-day default) replaces it.
    // All other contract content comes from the current server sources above.
-   if(prepared?.template===kind&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by
+   if(body.deliveryDays===undefined&&prepared?.template===kind&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by
     &&JSON.stringify(prepared.quotation)===JSON.stringify(flow.quotation)&&Array.isArray(prepared.terms)){
     const delivery=prepared.terms.filter(section=>section&&typeof section.text==='string'&&/^مدة\s+تنفيذ\s+المشروع/u.test(section.text.trim()));
     if(delivery.length===1){

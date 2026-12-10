@@ -1,5 +1,17 @@
 type DeliveryTerm = { title?: string; text: string };
 
+export function normalizeContractDeliveryDays(value: unknown): number {
+  if (value === undefined || value === null || typeof value === 'string' && !value.trim()) return 60;
+  const digits = typeof value === 'string' ? value.trim()
+    .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 0x06f0)) : value;
+  const days = typeof digits === 'string' && /^[0-9]+$/.test(digits) ? Number(digits) : digits;
+  if (typeof days !== 'number' || !Number.isSafeInteger(days) || days <= 0) {
+    throw new Error('Enter a positive whole number of delivery days.');
+  }
+  return days;
+}
+
 const fallback = 'وفق شروط العقد';
 const clauseStart = /^مدة\s+تنفيذ\s+المشروع(?:\s+للمراحل\s+الجاهزة)?\s+هي\s*\(/u;
 const duration = /^مدة\s+تنفيذ\s+المشروع(?:\s+للمراحل\s+الجاهزة)?\s+هي\s*\(\s*([0-9٠-٩۰-۹]+)\s*\)([^\r\n]*)/u;

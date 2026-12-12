@@ -12,6 +12,7 @@ export const skylightSystems:SystemPreset[]=[
  {id:'lean-to',name:'متصل بجدار',english:'Lean-to',icon:'lean-to',mode:'slope',low:0,rise:80,sides:['left','right'],note:'الجهة المرتفعة ملاصقة للجدار؛ موضع فلاشينغ الجدار ظاهر في المقطع.'},
  {id:'gable',name:'جملوني بنهايات مثلثة',english:'Gable Ridge',icon:'gable',mode:'gable',low:0,rise:80,sides:['left','right'],note:'سطحان مائلان يلتقيان عند خط قمة؛ نهايتان مثلثتان.'},
  {id:'hip',name:'أربعة ميول وخط قمة',english:'Hip Ridge',icon:'hipridge',mode:'hipridge',low:0,rise:80,sides:[],note:'وجهان شبه منحرفين ونهايتان مثلثتان؛ طول خط القمة قابل للتعديل.'},
+ {id:'pyramid-steel-grid',name:'هرمي شبكي بهيكل حديدي',english:'Steel-Frame Grid Pyramid',icon:'pyramid-steel-grid',mode:'pyramid',opening:'square',low:50,rise:200,sides:['left','right','low','high'],note:'نموذج مرجعي 790 × 790 سم؛ ارتفاع القاعدة الزجاجية 50 سم وارتفاع الهرم فوقها 200 سم. خطوط حمراء تخطيطية للهيكل الحديدي؛ قطاعه وتسعيره يحتاجان اعتماداً.'},
  {id:'pyramid',name:'هرمي',english:'Pyramid',icon:'pyramid',mode:'pyramid',low:0,rise:100,sides:[],note:'ميول من جميع الأضلاع تلتقي عند نقطة قمة.'},
  {id:'octagon',name:'هرمي مثمّن',english:'Octagonal Pyramid',icon:'octagon',mode:'pyramid',opening:'polygon',polygonCount:8,low:0,rise:100,sides:[],note:'قاعدة ثمانية فعلية وزوايا محسوبة؛ يمكن ضبط ميل الوجه إلى 45°.'},
  {id:'radial',name:'قبة شعاعية مضلّعة',english:'Radial Polydome',icon:'radial',mode:'radial',opening:'polygon',polygonCount:16,low:0,rise:120,sides:[],note:'أضلاع شعاعية وحلقات أفقية؛ كل لوح على وجه مسطح.'},
@@ -32,6 +33,7 @@ export function applySystem(p:Project,id:string):Project{
  const preserveOpening=nextOpening===(p.opening??'rectangle')&&id!=='continuous-eave';
  const next:Project={...p,glassBaseHeight:Math.max(glassBaseHeight(p),s.low),systemId:id,opening:nextOpening,length,width,polygonCount:s.polygonCount,polygonRadius:polygon?length/2:undefined,circleRadius:round?length/2:undefined,openingSides:preserveOpening?p.openingSides:undefined,openingDiagonal:preserveOpening?p.openingDiagonal:undefined,openingSurvey:preserveOpening?p.openingSurvey:undefined,heightMode:s.mode,low:s.low,high:s.low+rise,sides:s.sides,fall:'width',cutMode:'equal',paneShape:'rectangle',vaultGlazing:s.curved?'curved':'segmented',ridgeRatio:.5,radialRings:4,vaultSegments:8,cad:undefined};
  if(id==='continuous-eave'){next.length=5.96;next.width=3.57;next.glassBaseHeight=35;}
+ if(id==='pyramid-steel-grid'){next.length=next.width=7.9;next.glassBaseHeight=50;next.openingSides=undefined;next.openingDiagonal=undefined;next.openingSurvey='regular';}
  if(p.sideSelection==='manual')next.sides=[...p.sides];
  if(s.pitch!==undefined){const rise=pitchRise(next,s.pitch);if(Number.isFinite(rise))next.high=next.low+rise;}
  return next;

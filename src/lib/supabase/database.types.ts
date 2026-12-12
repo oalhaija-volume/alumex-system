@@ -1003,6 +1003,7 @@ export type Database = {
           storage_bucket: string;
           storage_path: string;
           file_size_bytes: number | null;
+          upload_status: 'uploading' | 'ready' | 'failed';
           uploaded_by: string | null;
           print_logo_url: string | null;
           print_header_text: string | null;
@@ -1032,6 +1033,7 @@ export type Database = {
           storage_bucket: string;
           storage_path: string;
           file_size_bytes?: number | null;
+          upload_status?: 'uploading' | 'ready' | 'failed';
           uploaded_by?: string | null;
           print_logo_url?: string | null;
           print_header_text?: string | null;
@@ -1588,6 +1590,11 @@ export type Database = {
       };
     };
     Functions: {
+      list_project_pdfs: { Args: { p_project: string; p_actor: string }; Returns: Json };
+      reserve_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string; p_name: string; p_bytes: number }; Returns: Json };
+      get_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string; p_write: boolean }; Returns: Json };
+      finalize_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string; p_bytes: number }; Returns: Json };
+      fail_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string }; Returns: undefined };
       finance_exception_approvals_ready: { Args: Record<string, never>; Returns: boolean };
       request_finance_payment_exception: {
         Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null; p_amount: number | string | null };

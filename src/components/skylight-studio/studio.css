@@ -9,6 +9,10 @@
 .skylight-studio .ss-heading p:not(.ss-eyebrow), .skylight-studio .ss-section-heading p { color: var(--muted); margin-block-start: .35rem; }
 .skylight-studio .ss-eyebrow { color: var(--alumex-blue); font-size: .75rem; font-weight: 700; letter-spacing: .12em; direction: ltr; text-align: right; }
 .skylight-studio .ss-badge { display: inline-flex; border: 1px solid var(--border); border-radius: .375rem; padding: .4rem .75rem; background: var(--info-surface); color: var(--info-text); font-size: .8125rem; font-weight: 600; }
+.skylight-studio .ss-heading-badges { display: flex; flex-wrap: wrap; gap: .5rem; }
+.skylight-studio .ss-engine-update { display: grid; gap: .75rem; }
+.skylight-studio .ss-engine-update > div { min-width: 0; }
+.skylight-studio .ss-engine-update .ss-button { justify-self: start; flex-shrink: 0; max-width: 100%; }
 .skylight-studio .ss-overview { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; margin-block-end: 1rem; }
 .skylight-studio .ss-overview article { border: 1px solid var(--border); background: var(--surface); border-radius: .65rem; padding: 1rem; }
 .skylight-studio .ss-overview article > span { color: var(--muted); font-size: .8125rem; }
@@ -21,6 +25,10 @@
 .skylight-studio .ss-design-inputs { display: grid; gap: 1rem; }
 .skylight-studio .ss-field { display: grid; min-width: 0; gap: .4rem; font-size: .875rem; font-weight: 600; }
 .skylight-studio .ss-field-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.skylight-studio .ss-glass-limits { display: grid; gap: .75rem; min-width: 0; border: 0; padding: 0; }
+.skylight-studio .ss-glass-limits legend { margin-block-end: .65rem; font-size: .875rem; font-weight: 650; }
+.skylight-studio .ss-limit-presets { display: flex; flex-wrap: wrap; gap: .5rem; }
+.skylight-studio .ss-limit-presets .ss-button[aria-pressed=true] { border-color: var(--alumex-blue); background: var(--info-surface); color: var(--info-text); }
 .skylight-studio input:not([type=checkbox]):not([type=radio]):not([type=file]), .skylight-studio select, .skylight-studio .ss-input { width: 100%; min-width: 0; min-height: 44px; border: 1px solid var(--border); border-radius: .4rem; background: var(--surface); color: var(--foreground); padding: .55rem .65rem; font: inherit; font-weight: 400; font-size: 1rem; }
 .skylight-studio input[type=number] { font-variant-numeric: tabular-nums; }
 .skylight-studio input[type=checkbox], .skylight-studio input[type=radio] { accent-color: var(--alumex-blue); width: 1.1rem; height: 1.1rem; flex-shrink: 0; }
@@ -47,6 +55,7 @@
 .skylight-studio .software-model > svg { display: block; width: 100%; height: clamp(280px,40vw,520px); touch-action: none; }
 .skylight-studio .model-tools { display: flex; flex-wrap: wrap; gap: .35rem; position: relative; justify-content: center; padding: .5rem; }
 .skylight-studio .orbit-hint { display: block; text-align: center; font-size: .75rem; color: #475569; padding: .25rem .5rem .75rem; }
+.skylight-studio .ss-reference-note { padding: .5rem .75rem; background: #fff7f7; color: #7f1d1d; font-size: .75rem; line-height: 1.7; }
 .skylight-studio .plan-view-wrap { width: 100%; }
 .skylight-studio .engineering-svg { width: 100%; height: clamp(280px,40vw,520px); display: block; }
 .skylight-studio .plan-view-picker { display: flex; flex-wrap: wrap; gap: .4rem; padding: .5rem; }
@@ -115,13 +124,17 @@
 @media (min-width: 768px) {
   .skylight-studio .ss-overview { grid-template-columns: repeat(4,minmax(0,1fr)); }
   .skylight-studio .ss-panel { padding: 1.25rem; }
+  .skylight-studio .ss-engine-update { display: flex; align-items: center; justify-content: space-between; }
 }
 @media (min-width: 1024px) {
   .skylight-studio { padding: 1.5rem; }
-  .skylight-studio .ss-layout { grid-template-columns: 325px minmax(0,1fr); }
+  .skylight-studio .ss-layout { grid-template-columns: minmax(0,1fr); }
+  .skylight-studio .ss-design-inputs { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
+  .skylight-studio .ss-design-inputs > :is(h2,fieldset,.ss-details) { grid-column: 1 / -1; }
 }
 @media print {
   .skylight-studio .ss-design-inputs, .skylight-studio .ss-exports, .skylight-studio .ss-completion, .skylight-studio .model-tools, .skylight-studio .orbit-hint { display: none !important; }
+  .skylight-studio .ss-engine-update .ss-button { display: none !important; }
   .skylight-studio .ss-layout { display: block; }
   .skylight-studio .ss-panel { break-inside: avoid; }
   .skylight-studio .ss-table-scroll { overflow: visible; }

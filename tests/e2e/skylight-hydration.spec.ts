@@ -52,8 +52,9 @@ test('skylight controls wait for hydration and retain the first measurements', a
   for (const id of ['curbConcrete', 'curbCapping', 'curbFlashing']) await studio.getByTestId(`price-${id}`).fill('0');
   await studio.getByTestId('skylight-glass-option').selectOption('standard');
   await studio.getByTestId('skylight-exchange-rate').fill('1540');
-  await expect(studio.getByTestId('skylight-selling-usd')).toHaveText('$2,820.82');
-  await expect(studio.getByTestId('skylight-selling-iqd')).toHaveText('IQD 4,344,063');
+  await expect(studio.getByTestId('skylight-engine-version')).toContainText('78');
+  await expect(studio.getByTestId('skylight-selling-usd')).toHaveText('$2,970.82');
+  await expect(studio.getByTestId('skylight-selling-iqd')).toHaveText('IQD 4,575,063');
   await expect(length).toHaveValue('4');
   await expect(width).toHaveValue('3');
   await page.screenshot({ path: test.info().outputPath('skylight-first-input-after-hydration.png'), fullPage: true });

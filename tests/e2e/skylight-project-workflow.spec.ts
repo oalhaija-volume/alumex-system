@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { calculateSnapshotSellingPrice, defaultSkylightSnapshot, SkylightIncompletePricingError, type SkylightDesignSnapshot } from '../../src/lib/skylight-engine/snapshot';
+import { defaultSkylightSnapshot as defaultLegacySnapshot } from '../../src/lib/skylight-engine/legacy-53/snapshot';
 import type { Json } from '../../src/lib/supabase/database.types';
 import type { SkylightCalculation, SkylightCalculationContext, SkylightQueueItem } from '../../src/lib/skylight-workflow/types';
 import { translateTerm } from '../../src/lib/i18nFormatting';
@@ -58,8 +59,14 @@ async function isolate(page: Page, context: () => SkylightCalculationContext, op
   await page.route('**/api/**', async route => {
     const request = route.request();
     const url = new URL(request.url());
+    if (url.pathname === '/api/chat' && request.method() === 'GET') {
+      return route.fulfill({ status: 403, json: { error: 'Chat is unavailable in the calculator fixture.' } });
+    }
     if (url.pathname === '/api/notifications' && request.method() === 'GET') {
       return route.fulfill({ json: { userId: engineerId, role: 'Project Engineer', notifications: [], unreadCount: 0, remindersAvailable: true } });
+    }
+    if (url.pathname === `/api/projects/${projectId}/files` && request.method() === 'GET') {
+      return route.fulfill({ json: { files: [], canUpload: true, maxBytes: 26_214_400 } });
     }
     if (url.pathname === '/api/skylight-calculations' && request.method() === 'GET') {
       if (!url.searchParams.get('projectId')) return route.fulfill({ json: { calculations: options.queue ?? [] } });
@@ -113,7 +120,7 @@ test('engineer reopens a draft, saves it and completes one selling price with cu
   await studio.getByRole('button', { name: saveLabel, exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Skylight calculation draft saved. The quotation remains TBD.' })).toBeVisible();
   expect(fixture.posts).toHaveLength(1);
-  expect(fixture.posts[0]).toMatchObject({ action: 'save', projectId, openingId, calculationRevision: 2, quotationRevision: 7, snapshot: { project: { length: 4.5 }, prices: { other: '77.25' } } });
+  expect(fixture.posts[0]).toMatchObject({ action: 'save', projectId, openingId, calculationRevision: 2, quotationRevision: 7, snapshot: { engineVersion: '78', project: { length: 4.5 }, prices: { other: '77.25' } } });
   expect(current.calculation?.revision).toBe(3);
   expect(current.quotationRevision).toBe(7);
 
@@ -126,7 +133,7 @@ test('engineer reopens a draft, saves it and completes one selling price with cu
   await complete.click();
   await expect(page.getByRole('status').filter({ hasText: completionNotice })).toBeVisible();
   expect(fixture.posts).toHaveLength(2);
-  expect(fixture.posts[1]).toMatchObject({ action: 'complete', projectId, openingId, calculationRevision: 3, quotationRevision: 7, snapshot: { glassOption: 'laminated', project: { length: 4.5 }, prices: { other: '77.25' } } });
+  expect(fixture.posts[1]).toMatchObject({ action: 'complete', projectId, openingId, calculationRevision: 3, quotationRevision: 7, snapshot: { engineVersion: '78', glassOption: 'laminated', project: { length: 4.5 }, prices: { other: '77.25' } } });
   expect(fixture.result.sellingPriceIqd).toBeGreaterThan(0);
   await expect(page.getByRole('region', { name: 'Project skylight calculation', exact: true })).toContainText(new Intl.NumberFormat('en-GB').format(fixture.result.sellingPriceIqd));
   await expect(studio.getByTestId('skylight-length')).toBeDisabled();
@@ -140,6 +147,63 @@ test('engineer reopens a draft, saves it and completes one selling price with cu
   expect(fixture.unexpected).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: test.info().outputPath('skylight-completed-project.png'), fullPage: true });
+});
+
+test('a version 53 draft retains its price until an explicit version 78 upgrade is saved', async ({ page }) => {
+  const legacy = defaultLegacySnapshot();
+  legacy.project = { ...legacy.project, length: 4, width: 3, screwCount: 0 };
+  legacy.prices = { ...legacy.prices, curbConcrete: '0', curbCapping: '0', curbFlashing: '0' };
+  legacy.currency.iqdPerUsd = '1540';
+  const before = structuredClone(legacy);
+  const current = projectContext({ ...calculation(), snapshot: legacy as unknown as Json, engine_version: '53' });
+  const fixture = await isolate(page, () => current);
+  await page.goto(linkedPath);
+  const studio = page.getByTestId('skylight-studio');
+  await expect(studio.getByTestId('skylight-engine-version')).toContainText('53');
+  await expect(studio.getByTestId('skylight-selling-iqd')).toHaveText('IQD 4,344,063');
+  await expect(studio.getByTestId('skylight-glass-limit-other')).toHaveCount(0);
+  expect(fixture.posts).toEqual([]);
+  await studio.getByTestId('skylight-upgrade-engine').click();
+  await expect(studio.getByTestId('skylight-engine-version')).toContainText('78');
+  await expect(studio.getByTestId('skylight-length')).toHaveValue('4');
+  await expect(studio.getByTestId('skylight-width')).toHaveValue('3');
+  await expect(studio.getByTestId('skylight-glass-limit-other')).toBeVisible();
+  await studio.getByTestId('skylight-glass-limit').fill('120');
+  await studio.getByTestId('skylight-glass-limit-other').fill('100');
+  expect(current.calculation?.snapshot).toEqual(before);
+  await studio.getByRole('button', { name: saveLabel, exact: true }).click();
+  await expect.poll(() => fixture.posts.length).toBe(1);
+  expect(fixture.posts[0]).toMatchObject({ action: 'save', calculationRevision: 2,
+    snapshot: { engineVersion: '78', company: { limit: 120, limitOther: 100 } } });
+  expect(current.quotationRevision).toBe(7);
+  expect(legacy).toEqual(before);
+  await page.reload();
+  await expect(studio.getByTestId('skylight-engine-version')).toContainText('78');
+  await expect(studio.getByTestId('skylight-glass-limit-other')).toHaveValue('100');
+  expect(fixture.pageErrors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('skylight-explicit-engine-upgrade.png'), fullPage: true });
+});
+
+test('a completed version 53 design keeps its historical geometry and selling price read-only', async ({ page }) => {
+  const legacy = defaultLegacySnapshot();
+  legacy.project = { ...legacy.project, length: 4, width: 3, screwCount: 0 };
+  legacy.prices = { ...legacy.prices, curbConcrete: '0', curbCapping: '0', curbFlashing: '0' };
+  legacy.currency.iqdPerUsd = '1540';
+  const current = projectContext({ ...calculation(), status: 'completed', snapshot: legacy as unknown as Json,
+    selling_price_iqd: 4_344_063, engine_version: '53', completed_by: engineerId, completed_at: timestamp });
+  current.canCalculate = false;
+  current.readOnly = true;
+  const fixture = await isolate(page, () => current);
+  await page.goto(linkedPath);
+  const studio = page.getByTestId('skylight-studio');
+  await expect(studio.getByTestId('skylight-engine-version')).toContainText('53');
+  await expect(studio.getByTestId('skylight-selling-iqd')).toHaveText('IQD 4,344,063');
+  await expect(studio.getByTestId('skylight-length')).toBeDisabled();
+  await expect(studio.getByTestId('skylight-upgrade-engine')).toBeDisabled();
+  expect(fixture.posts).toEqual([]);
+  expect(fixture.pageErrors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
 });
 
 test('a revision conflict retains the design and blocks further saves until reloading', async ({ page }) => {

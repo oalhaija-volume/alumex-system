@@ -7,6 +7,7 @@ import { useI18n } from '@/components/i18n/I18nProvider';
 import { normalizeCurtainWallCapture, normalizeSkylightCapture } from '@/lib/measurements/registrationOpening';
 import { followUpTypeLabel } from '@/lib/workflow/followUps';
 import { stageDetails } from '@/lib/workflow/stages';
+import { defaultOpeningSizeChangeReason } from '@/lib/workflow/openingSizeChanges';
 import { applyClientPhoneUpdate, type ClientPhoneUpdate } from '@/lib/clients/phone';
 import type { AppRole } from '@/lib/auth/roles';
 import { canViewProjectCommercialDocuments } from '@/lib/auth/permissions';
@@ -153,7 +154,7 @@ function ProjectMeasurements({ data }: { data: ProjectOverviewData }) {
   </article>)}</div></section>}
   {!!data.sizeHistory.length && <section className={card}><h2 className="mb-5 text-lg font-semibold">{term('Opening size history')}</h2><div className="space-y-4">{data.sizeHistory.map(entry => <article key={entry.id} className="border-t border-slate-100 pt-3 text-sm">
    <p><bdi dir="ltr">{formatNumber(entry.previous_width)} × {formatNumber(entry.previous_height)} → {formatNumber(entry.width)} × {formatNumber(entry.height)}</bdi> {term('cm')} · {term('Quantity')}: {formatNumber(entry.quantity)}</p>
-   <p className="mt-1 text-slate-500">{entry.changed_by_name ?? term('Employee')} · {formatDateTime(entry.changed_at)}</p><p className="mt-2 whitespace-pre-wrap break-words">{entry.reason}</p>
+   <p className="mt-1 text-slate-500">{entry.changed_by_name ?? term('Employee')} · {formatDateTime(entry.changed_at)}</p>{entry.reason&&entry.reason!==defaultOpeningSizeChangeReason&&<p className="mt-2 whitespace-pre-wrap break-words">{entry.reason}</p>}
   </article>)}</div></section>}
  </div>;
 }

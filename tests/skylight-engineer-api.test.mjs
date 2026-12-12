@@ -27,6 +27,15 @@ const openingId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const otherId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 const jobId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const snapshotEngine = modules({})('lib/skylight-engine/snapshot');
+const legacySnapshotEngine = modules({})('lib/skylight-engine/legacy-53/snapshot');
+
+function realSnapshot(version) {
+  const snapshot = (version === '53' ? legacySnapshotEngine : snapshotEngine).defaultSkylightSnapshot();
+  snapshot.project = { ...snapshot.project, length: 4, width: 3, screwCount: 0 };
+  snapshot.prices = { ...snapshot.prices, curbConcrete: '0', curbCapping: '0', curbFlashing: '0' };
+  snapshot.currency.iqdPerUsd = '1540';
+  return snapshot;
+}
 
 function fixture({ role = 'Project Engineer', assigned = engineerId, authError = null, stage = 'quotation',
   signed = false, pricePending = true, rpcError = null, validateError = null, additional = null, archived = null, realEngine = false } = {}) {
@@ -129,6 +138,51 @@ test('missing base prices return corrective fields while the same real design re
   const write = x.calls.find(call => call.name === 'save_skylight_calculation');
   assert.deepEqual(write.args.p_snapshot, before);
   assert.deepEqual(snapshot, before);
+});
+
+for (const [version, expectedPrice] of [['53', 4_344_063], ['78', 4_575_063]]) {
+  test(`real engine ${version} forwards its own trusted unit price and version to the completion transaction`, async () => {
+    const x = fixture({ realEngine: true });
+    const snapshot = realSnapshot(version);
+    const before = structuredClone(snapshot);
+    const recordsBefore = structuredClone(x.tables);
+    const response = await x.post({ snapshot, total: 1, sellingPriceIqd: 1, engineVersion: 'forged' });
+    assert.equal(response.status, 200);
+    assert.equal(response.body.sellingPriceIqd, expectedPrice);
+    const write = x.calls.find(call => call.name === 'complete_skylight_calculation');
+    assert.equal(write.args.p_engine_version, version);
+    assert.equal(write.args.p_snapshot.engineVersion, version);
+    assert.equal(write.args.p_selling_price_iqd, expectedPrice);
+    assert.notEqual(write.args.p_selling_price_iqd, expectedPrice * 2, 'The transaction applies the opening quantity once');
+    assert.equal(write.args.p_actor, engineerId);
+    assert.equal(write.args.p_workflow_revision, 4);
+    assert.equal(write.args.p_calculation_revision, 1);
+    assert.deepEqual(snapshot, before);
+    assert.deepEqual(x.tables, recordsBefore, 'The API uses the guarded RPC instead of separate writes');
+  });
+
+  test(`an incomplete real engine ${version} draft retains its version without supplying a selling price`, async () => {
+    const x = fixture({ realEngine: true });
+    const snapshot = realSnapshot(version);
+    snapshot.currency.iqdPerUsd = '';
+    const before = structuredClone(snapshot);
+    const response = await x.post({ action: 'save', snapshot, sellingPriceIqd: 1 });
+    assert.equal(response.status, 200);
+    const write = x.calls.find(call => call.name === 'save_skylight_calculation');
+    assert.equal(write.args.p_snapshot.engineVersion, version);
+    assert.deepEqual(write.args.p_snapshot, before);
+    assert.equal(Object.hasOwn(write.args, 'p_selling_price_iqd'), false);
+    assert.equal(x.calls.some(call => call.name === 'complete_skylight_calculation'), false);
+  });
+}
+
+test('unknown real calculator versions cannot be saved or completed through the API', async () => {
+  for (const action of ['save', 'complete']) {
+    const x = fixture({ realEngine: true });
+    const snapshot = { ...realSnapshot('78'), engineVersion: '79' };
+    assert.equal((await x.post({ action, snapshot })).status, 400);
+    assert.equal(x.calls.some(call => ['save_skylight_calculation', 'complete_skylight_calculation'].includes(call.name)), false);
+  }
 });
 
 test('assigned engineer sees one skylight context without the commercial quotation', async () => {
@@ -263,6 +317,22 @@ test('standalone skylight quotation includes only current customer-facing prices
   assert.equal(result.body.workflowRevision, 4);
   assert.equal(result.body.hasPendingPrices, false);
   assert.doesNotMatch(JSON.stringify(result.body), /confidentialCosts|confidentialCommercialField/);
+  assert.deepEqual(x.tables, before);
+});
+
+test('reviewing a completed version 53 quote preserves its stored historical price and snapshot', async () => {
+  const x = fixture({ realEngine: true });
+  Object.assign(x.tables.skylight_calculations[0], {
+    status: 'completed', engine_version: '53', snapshot: realSnapshot('53'),
+    selling_price_iqd: 4_344_063, completed_at: '2026-12-08T09:00:00Z',
+  });
+  const before = structuredClone(x.tables);
+  const response = await x.get(`?view=quotation&projectId=${projectId}`);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.items[0].unitPriceIqd, 4_344_063);
+  assert.equal(response.body.items[0].totalIqd, 8_688_126);
+  assert.equal(response.body.pricedTotalIqd, 8_688_126);
+  assert.deepEqual(x.validationCalls, [], 'Reading a historical quotation must not recalculate it using the new engine');
   assert.deepEqual(x.tables, before);
 });
 

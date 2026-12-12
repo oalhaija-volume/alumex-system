@@ -15,7 +15,10 @@ function observeErrors(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
-    if (message.type() === 'error') errors.push(message.text());
+    // The global employee chat checks its session on this public page. Its
+    // expected anonymous 401 is separate from calculator rendering failures.
+    if (message.type() === 'error' && !(message.location().url.includes('/api/chat')
+      && message.text().includes('401 (Unauthorized)'))) errors.push(message.text());
   });
   return errors;
 }
@@ -144,6 +147,34 @@ test('design dimensions, plan and three-dimensional views remain usable on every
   await expectFitsViewport(page);
   await page.screenshot({ path: test.info().outputPath('skylight-design-views.png'), fullPage: true });
   expect(errors).toEqual([]);
+});
+
+test('version 78 exposes independent glass limits and reference-only pyramid steel', async ({ page }) => {
+  const errors = observeErrors(page);
+  await page.goto('/skylight');
+  const studio = page.getByTestId('skylight-studio');
+  await expect(studio.getByTestId('skylight-engine-version')).toContainText('78');
+  const first = studio.getByTestId('skylight-glass-limit');
+  const second = studio.getByTestId('skylight-glass-limit-other');
+  await expect(first).toHaveAttribute('max', '600');
+  await expect(second).toHaveAttribute('max', '600');
+  await studio.getByTestId('skylight-glass-limit-120').click();
+  await expect(first).toHaveValue('120');
+  await expect(second).toHaveValue('120');
+  await first.fill('100');
+  await expect(second).toHaveValue('120');
+  await studio.getByTestId('skylight-view-section').click();
+  await expect(studio.locator('[data-curb-section]').first()).toBeVisible();
+  await studio.getByText('القاعدة وشكل السطح', { exact: true }).click();
+  await expect(studio.getByTestId('skylight-curb-follows-roof')).toBeVisible();
+  await expect(studio.getByTestId('skylight-curb-material').locator('option[value="other"]')).toHaveCount(1);
+  await studio.getByTestId('skylight-system').selectOption('pyramid-steel-grid');
+  await studio.getByTestId('skylight-view-3d').click();
+  await expect(studio.locator('[data-steel-reference]').first()).toBeVisible();
+  await expect(studio.getByRole('img', { name: 'مجسّم ثلاثي الأبعاد قابل للتدوير', exact: true })).toBeVisible();
+  await expectFitsViewport(page);
+  expect(errors).toEqual([]);
+  await page.screenshot({ path: test.info().outputPath('skylight-version-78-controls.png'), fullPage: true });
 });
 
 test('public calculator exposes no authenticated project write access', async ({ request }) => {

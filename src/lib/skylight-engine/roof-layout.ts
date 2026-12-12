@@ -3,7 +3,7 @@ import type {Project,V2,V3,HeightMode,Opening,CutMode,PaneShape} from './skyligh
 import {area,centroid,cleanPolygon,clipConvex,clipPlane,isConvex,pointInPolygon,triangulate,fabricationPlane,insetPolygon,allowance} from './geometry';
 
 export type RoofCell={polygon:V3[];limit:number;shape:string;curve?:Cylinder};
-export type Options={W:number;D:number;low:number;high:number;boundary:V2[];opening:Opening;mode:HeightMode;cuts:CutMode;shape:PaneShape;limit:number;gap:number;face:number};
+export type Options={W:number;D:number;low:number;high:number;boundary:V2[];opening:Opening;mode:HeightMode;cuts:CutMode;shape:PaneShape;limit:number;limitLong?:number;gap:number;face:number};
 export const automaticShapes=['rectangle','square','triangle','hexagon','pentagon','heptagon','octagon'] as const;
 export function shapeIssue(shape:PaneShape,cuts:CutMode,mode:HeightMode):string{
  if(cuts!=='shape')return '';
@@ -47,14 +47,14 @@ function triangleCount(faces:V3[][],limit:number,face:number,gap:number){
  }
  throw Error(`لا توجد تقسيمات مثلثة صالحة لهذه الأبعاد ضمن حد ${(limit*100).toFixed(0)} سم بعد حساب البروفيل ودخول الزجاج. غيّر أبعاد الفتحة أو الارتفاع.`);
 }
-function fitGrid(W:number,run:number,limit:number,face:number,gap:number,shape:PaneShape){
+function fitGrid(W:number,run:number,limit:number,face:number,gap:number,shape:PaneShape,limitLong=limit){
  let best:{nx:number;ny:number}|undefined;
- const maxCells=Math.floor(2600/(shape==='triangle'?2:1)),startX=Math.max(1,Math.ceil(W/(limit+3*face))),startY=Math.max(1,Math.ceil(run/(limit+3*face)));
+ const maxCells=Math.floor(2600/(shape==='triangle'?2:1)),startX=Math.max(1,Math.ceil(W/(limitLong+3*face))),startY=Math.max(1,Math.ceil(run/(limit+3*face)));
  // Search by the existing model cell cap, without imposing a minimum pane size.
  for(let nx=startX;nx*startY<=Math.min(maxCells,best?best.nx*best.ny-1:maxCells);nx++)for(let ny=startY;nx*ny<=Math.min(maxCells,best?best.nx*best.ny-1:maxCells);ny++){
   const x=W/nx,y=run/ny;
   const poly:V3[]=shape==='triangle'?[[0,0,0],[x,0,0],[x,y,0]]:[[0,0,0],[x,0,0],[x,y,0],[0,y,0]],size=cellSize(poly,face,gap);
-  if(Math.min(...size)>0&&Math.max(...size)<=limit+1e-7)best={nx,ny};
+  if(Math.min(...size)>0&&size[0]<=limitLong+1e-7&&size[1]<=limit+1e-7)best={nx,ny};
  }
  if(!best)throw Error(`لا يوجد تقسيم صالح ضمن حد ${(limit*100).toFixed(0)} سم لهذه الأبعاد؛ راجع البروفيل أو القياسات.`);
  return best;
@@ -88,7 +88,7 @@ function convexUnion(input:V2[][]):V2[][]{
 }
 export function roofLayout(o:Options,project:Project):{cells:RoofCell[];height:(x:number,y:number)=>number;xs:number[];ys:number[][];warnings:string[];ownMembers?:import('./skylight').Member[];systemMetrics?:import('./surface-layout').SystemMetrics}{
  if(['gable','hipridge','barrel','quartervault','radial'].includes(o.mode))return extendedRoofLayout(o,project);
- const {W,D,low,high,boundary,opening,mode,cuts,shape,limit,gap,face}=o,drop=high-low,mixed=cuts==='mixed',capacity=limit+gap,cells:RoofCell[]=[],warnings:string[]=[];
+ const {W,D,low,high,boundary,opening,mode,cuts,shape,limit,gap,face}=o,rectLong=mode==='slope'&&cuts==='equal'&&shape==='rectangle'?(o.limitLong??limit):limit,drop=high-low,mixed=cuts==='mixed',capacity=limit+gap,cells:RoofCell[]=[],warnings:string[]=[];
  const issue=shapeIssue(shape,cuts,mode);if(issue)throw Error(issue);
  if(mode!=='slope'&&drop<=1e-8)throw Error('ارتفاع القمة يجب أن يكون أكبر من ارتفاع الحافة.');
  if(mode!=='slope'&&!isConvex(boundary))throw Error('الهرم والقبة التلقائيان يحتاجان فتحة محدبة؛ ارفع نموذج DXF مكتمل للفتحة المقعرة.');
@@ -153,10 +153,10 @@ export function roofLayout(o:Options,project:Project):{cells:RoofCell[];height:(
   }else {
    if(!mixed){
     if(shape==='square'){const step=squarePitch(W,D*slope,capacity),gx=centeredSquareAxis(W,step),gy=centeredSquareAxis(D*slope,step).map(v=>v/slope);xs.splice(0,xs.length,...gx);ys.splice(0,ys.length,...xs.slice(1).map(()=>gy));}
-    else{const grid=fitGrid(W,D*slope,limit,face,gap,shape);xs.splice(0,xs.length,...Array.from({length:grid.nx+1},(_,i)=>i*W/grid.nx));ys.splice(0,ys.length,...xs.slice(1).map(()=>Array.from({length:grid.ny+1},(_,i)=>i*D/grid.ny)));}
+    else{const grid=fitGrid(W,D*slope,limit,face,gap,shape,rectLong);xs.splice(0,xs.length,...Array.from({length:grid.nx+1},(_,i)=>i*W/grid.nx));ys.splice(0,ys.length,...xs.slice(1).map(()=>Array.from({length:grid.ny+1},(_,i)=>i*D/grid.ny)));}
    }
    for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys[i].length-1;j++){
-   const base:V2[]=[[xs[i],ys[i][j]],[xs[i+1],ys[i][j]],[xs[i+1],ys[i][j+1]],[xs[i],ys[i][j+1]]],max=mixed&&Math.min(i,xs.length-2-i)%2?Math.min(limit,.7):limit;
+   const base:V2[]=[[xs[i],ys[i][j]],[xs[i+1],ys[i][j]],[xs[i+1],ys[i][j+1]],[xs[i],ys[i][j+1]]],max=mixed&&Math.min(i,xs.length-2-i)%2?Math.min(limit,.7):rectLong;
    for(const q of convexUnion(contours.map(b=>clipConvex(base,b)).filter(q=>q.length>=3&&area(q)>1e-8))){
     if(cuts==='shape'&&shape==='triangle'&&q.length===4){
      const atMiddle=Math.abs((xs[i]+xs[i+1])/2-center[0])<1e-7;
@@ -168,7 +168,23 @@ export function roofLayout(o:Options,project:Project):{cells:RoofCell[];height:(
  }else if(mode==='pyramid'){
   const cx=center[0],cy=center[1],planes=boundary.map((a,i)=>{const b=boundary[(i+1)%boundary.length],nx=-(b[1]-a[1]),ny=b[0]-a[0],c=nx*a[0]+ny*a[1],den=nx*cx+ny*cy-c;return{nx,ny,c,den};});
   height=(x,y)=>low+drop*Math.max(0,Math.min(1,...planes.map(p=>(p.nx*x+p.ny*y-p.c)/p.den)));
-  if(!mixed&&(cuts==='equal'||shape==='triangle')){
+  if(project.systemId==='pyramid-steel-grid'&&cuts==='equal'){
+   // Retain the two horizontal levels from the original 6×6 plan grid,
+   // while changing the face dividers to four rays converging at the apex.
+   const gx=Array.from({length:7},(_,i)=>W*i/6),gy=Array.from({length:7},(_,i)=>D*i/6);
+   xs.splice(0,xs.length,...gx);ys.splice(0,ys.length,...gx.slice(1).map(()=>gy));
+   for(let e=0;e<boundary.length;e++){
+    const a=boundary[e],b=boundary[(e+1)%boundary.length];
+    const point=(u:number,r:number):V3=>[cx+(a[0]+(b[0]-a[0])*u-cx)*r,cy+(a[1]+(b[1]-a[1])*u-cy)*r,high-drop*r];
+    for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+     const u0=i/4,u1=(i+1)/4,r0=j/3,r1=(j+1)/3;
+     const q:V3[]=j===0?[point(u0,0),point(u0,r1),point(u1,r1)]:[point(u0,r0),point(u0,r1),point(u1,r1),point(u1,r0)];
+     put(q,limit,j===0?'مثلث عند القمة':'لوح بين تقسيمات شعاعية وأفقية');
+    }
+   }
+   warnings.push('التقطيعات العمودية شعاعية نحو القمة، مع إبقاء مستويي التقطيع الأفقي السابقين؛ ألواح الهرم مستوية لكل وجه.');
+   warnings.push('الهيكل الحديدي الأحمر محاور توضيحية فقط؛ المقطع والوصلات والأحمال والتسعير تتطلب اعتماداً مستقلاً.');
+  }else if(!mixed&&(cuts==='equal'||shape==='triangle')){
    const faces=boundary.map((a,i)=>[[cx,cy,high],[...a,low],[...boundary[(i+1)%boundary.length],low]] as V3[]),n=triangleCount(faces,limit,face,gap);
    for(const p of faces)for(const q of subdivisions(p,n))put(q,limit,'مثلث');
   }else for(let edge=0;edge<boundary.length;edge++){

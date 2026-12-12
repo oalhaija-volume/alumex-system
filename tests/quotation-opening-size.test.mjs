@@ -54,6 +54,26 @@ test('size changes are optional and normalize a trimmed reason without mutating 
   assert.equal(request[0].reason, '  Corrected against the site drawing  ');
 });
 
+test('a size change without a reason keeps its measurement baseline and records a system note', () => {
+  const { reason: omitted, ...reasonless } = change;
+  assert.equal(omitted, 'Corrected against the site drawing');
+  const request = freeze([reasonless]);
+  assert.deepEqual(normalizeOpeningSizeChanges([opening], request), [{
+    ...reasonless, reason: 'Opening dimensions updated in quotation.',
+  }]);
+  assert.equal(Object.hasOwn(request[0], 'reason'), false, 'Normalization must not add a reason to the original request');
+});
+
+for (const reason of [undefined, null, '', ' \n\t ']) {
+  test(`a size change with an empty optional reason uses a system note: ${JSON.stringify(reason)}`, () => {
+    const request = freeze([{ ...change, reason }]);
+    assert.deepEqual(normalizeOpeningSizeChanges([opening], request), [{
+      ...change, reason: 'Opening dimensions updated in quotation.',
+    }]);
+    assert.equal(request[0].reason, reason);
+  });
+}
+
 test('resizing all identical openings retains their identity, metadata and quantity', () => {
   const originals = freeze([structuredClone(opening), structuredClone(other)]);
   const before = structuredClone(originals);
@@ -98,8 +118,8 @@ for (const key of ['width', 'height']) {
   });
 }
 
-for (const reason of [undefined, null, '', ' \n\t ', false, 1, {}, 'x'.repeat(501)]) {
-  test(`size editing rejects missing, invalid or overly long reasons: ${typeof reason}`, () => {
+for (const reason of [false, 1, {}, 'x'.repeat(501)]) {
+  test(`size editing rejects invalid or overly long provided reasons: ${typeof reason}`, () => {
     assert.throws(() => normalizeOpeningSizeChanges([opening], [{ ...change, reason }]));
   });
 }

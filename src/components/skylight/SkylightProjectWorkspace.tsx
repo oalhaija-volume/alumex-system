@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { NotificationCenter } from '@/components/notifications/NotificationCenter';
 import { SkylightStudio } from '@/components/skylight-studio/SkylightStudio';
+import { ProjectPdfAttachments } from '@/components/projects/ProjectPdfAttachments';
 import { defaultSkylightSnapshot, type SkylightDesignSnapshot, type SkylightInputIssue } from '@/lib/skylight-engine/snapshot';
 import type { SkylightCalculationContext, SkylightQueueItem } from '@/lib/skylight-workflow/types';
 
@@ -162,6 +163,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
           {context.canViewQuotation && <Link href={`/quotation/${projectId}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-800 underline">{term('View sales quotation')}</Link>}
         </div>
         {!context.canCalculate && !finished && <p className="mt-2 text-sm text-slate-600">{term('The assigned Project Engineer will calculate and update this skylight price.')}</p>}
+        {projectId && <ProjectPdfAttachments key={projectId} projectId={projectId}/>}
       </div>}
       {requests && queue && <>
         <h1 className="mb-5 text-2xl font-semibold">{term('Project calculation requests')}</h1>

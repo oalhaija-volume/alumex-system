@@ -7,7 +7,7 @@ import {assertCadClean,type CadAudit} from './cad-audit';
 import {resolveOpening,openingInPlan} from './opening';
 import {segmentUnionLength,profileFinishKey} from './finishes';
 import {sideFixFace,usesSideFix,sideUsesFix,validateFixMembers,normalizeSideFix,validateSideFix} from './side-fix';
-import {buildCurb,curbQuantities,validateCurb,type Curb,type CurbSpec} from './curb';
+import {buildCurb,followRoofCurb,curbQuantities,validateCurb,type Curb,type CurbSpec} from './curb';
 import {circularGlassBase,type VerticalCylinder} from './circular-glass-base';
 import {validateGlassBase,glassBaseReport,type GlassBase} from './glass-base';
 import {selectedEnclosureSides} from './enclosure';
@@ -22,7 +22,7 @@ export type HeightMode = 'slope'|'pyramid'|'dome'|'gable'|'hipridge'|'barrel'|'q
 export type CadModel = {name:string;mode:'opening'|'model';opening:V2[];members:Member[];panes:Pane[];warnings:string[];sourceUnits:string;audit?:CadAudit};
 export type Project = { screwCount?:number; memberFinishes?:Record<string,'cap'|'silicone'>; length:number; width:number; systemId?:string; glassBaseHeight?:number; sideSelection?:'manual'; sideFixFace?:number; sideFixSetback?:number; curb?:CurbSpec; polygonCount?:number; polygonRadius?:number; ridgeRatio?:number; vaultSegments?:number; radialRings?:number; vaultGlazing?:'segmented'|'curved'; circleRadius?:number; openingSides?:number[]; openingDiagonal?:number; openingSurvey?:'regular'|'measured'; curveToleranceMm?:number; low:number; high:number; fall:'width'|'length'; sides:Side[]; opening?:Opening; cutMode?:CutMode; paneShape?:PaneShape; heightMode?:HeightMode; cad?:CadModel };
 export type Company = {
-  name: string; subtitle: string; logo: string; face: number; bite: number; limit: number;
+  name: string; subtitle: string; logo: string; face: number; bite: number; limit: number; limitOther?: number;
   cap: 'm' | 'all'; connectorLength: number | null; gasketRuns: number; pressureRuns: number;
   fixGasketRuns: number; bracketsPerEnd: number; extraBrackets: number;
   screwSpacing: number | null; screwOffset: number; screwsPerConnector: number; screwsPerBracket: number;
@@ -48,7 +48,7 @@ export function validateCompany(c:Company) {
   if(!c || typeof c.name!=='string' || c.name.length>100 || typeof c.subtitle!=='string'||c.subtitle.length>140 || typeof c.logo!=='string') throw Error('بيانات الشركة غير صالحة.');
   if(c.logo && !(/^(\/api\/logo\/[a-zA-Z0-9._-]+|\/khubara-alumex-logo\.(png|jpg)|\/logos\/AlumexLogo\.svg)$/.test(c.logo))) throw Error('رابط الشعار غير صالح.');
   if(!inRange(c.face,2,15)||!inRange(c.bite,0,7)||c.bite>=c.face) throw Error('عرض البروفيل يجب أن يكون أكبر من زيادة بُعد قص الزجاج.');
-  if(!finite(c.limit)||c.limit<=0||c.limit>120) throw Error('الحد الأعلى للزجاج يجب أن يكون موجباً ولا يتجاوز 120 سم.');
+  if(!finite(c.limit)||c.limit<=0||c.limit>600||c.limitOther!==undefined&&(!finite(c.limitOther)||c.limitOther<=0||c.limitOther>600)) throw Error('أبعاد الزجاج يجب أن تكون أكبر من صفر ولا تتجاوز 600 سم.');
   if(!['m','all'].includes(c.cap)||!['perimeter','transoms','all'].includes(c.sealant)) throw Error('اختر طريقة حساب صحيحة.');
   for(const key of ['gasketRuns','pressureRuns','fixGasketRuns','bracketsPerEnd','extraBrackets','screwsPerConnector','screwsPerBracket'] as const) if(!inRange(c[key],0,100)||!Number.isInteger(c[key])) throw Error('عدد المسارات والمثبتات يجب أن يكون عدداً صحيحاً من 0 إلى 100.');
   if(c.connectorLength!==null&&!inRange(c.connectorLength,0.1,100)) throw Error('طول الوصلة بين 0.1 و100 سم.');
@@ -127,7 +127,7 @@ export function calculate(project:Project,company:Company):Design{
  let W=project.fall==='width'?project.length:project.width,D=project.fall==='width'?project.width:project.length;
  if(openingType==='circle')W=D=2*(project.circleRadius??project.length/2);
 
- const low=project.low/100,high=project.high/100,drop=high-low,gap=(company.face-company.bite)/100,limit=company.limit/100,face=company.face/100;
+ const low=project.low/100,high=project.high/100,drop=high-low,gap=(company.face-company.bite)/100,limit=Math.min(company.limit,company.limitOther??company.limit)/100,limitLong=Math.max(company.limit,company.limitOther??company.limit)/100,face=company.face/100;
  let openingPolygon:V2[]=openingType==='circle'?regular(Math.max(mode==='slope'?64:12,Math.ceil(arcSegments(W/2,2*Math.PI,curveTolerance(project.curveToleranceMm)/(mode==='slope'?Math.max(1,Math.hypot(1,drop/D)):1))/4)*4),W/2,D/2,W/2,D/2):[[0,0],[W,0],[W,D],[0,D]];
  if(survey)openingPolygon=openingInPlan(project,survey.polygon,survey.length);
  const warnings:string[]=[];
@@ -152,24 +152,29 @@ export function calculate(project:Project,company:Company):Design{
   if(clear.length<3||area(clear)<1e-8){if(group!=='roof'){warnings.push('منطقة طرفية في أحد الأجناب لا تترك مساحة زجاج صافية بعد وجوه الألمنيوم؛ تغطيها وجوه الإطار ولا تصدر لها قطعة زجاج صفرية.');return;}throw Error(openingType==='circle'&&mode==='dome'?'أحد أوجه محيط القبة لا يستوعب زجاجاً بعد خصم البروفيل. اختر سماحية منحنيات أكبر لتقليل الأوجه الصغيرة، أو غيّر الأبعاد/التقطيع.':mode==='radial'?'وجه القمة لا يستوعب زجاجاً بعد خصم البروفيل. قلّل حلقات القبة أو أضلاعها أو زد قطرها.':'تقطيع ضيق أو قطعة طرفية لا تستوعب زجاجاً بعد خصم البروفيل. غيّر الأبعاد أو التقطيع.');}
   const cut=cutIsReady?clear:allowance(clear,company.bite/100);if(cut.length<3)return;
   const xs=cut.map(v=>v[0]),ys=cut.map(v=>v[1]),w=Math.max(...xs)-Math.min(...xs),h=Math.max(...ys)-Math.min(...ys);
-  if((w>max+1e-7||h>max+1e-7)&&!cutIsReady&&group!=='roof'){
+  const exactReference=project.systemId==='pyramid-steel-grid'&&mode==='pyramid'&&project.cutMode==='equal'&&!project.cad;
+  if((w>max+1e-7||h>max+1e-7||Math.min(w,h)>limit+1e-7)&&!cutIsReady&&group!=='roof'&&!exactReference){
    if(depth>=10)throw Error('تعذر تقسيم لوح كبير بما يطابق حد الزجاج.');
-   const min=Math.min(...plane.poly.map(v=>v[w>=h?0:1])),hi=Math.max(...plane.poly.map(v=>v[w>=h?0:1])),mid=(min+hi)/2;
-   for(const sign of [1,-1]){const q=clip(plane.poly,w>=h?sign:0,w>=h?0:sign,sign*mid);if(q.length>=3)makePane(q.map(plane.map),group,max,shape,note,depth+1,false,profileFace);}
-   const hits:V2[]=[];for(let i=0;i<plane.poly.length;i++){const a=plane.poly[i],b=plane.poly[(i+1)%plane.poly.length],axis=w>=h?0:1;if((a[axis]-mid)*(b[axis]-mid)<=0&&Math.abs(b[axis]-a[axis])>1e-9){const t=(mid-a[axis])/(b[axis]-a[axis]);hits.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}}if(hits.length>=2)add(sideUsesFix(project,group)?'fix':w>=h?'m':'t',plane.map(hits[0]),plane.map(hits[1]),group,'تقسيم إضافي لتحقيق حد الزجاج',true);return;
+   const origin=plane.map([0,0]),axis0=plane.map([1,0]),axis1=plane.map([0,1]);let axis=Math.abs(axis0[2]-origin[2])>Math.abs(axis1[2]-origin[2])?0:1;
+   const horizontalSize=axis===0?h:w,splitVertical=horizontalSize>max+1e-7;if(splitVertical){axis=axis===0?1:0;const message='بعض تقطيعات القاعدة الإضافية لا تصطف مع السقف بسبب حد الزجاج؛ يلزم تعديل تقطيع السقف لمطابقتها.';if(!warnings.includes(message))warnings.push(message);}
+   const min=Math.min(...plane.poly.map(v=>v[axis])),hi=Math.max(...plane.poly.map(v=>v[axis])),mid=(min+hi)/2;
+   for(const sign of [1,-1]){const q=clip(plane.poly,axis===0?sign:0,axis===1?sign:0,sign*mid);if(q.length>=3)makePane(q.map(plane.map),group,max,shape,note,depth+1,false,profileFace);}
+   const hits:V2[]=[];for(let i=0;i<plane.poly.length;i++){const a=plane.poly[i],b=plane.poly[(i+1)%plane.poly.length];if((a[axis]-mid)*(b[axis]-mid)<=0&&Math.abs(b[axis]-a[axis])>1e-9){const t=(mid-a[axis])/(b[axis]-a[axis]);hits.push([a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])]);}}if(hits.length>=2)add(sideUsesFix(project,group)?'fix':splitVertical?'m':'t',plane.map(hits[0]),plane.map(hits[1]),group,splitVertical?'تقسيم إضافي لتحقيق حد الزجاج':'تقسيم أفقي لتحقيق حد الزجاج',true);return;
   }
   const next={...pane(`${group==='roof'?'G':'F'}${String(panes.length+1).padStart(3,'0')}`,group,cut,plane.map),limit:max,shape:shape||`${cut.length} أضلاع`,source:cutIsReady?'cad' as const:'generated' as const,note,framePolygon:cutIsReady?undefined:poly};
-  checkPaneSize(next,max);panes.push(next);
+  // Preserve the user's exact reference grid even when it exceeds the chosen
+  // fabrication limit; flag the actual dimensions prominently below.
+  if(exactReference)checkPaneSize(next,Math.max(max,w,h));else {checkPaneSize(next,max);if(max>limit+1e-7&&Math.min(w,h)>limit+1e-7)throw Error('لوح السقف يتجاوز البعد الأصغر المحدد للزجاج.');}panes.push(next);
   if(group==='roof'&&!cutIsReady)roofCells.push(poly);
   if(panes.length>2600)throw Error('هذا التصميم ينتج أكثر من 2600 لوح؛ صغّر الفتحة.');
  };
  const issue=configurationIssue(project);if(!imported&&issue)throw Error(issue);
  const shape=project.cutMode==='shape'?project.paneShape??'rectangle':'rectangle';
- const generated=imported?null:roofLayout({W,D,low,high,boundary:openingPolygon,opening:openingType,mode,cuts:project.cutMode??'equal',shape,limit,gap,face},project);
+ const generated=imported?null:roofLayout({W,D,low,high,boundary:openingPolygon,opening:openingType,mode,cuts:project.cutMode??'equal',shape,limit,limitLong,gap,face},project);
  const xGrid=generated?.xs??[0,W],yGrids=generated?.ys??[[0,D]],nx=xGrid.length-1,ny=Math.max(...yGrids.map(g=>g.length-1));let sectionPath:V3[]=[],sectionPaths:V3[][]=[];
  const roof=([x,y]:V2):V3=>[x,y,generated?.height(x,y)??low+drop*y/D];
- const eaves=openingPolygon.map(p=>roof(p)[2]),glassBaseOn=project.glassBaseHeight!==undefined&&!imported,baseBottom=glassBaseOn?Math.min(...eaves)-project.glassBaseHeight!/100:0;
  const enclosure={...project,sides:selectedEnclosureSides(project)};
+ const eaves=openingPolygon.map(p=>roof(p)[2]),directSupport=!imported&&enclosure.sides.length===0,glassBaseOn=project.glassBaseHeight!==undefined&&!imported&&!directSupport,baseBottom=directSupport?Math.min(...eaves):glassBaseOn?Math.min(...eaves)-project.glassBaseHeight!/100:0;
  if(imported){
   const cad=project.cad!;if(cad.members.length>18000||cad.panes.length>2600)throw Error('عدد عناصر CAD يتجاوز حد التصميم.');
   validateFixMembers(project,cad.members);
@@ -197,8 +202,16 @@ export function calculate(project:Project,company:Company):Design{
    for(const p of circular.panes)panes.push({...p,id:`F${String(panes.length+1).padStart(3,'0')}`});
    if(panes.length>2600)throw Error('السقف والقاعدة ينتجان أكثر من 2600 لوح؛ صغّر الأبعاد أو الارتفاع.');
    warnings.push(`القاعدة الدائرية بزجاج أسطواني رأسي وبروفيلات ${mode==='slope'?'M/T':'M'} حول المحيط؛ نصف القطر والفرد ضمن التصدير. أجناب سلوب الميل المستقيمة وحدها تستخدم إطار 4500.`);
-  }else if(generated!.cells[0]?.curve){addCurvedEnds(enclosure,company,generated!.cells[0].curve!,generated!.ownMembers!,add,makePane,members,baseBottom);addSides({...enclosure,sides:enclosure.sides.filter(s=>s!=='left'&&s!=='right')},company,openingPolygon,roof,xGrid,yGrids,members,panes,add,makePane,baseBottom);}else addSides(enclosure,company,openingPolygon,roof,xGrid,yGrids,members,panes,add,makePane,baseBottom);
+  }else if(generated!.cells[0]?.curve){addCurvedEnds(enclosure,company,generated!.cells[0].curve!,generated!.ownMembers!,add,makePane,members,baseBottom);addSides({...enclosure,sides:enclosure.sides.filter(s=>s!=='left'&&s!=='right')},company,openingPolygon,roof,xGrid,yGrids,members,panes,add,makePane,baseBottom,roofCells);}else addSides(enclosure,company,openingPolygon,roof,xGrid,yGrids,members,panes,add,makePane,baseBottom,roofCells);
+  if(project.systemId==='pyramid-steel-grid'&&mode==='pyramid'&&project.cutMode==='equal'){
+   const oversize=panes.filter(p=>Math.max(p.width,p.height)>limitLong+1e-7||Math.min(p.width,p.height)>limit+1e-7);
+   if(oversize.length){const largest=Math.max(...oversize.map(p=>Math.max(p.width,p.height)));warnings.push(`تنبيه: تقطيعات المرجع للسقف والقاعدة تحتوي ${oversize.length} لوحاً يتجاوز حد الزجاج المختار ${company.limit} × ${company.limitOther??company.limit} سم؛ أكبر بُعد قص ${(largest*100).toFixed(1)} سم. النموذج للتصوّر والمراجعة، والتصنيع يحتاج تغيير الحد المعتمد أو إعادة التقسيم بعد موافقة المستخدم.`);}
+  }
   mergeContinuousM(members);
+  // The upper M of a sloped side can coincide exactly with the roof-edge M.
+  // It is one shared physical member, not a second extrusion laid over it.
+  // Keep the roof member and the independent 4500 inner frame.
+  if(mode==='slope')removeSharedSideRoofMembers(members);
   trimTransoms(members,face);
   // Cross pieces retain the clear cut between primary runs, but outside a
   // single slope they are fabricated, rendered and billed as mullions.
@@ -221,7 +234,9 @@ export function calculate(project:Project,company:Company):Design{
  const glassBase=glassBaseReport(project,importedBottom,eaves,members,panes,glassBaseOn);
  if(glassBaseOn)warnings.push(`القاعدة الزجاجية حسب الجهات المفعّلة: ${enclosure.sides.map(side=>sideNames[side]).join('، ')||'لا توجد جهات مفعّلة'}. ارتفاعها المدخل عند أدنى حافة؛ يزداد عند الحواف الأعلى لإغلاق السقف. لا يطبق تناظر السقف على زجاج القاعدة.`);
  if(imported&&project.glassBaseHeight!==undefined)warnings.push('القاعدة الزجاجية في نموذج CAD المكتمل تؤخذ من زجاجه وبروفيلاته الأصلية؛ لا تضاف قطع فوق النموذج المستورد.');
- const curb=buildCurb(project,openingPolygon,importedBottom);return {...summarize(data,warnings,curb,glassBaseOn),curb,glassBase,roofSymmetry};
+ let curb=buildCurb(project,openingPolygon,importedBottom);
+ if(directSupport){curb=followRoofCurb(curb,roof,roofCells.flat());warnings.push('لا توجد أجناب زجاجية: يرتكز محيط السقف مباشرةً على الـupstand؛ أعلى الارتكاز يتبع مناسيب السقف وأسفله مستوٍ. تفاصيل التثبيت والعزل والقطاعات تعتمد في الموقع.');}
+ return {...summarize(data,warnings,curb,glassBaseOn),curb,glassBase,roofSymmetry};
 }
 
 function addRoofMembers(cells:V3[][],mode:HeightMode,shape:PaneShape,add:AddMember,members:Member[]){
@@ -280,22 +295,31 @@ function mergeContinuousM(members:Member[]){
  for(const list of batches.values()){list.sort((a,b)=>a.start-b.start);let active=list[0];for(const next of list.slice(1)){if(next.start<=active.end+1e-7){active.end=Math.max(active.end,next.end);active.m.a=active.origin.map((v,i)=>v+active.start*active.unit[i]) as V3;active.m.b=active.origin.map((v,i)=>v+active.end*active.unit[i]) as V3;active.m.length=active.end-active.start;members.splice(members.indexOf(next.m),1);}else active=next;}}
 }
 
+function removeSharedSideRoofMembers(members:Member[]){
+ const near=(a:V3,b:V3)=>distance(a,b)<1e-6;
+ const roof=members.filter(m=>m.kind==='m'&&m.group==='roof'&&!m.curved&&!(m.path&&m.path.length>2));
+ for(let i=members.length-1;i>=0;i--){const side=members[i];
+  if(side.kind!=='m'||!['left','right'].includes(side.group)||!side.role?.startsWith('الإطار الخارجي · علوي')||side.curved||side.path&&side.path.length>2)continue;
+  if(roof.some(m=>near(m.a,side.a)&&near(m.b,side.b)||near(m.a,side.b)&&near(m.b,side.a)))members.splice(i,1);
+ }
+}
+
 type AddMember=(kind:Member['kind'],a:V3,b:V3,group?:Member['group'],role?:string,dedup?:boolean,path?:V3[])=>void;
 type MakePane=(poly:V3[],group:Pane['group'],max?:number,shape?:string,note?:string,depth?:number,ready?:boolean,profileFace?:number)=>void;
-function addSides(project:Project,company:Company,boundary:V2[],roof:(p:V2)=>V3,xs:number[],ys:number[][],members:Member[],panes:Pane[],add:AddMember,makePane:MakePane,baseZ=0){
- const face=company.face/100,limit=company.limit/100,gap=(company.face-company.bite)/100,W=Math.max(...boundary.map(v=>v[0])),D=Math.max(...boundary.map(v=>v[1]));
+function addSides(project:Project,company:Company,boundary:V2[],roof:(p:V2)=>V3,xs:number[],ys:number[][],members:Member[],panes:Pane[],add:AddMember,makePane:MakePane,baseZ=0,roofCells:V3[][]=[]){
+ const face=company.face/100,limit=Math.min(company.limit,company.limitOther??company.limit)/100,limitLong=Math.max(company.limit,company.limitOther??company.limit)/100,gap=(company.face-company.bite)/100,W=Math.max(...boundary.map(v=>v[0])),D=Math.max(...boundary.map(v=>v[1]));
  const rectangle=boundary.length===4&&boundary.every(v=>(Math.abs(v[0])<1e-7||Math.abs(v[0]-W)<1e-7)&&(Math.abs(v[1])<1e-7||Math.abs(v[1]-D)<1e-7));
  const edges:{side:Side;points:V2[]}[]=[];
  if(rectangle){
-  const vertices=members.filter(m=>m.group==='roof').flatMap(m=>m.joints??[m.a,m.b]);
-  const axis=(coordinate:0|1,fixed:number,span:number)=>[...new Set([0,span,...vertices.filter(p=>Math.abs(p[coordinate]-fixed)<1e-6).map(p=>+p[1-coordinate].toFixed(8))])].sort((a,b)=>a-b);
+  const vertices=[...members.filter(m=>m.group==='roof').flatMap(m=>m.joints??[m.a,m.b]),...roofCells.flat()];
+  const axis=(coordinate:0|1,fixed:number,span:number)=>project.systemId==='pyramid-steel-grid'&&project.heightMode==='pyramid'&&project.cutMode==='equal'?Array.from({length:7},(_,i)=>span*i/6):[...new Set([0,span,...vertices.filter(p=>Math.abs(p[coordinate]-fixed)<1e-6).map(p=>+p[1-coordinate].toFixed(8))])].sort((a,b)=>a-b);
   edges.push({side:'left',points:axis(0,0,D).map(y=>[0,y])},{side:'right',points:axis(0,W,D).map(y=>[W,y])},{side:'low',points:axis(1,0,W).map(x=>[x,0])},{side:'high',points:axis(1,D,W).map(x=>[x,D])});
  }else for(let i=0;i<boundary.length;i++){const a=boundary[i],b=boundary[(i+1)%boundary.length],cx=(a[0]+b[0])/2-W/2,cy=(a[1]+b[1])/2-D/2,side:Side=Math.abs(cx/W)>Math.abs(cy/D)?cx<0?'left':'right':cy<0?'low':'high';let points=[a,b];
    {
     // Split each irregular edge at actual roof-member endpoints, keeping
     // facade and side posts aligned to the roof rather than only at corners.
     const dx=b[0]-a[0],dy=b[1]-a[1],den=dx*dx+dy*dy;
-    const stations=[0,1];for(const m of members)if(m.group==='roof')for(const v of m.joints??[m.a,m.b]){
+    const stations=[0,1];for(const v of [...members.filter(m=>m.group==='roof').flatMap(m=>m.joints??[m.a,m.b]),...roofCells.flat()]){
      const t=((v[0]-a[0])*dx+(v[1]-a[1])*dy)/den;
      if(t>1e-7&&t<1-1e-7&&Math.hypot(a[0]+t*dx-v[0],a[1]+t*dy-v[1])<1e-6)stations.push(t);
     }
@@ -308,7 +332,7 @@ function addSides(project:Project,company:Company,boundary:V2[],roof:(p:V2)=>V3,
   const map=([u,v]:V2):V3=>[first[0]+u*dir[0],first[1]+u*dir[1],v+baseZ],heights=points.map(p=>roof(p)[2]-baseZ),maxHeight=Math.max(...heights);
   const us=points.map(p=>Math.hypot(p[0]-first[0],p[1]-first[1]));
   const height=(u:number)=>{const i=Math.min(us.length-2,Math.max(0,us.findIndex((v,j)=>j>0&&v>=u)-1));return heights[i]+(heights[i+1]-heights[i])*(u-us[i])/(us[i+1]-us[i]);};
-  const h0=height(0),h1=height(span),rows=Math.max(1,Math.ceil(maxHeight/(limit+gap)-1e-10)),dh=maxHeight/rows;
+  const h0=height(0),h1=height(span),rows=project.systemId==='pyramid-steel-grid'&&project.heightMode==='pyramid'&&project.cutMode==='equal'?1:Math.max(1,Math.ceil(maxHeight/(limit+gap)-1e-10)),dh=maxHeight/rows;
   if(sideUsesFix(project,side)){
    // Only sloping roofs use the outer M/T frame plus an inner 4500 side grid.
    add('m',map([0,0]),map([span,0]),side,'الإطار الخارجي · سفلي');
@@ -321,13 +345,13 @@ function addSides(project:Project,company:Company,boundary:V2[],roof:(p:V2)=>V3,
    for(let i=0;i<inner.length;i++)add('fix',map(inner[i]),map(inner[(i+1)%inner.length]),side,'الإطار الداخلي 4500',true);
    for(let i=1;i<us.length-1;i++){const u=us[i],ints=verticalIntervals(inner,u);for(const [a,b] of ints)add('fix',map([u,a]),map([u,b]),side,'قائم داخلي 4500',true);}
    for(let r=1;r<rows;r++){const v=r*dh,q=clip(clip(inner,0,1,v-1e-7),0,-1,-v-1e-7);if(q.length>=3)add('fix',map([Math.min(...q.map(p=>p[0])),v]),map([Math.max(...q.map(p=>p[0])),v]),side,'أفقي داخلي 4500',true);}
-   for(let i=0;i<us.length-1;i++)for(let r=0;r<rows;r++){const cell:V2[]=[[us[i],r*dh],[us[i+1],r*dh],[us[i+1],(r+1)*dh],[us[i],(r+1)*dh]],q=clipConvex(cell,inner);if(q.length>=3&&area(q)>1e-8)makePane(q.map(map),side,limit,`${q.length} أضلاع`,'زجاج الجنب داخل فريم 4500 المحاط بالفريم الخارجي',0,false,fixFace);}
+   for(let i=0;i<us.length-1;i++)for(let r=0;r<rows;r++){const cell:V2[]=[[us[i],r*dh],[us[i+1],r*dh],[us[i+1],(r+1)*dh],[us[i],(r+1)*dh]],q=clipConvex(cell,inner);if(q.length>=3&&area(q)>1e-8)makePane(q.map(map),side,limitLong,`${q.length} أضلاع`,'زجاج الجنب داخل فريم 4500 المحاط بالفريم الخارجي',0,false,fixFace);}
    for(const m of members.slice(memberStart))if(m.kind==='fix')m.faceWidth=fixFace;
   }else{
    for(let i=0;i<us.length;i++)add('m',map([us[i],0]),map([us[i],heights[i]]),side,'قائم الواجهة',true);
    for(let i=0;i<us.length-1;i++){add('t',map([us[i],0]),map([us[i+1],0]),side,'أفقي سفلي للواجهة');const a=map([us[i],heights[i]]),b=map([us[i+1],heights[i+1]]);if(!members.some(m=>m.kind==='t'&&m.group==='roof'&&memberKey((m.joints??[m.a,m.b])[0],(m.joints??[m.a,m.b])[1])===memberKey(a,b)))add('t',a,b,side,'أفقي علوي للواجهة',true);}
    for(let r=1;r<rows;r++)for(let i=0;i<us.length-1;i++)if(r*dh<Math.min(heights[i],heights[i+1]))add('t',map([us[i],r*dh]),map([us[i+1],r*dh]),side,'أفقي وسط الواجهة');
-   for(let i=0;i<us.length-1;i++)for(let r=0;r<rows;r++){const a=us[i],b=us[i+1],q=clip(clip([[a,0],[b,0],[b,heights[i+1]],[a,heights[i]]],0,1,r*dh),0,-1,-(r+1)*dh);if(q.length>=3&&area(q)>1e-8)makePane(q.map(map),side,limit,`${q.length} أضلاع`);}
+   for(let i=0;i<us.length-1;i++)for(let r=0;r<rows;r++){const a=us[i],b=us[i+1],q=clip(clip([[a,0],[b,0],[b,heights[i+1]],[a,heights[i]]],0,1,r*dh),0,-1,-(r+1)*dh);if(q.length>=3&&area(q)>1e-8)makePane(q.map(map),side,limitLong,`${q.length} أضلاع`);}
   }
   for(const m of members.slice(memberStart))m.normal=outward;
  }
@@ -335,13 +359,13 @@ function addSides(project:Project,company:Company,boundary:V2[],roof:(p:V2)=>V3,
 }
 
 function addCurvedEnds(project:Project,company:Company,cell:Cylinder,roofMembers:Member[],add:AddMember,makePane:MakePane,members:Member[],baseZ=0){
- const ref=roofMembers.find(m=>m.curve)?.curve;if(!ref)return;const c=ref,D=curvePoint(c,0,c.theta1)[1],cap=(company.limit+company.face-company.bite)/100,n=Math.max(1,Math.ceil(D/cap)),us=Array.from({length:n+1},(_,i)=>D*i/n),maxHeight=c.centerZ+c.radius-baseZ,rows=Math.max(1,Math.ceil(maxHeight/cap)),dh=maxHeight/rows,count=arcSegments(c.radius,c.theta1-c.theta0,c.sampling),arc=Array.from({length:count+1},(_,i)=>curvePoint(c,0,c.theta0+(c.theta1-c.theta0)*i/count)),outline:V2[]=cleanPolygon([[0,0],[D,0],...arc.toReversed().map(p=>[p[1],p[2]-baseZ] as V2)]),height=(y:number)=>c.centerZ-baseZ+Math.sqrt(Math.max(0,c.radius*c.radius-(y-c.centerY)**2));
+ const ref=roofMembers.find(m=>m.curve)?.curve;if(!ref)return;const c=ref,D=curvePoint(c,0,c.theta1)[1],cap=(Math.min(company.limit,company.limitOther??company.limit)+company.face-company.bite)/100,n=Math.max(1,Math.ceil(D/cap)),us=Array.from({length:n+1},(_,i)=>D*i/n),maxHeight=c.centerZ+c.radius-baseZ,rows=Math.max(1,Math.ceil(maxHeight/cap)),dh=maxHeight/rows,count=arcSegments(c.radius,c.theta1-c.theta0,c.sampling),arc=Array.from({length:count+1},(_,i)=>curvePoint(c,0,c.theta0+(c.theta1-c.theta0)*i/count)),outline:V2[]=cleanPolygon([[0,0],[D,0],...arc.toReversed().map(p=>[p[1],p[2]-baseZ] as V2)]),height=(y:number)=>c.centerZ-baseZ+Math.sqrt(Math.max(0,c.radius*c.radius-(y-c.centerY)**2));
  for(const side of ['left','right'] as const){if(!project.sides.includes(side))continue;const x=side==='left'?0:Math.max(...roofMembers.map(m=>m.b[0])),map=([y,z]:V2):V3=>[x,y,z+baseZ],start=members.length;
   const path=arc.map(p=>[x,p[1],p[2]] as V3);add('m',path[0],path.at(-1)!,side,'رأس واجهة منحني متصل',false,path);const top=members.at(-1)!;top.curved=true;top.length=c.radius*(c.theta1-c.theta0);
   for(const y of us)add('m',map([y,0]),map([y,height(y)]),side,'قائم واجهة القبو');
   for(let i=0;i<us.length-1;i++)add('t',map([us[i],0]),map([us[i+1],0]),side,'أفقي قاعدة واجهة القبو');
   for(let r=1;r<rows;r++){const z=r*dh;for(const [lo,hi]of verticalIntervals(outline.map(([y,z])=>[z,y]),z))for(let i=0;i<us.length-1;i++){const a=Math.max(lo,us[i]),b=Math.min(hi,us[i+1]);if(b>a+1e-7)add('t',map([a,z]),map([b,z]),side,'أفقي واجهة القبو');}}
-  for(let i=0;i<us.length-1;i++)for(let r=0;r<rows;r++){const q=clipConvex([[us[i],r*dh],[us[i+1],r*dh],[us[i+1],(r+1)*dh],[us[i],(r+1)*dh]],outline);if(q.length>=3&&area(q)>1e-8)makePane(q.map(map),side,company.limit/100,'زجاج واجهة مسطح بحافة قوسية');}
+  for(let i=0;i<us.length-1;i++)for(let r=0;r<rows;r++){const q=clipConvex([[us[i],r*dh],[us[i+1],r*dh],[us[i+1],(r+1)*dh],[us[i],(r+1)*dh]],outline);if(q.length>=3&&area(q)>1e-8)makePane(q.map(map),side,Math.min(company.limit,company.limitOther??company.limit)/100,'زجاج واجهة مسطح بحافة قوسية');}
   for(const m of members.slice(start))m.normal=[side==='left'?-1:1,0,0];
  }
 }
@@ -371,8 +395,8 @@ function summarize(data:DesignBase,warnings:string[],curb:Curb,glassBaseOn=false
  // A zero-height facade has no upright; count primary roof members that
  // actually terminate at ground along the enabled low/high facade edges.
  if(!data.imported)for(const m of members.filter(m=>m.kind==='m'&&m.group==='roof'))for(const p of m.joints??[m.a,m.b]){
-  if(Math.abs(p[2]-supportZ)>1e-6||!onBoundary(p))continue;
-  if((enabledSides.includes('low')&&Math.abs(p[1])<1e-6)||(enabledSides.includes('high')&&Math.abs(p[1]-D)<1e-6))footPoints.add(p.map(v=>v.toFixed(6)).join(','));
+  if(!onBoundary(p)||(!curb.followsRoof&&Math.abs(p[2]-supportZ)>1e-6))continue;
+  if(((curb.followsRoof||enabledSides.includes('low'))&&Math.abs(p[1])<1e-6)||((curb.followsRoof||enabledSides.includes('high'))&&Math.abs(p[1]-D)<1e-6))footPoints.add(p.map(v=>v.toFixed(6)).join(','));
  }
  const floorBrackets=footPoints.size,wallBrackets=0,brackets=floorBrackets,cap=mLength,transomCount=members.filter(m=>m.kind==='t').length;
  if(data.imported)warnings.push('نقاط البراكيت في CAD تقديرية عند أسفل قوائم الواجهتين؛ راجع مناسيب التثبيت وتصنيف الطبقات في الموقع.');
@@ -419,7 +443,7 @@ function summarize(data:DesignBase,warnings:string[],curb:Curb,glassBaseOn=false
   {id:'steel',label:'Steel reinforcement',ar:'التدعيم الحديدي',unit:'USD',value:null,basis:'مبلغ يدوي بعد اعتماد المقطع.',provisional:true},
  ...curbQuantities(curb),
  ];
- if(panes.some(p=>p.width>(p.limit??company.limit/100)+1e-7||p.height>(p.limit??company.limit/100)+1e-7))warnings.push('يوجد زجاج CAD يتجاوز الحد المعتمد؛ راجع قائمة القص قبل التنفيذ.');
+ if(panes.some(p=>Math.max(p.width,p.height)>Math.min(p.limit??Infinity,Math.max(company.limit,company.limitOther??company.limit)/100)+1e-7||Math.min(p.width,p.height)>Math.min(company.limit,company.limitOther??company.limit)/100+1e-7))warnings.push('يوجد زجاج يتجاوز الحد المعتمد؛ راجع قائمة القص قبل التنفيذ.');
  if(mStock.patterns.some(p=>!p.fits)||tStock.patterns.some(p=>!p.fits)||fixStock.patterns.some(p=>!p.fits))warnings.push('بعض البروفيلات أطول من الروطة المعتمدة. تظهر كقطع لا تستوعبها الروطة؛ يلزم مقطع أطول أو وصلة معتمدة.');
  warnings.push(`قص الزجاج المولّد = البعد الصافي + ${company.bite}سم لكل بُعد كامل؛ الحد يطبق بعد الزيادة.${fixFrame>0?' إطار 4500 داخل محيط الفريم الخارجي وعلى مستوى الجنب نفسه؛ خصم الزجاج حسب عرض وجه 4500 المستقل.':''}`);
  if(panes.some(p=>p.curve||p.verticalCurve))warnings.push('الزجاج الأسطواني والمقاطع المنحنية طلب تصنيع خاص: المساحات والأطوال على القوس؛ الفرد الهندسي لا يحدد سماكة الزجاج أو سماحات عملية الثني بالمصنع.');

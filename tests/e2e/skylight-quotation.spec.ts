@@ -34,9 +34,15 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: the standalone skyl
   await page.addInitScript(locale => localStorage.setItem('alumex_locale', locale), locale);
   await page.route('**/api/**', route => {
     const request = route.request(), url = new URL(request.url());
+    if (url.pathname === '/api/chat' && request.method() === 'GET') {
+      return route.fulfill({ status: 403, json: { error: 'Chat is unavailable in the quotation fixture.' } });
+    }
     if (url.pathname === '/api/skylight-calculations' && request.method() === 'GET'
       && url.searchParams.get('view') === 'quotation' && url.searchParams.get('projectId') === projectId) {
       return route.fulfill({ json: current });
+    }
+    if (url.pathname === `/api/projects/${projectId}/files` && request.method() === 'GET') {
+      return route.fulfill({ json: { files: [], canUpload: false, maxBytes: 26_214_400 } });
     }
     unexpected.push(`${request.method()} ${url.pathname}`);
     return route.fulfill({ status: 404, json: { error: 'Unexpected business API blocked by fixture.' } });

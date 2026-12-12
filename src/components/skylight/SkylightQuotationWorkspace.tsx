@@ -1,5 +1,7 @@
 "use client";
 
+import { ProjectPdfAttachments } from '@/components/projects/ProjectPdfAttachments';
+
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
@@ -71,6 +73,7 @@ export function SkylightQuotationWorkspace({ projectId }: { projectId: string })
         <p>{errorMessage(error)}</p>
         {authRequired && <Link href={`/login?redirectTo=${encodeURIComponent(returnPath)}`} className="mt-2 inline-flex min-h-11 items-center font-semibold underline">{term('Sign in')}</Link>}
       </div>}
+      {quotation && <ProjectPdfAttachments key={projectId} projectId={projectId}/>}
       {quotation && quotation.items.length === 0 && <p className="rounded-lg border border-slate-200 bg-white p-5 text-sm">{term('No skylights are available for this quotation.')}</p>}
       {quotation && quotation.items.length > 0 && <section data-testid="skylight-quotation" aria-label={term('Skylight quotation')}>
         <DocumentPaper>

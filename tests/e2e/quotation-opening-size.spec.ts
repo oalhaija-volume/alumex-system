@@ -3,12 +3,13 @@ import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import en from '../../messages/en.json';
 import ar from '../../messages/ar.json';
-import { applyOpeningSizeChanges, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges, type OpeningSizeChange } from '../../src/lib/workflow/openingSizeChanges';
+import { applyOpeningSizeChanges, defaultOpeningSizeChangeReason, normalizeOpeningSizeChanges, priceQuotationWithSizeChanges, type OpeningSizeChange } from '../../src/lib/workflow/openingSizeChanges';
 import { priceQuotation, type CatalogItem, type MeasuredOpening, type OpeningChoice, type QuoteSnapshot } from '../../src/lib/workflow/pricing';
 import type { QuotationRevision } from '../../src/lib/workflow/types';
+import type { CatalogSpecificationSelection } from '../../src/lib/quotations/catalogSpecificationSelection';
 
 // The Browser plugin is unavailable. Exercise the real editor with Playwright
 // against local fixture APIs; block external requests and all unplanned writes.
@@ -40,22 +41,33 @@ const messages = { en, ar };
 let bundle: string;
 let stylesheetLinks: string;
 type BundleStats = { hasErrors(): boolean; toString(options: Record<string, unknown>): string };
-type WebpackRunner = ((configuration: Record<string, unknown>, callback: (error: Error | null, stats?: BundleStats) => void) => void) & { DefinePlugin: new (definitions: Record<string, string>) => unknown };
+type WebpackRunner = ((configuration: Record<string, unknown>, callback: (error: Error | null, stats?: BundleStats) => void) => void) & { DefinePlugin: new (definitions: Record<string, string>) => unknown; optimize: { LimitChunkCountPlugin: new (options: { maxChunks: number }) => unknown } };
+
+async function reviewGenericCatalogProducts(page: Page) {
+  // These legacy fixture products have no specific catalog sheet to attach.
+  const selects = page.locator('[data-catalog-sheet-selector] select');
+  for (let index = 0; index < await selects.count(); index++) {
+    const select = selects.nth(index);
+    if (await select.inputValue() === '') await select.selectOption('none');
+  }
+}
 
 test.beforeAll(async ({ request }, testInfo) => {
   const output = testInfo.outputPath('quotation-size-component');
   await mkdir(output, { recursive: true });
-  const entry = resolve(output, 'entry.tsx'), loader = resolve(output, 'typescript-loader.cjs');
+  const entry = resolve(output, 'entry.tsx'), loader = resolve(output, 'typescript-loader.cjs'), cssLoader = resolve(output, 'css-module-loader.cjs');
   await writeFile(entry, `import React from 'react';import {createRoot} from 'react-dom/client';import {I18nProvider} from '@/components/i18n/I18nProvider';import {QuotationWorkspace} from '@/components/workflow/QuotationWorkspace';createRoot(document.getElementById('root')!).render(<I18nProvider><QuotationWorkspace projectId="${projectId}"/></I18nProvider>);`);
   await writeFile(loader, "const ts=require('typescript');module.exports=function(source){return ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;};");
+  // Catalog document CSS is outside this editor regression; keep its module exports available.
+  await writeFile(cssLoader, `module.exports=function(source){const names=[...source.matchAll(/\\.([a-zA-Z_][\\w-]*)/g)].map(match=>match[1]);return 'export default '+JSON.stringify(Object.fromEntries(names.map(name=>[name,name])))+';';};`);
   const require = createRequire(resolve('package.json'));
   const { webpack } = require('next/dist/compiled/webpack/webpack') as { webpack: WebpackRunner };
   await new Promise<void>((accept, reject) => webpack({
     mode: 'production', target: 'web', context: process.cwd(), entry,
     output: { path: output, filename: 'component.js' },
     resolve: { extensions: ['.tsx', '.ts', '.js', '.json'], alias: { '@': resolve('src') } },
-    module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: [loader] }] },
-    plugins: [new webpack.DefinePlugin({ 'process.env': JSON.stringify({ NODE_ENV: 'production' }) })],
+    module: { rules: [{ test: /\.tsx?$/, exclude: /node_modules/, use: [loader] }, { test: /\.module\.css$/, use: [cssLoader] }] },
+    plugins: [new webpack.DefinePlugin({ 'process.env': JSON.stringify({ NODE_ENV: 'production' }) }), new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 })],
     optimization: { minimize: false }, performance: { hints: false },
   }, (error, stats) => error ? reject(error) : !stats || stats.hasErrors() ? reject(new Error(stats?.toString({ all: false, errors: true }) ?? 'Unable to bundle quotation editor.')) : accept()));
   bundle = await readFile(resolve(output, 'component.js'), 'utf8');
@@ -77,7 +89,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: quotation size edit
   let saved = structuredClone(initial), revision = 1;
   let mode: 'approved' | 'quotation' | 'signed' | 'operations' = 'approved';
   const history: QuotationRevision[] = [];
-  const posts: { action: string; revision: number; choices: OpeningChoice[]; openingSizeChanges: OpeningSizeChange[]; newOpenings: unknown[]; excludedOpeningIds: string[]; additionalItems: []; discountPercent: 0 }[] = [];
+  const posts: { action: string; revision: number; choices: OpeningChoice[]; openingSizeChanges: OpeningSizeChange[]; newOpenings: unknown[]; excludedOpeningIds: string[]; additionalItems: []; discountPercent: 0; catalogSpecificationSelections: CatalogSpecificationSelection[] }[] = [];
   const errors: string[] = [], unexpected: string[] = [];
   await page.addInitScript(value => localStorage.setItem('alumex_locale', value), locale);
   await page.route('**/*', async route => {
@@ -93,7 +105,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: quotation size edit
         const nextOpenings = applyOpeningSizeChanges(openings, edits);
         const next = priceQuotationWithSizeChanges(nextOpenings, body.choices, catalog, actor.id, body.additionalItems, body.discountPercent, saved, edits);
         history.unshift({ version: saved.version!, quotation: structuredClone(saved), contract: null, previous_stage: 'approved', superseded_at: '2026-11-19T11:00:00Z' });
-        openings = nextOpenings; saved = { ...next, version: saved.version! + 1 }; revision++; mode = 'quotation'; posts.push(body);
+        openings = nextOpenings; saved = { ...next, version: saved.version! + 1, catalogSpecificationSelections: structuredClone(body.catalogSpecificationSelections) }; revision++; mode = 'quotation'; posts.push(body);
         return route.fulfill({ json: { flow: { quotation: saved, revision } } });
       } catch (error) { errors.push((error as Error).message); return route.fulfill({ status: 400, json: { error: (error as Error).message } }); }
     }
@@ -121,7 +133,6 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: quotation size edit
   const width = () => form().getByRole('spinbutton', { name: term('Width (cm)'), exact: true });
   const height = () => form().getByRole('spinbutton', { name: term('Height (cm)'), exact: true });
   const quantity = () => form().getByRole('spinbutton', { name: term('Number of openings to resize'), exact: true });
-  const reason = () => form().getByRole('textbox', { name: term('Reason for size change'), exact: true });
   const total = () => page.getByLabel(term('Draft total'), { exact: true });
   const save = () => page.getByRole('button', { name: term('Save revised quotation'), exact: true });
 
@@ -130,27 +141,29 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: quotation size edit
   await expect(cards()).toHaveCount(2); await expect(total()).toHaveText(money(initial.total));
   await openSizeEditor();
   await expect(width()).toHaveValue('120'); await expect(height()).toHaveValue('150'); await expect(quantity()).toHaveValue('4');
+  await expect(form().getByRole('textbox', { name: term('Reason for size change'), exact: true })).toHaveCount(0);
+  await expect(form().getByText(term('Record why the dimensions changed, for example a confirmed site correction or a client request.'), { exact: true })).toHaveCount(0);
   await expect(save()).toBeDisabled();
   await width().fill('130'); await height().fill('160');
   await expect(page.getByLabel(term('Size change quotation total'), { exact: true })).toHaveText(`${money(initial.total)} → ${money(initial.total + 386400)}`);
+  await width().fill('0');
   await apply().click();
   await expect(form()).toBeVisible(); expect(posts).toHaveLength(0);
+  await expect(width()).toHaveAttribute('aria-invalid', 'true');
   await form().getByRole('button', { name: term('Cancel size edit'), exact: true }).click();
   await expect(form()).toHaveCount(0); await expect(total()).toHaveText(money(initial.total));
 
   await openSizeEditor(); await width().fill('130'); await height().fill('160');
-  await reason().fill('Corrected against the site drawing');
   await apply().click();
   await expect(form()).toHaveCount(0); await expect(cards()).toHaveCount(2);
   await expect(source()).toContainText('130 × 160');
-  await expect(source()).toContainText('Corrected against the site drawing');
+  await expect(source()).not.toContainText(defaultOpeningSizeChangeReason);
   await expect(total()).toHaveText(money(initial.total + 386400));
   await source().getByRole('button', { name: term('Undo size change for opening {number}', { number: 1 }), exact: true }).click();
   await expect(source()).toContainText('120 × 150');
   await expect(total()).toHaveText(money(initial.total));
 
   await openSizeEditor(); await width().fill('130'); await height().fill('160'); await quantity().fill('1');
-  await reason().fill('Only one window changed after client review');
   await form().screenshot({ path: testInfo.outputPath(`${locale}-edit-one-size.png`) });
   await apply().click();
   await expect(form()).toHaveCount(0); await expect(cards()).toHaveCount(3);
@@ -162,13 +175,16 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: quotation size edit
   await expect(split.getByRole('spinbutton', { name: term('Motor price (IQD per motor)'), exact: true })).toHaveValue('120000');
   await expect(total()).toHaveText(money(initial.total + 96600));
   expect(posts).toHaveLength(0);
+  await reviewGenericCatalogProducts(page);
   await save().click(); await expect(edit()).toBeVisible();
-  await expect(page.getByRole('region', { name: term('Opening size history'), exact: true })).toContainText('Only one window changed after client review');
+  await expect(page.getByRole('region', { name: term('Opening size history'), exact: true })).toContainText('120 × 150');
+  await expect(page.getByRole('region', { name: term('Opening size history'), exact: true })).toContainText('130 × 160');
+  await expect(page.getByRole('region', { name: term('Opening size history'), exact: true })).not.toContainText(defaultOpeningSizeChangeReason);
   await expect(page.getByRole('region', { name: term('Opening size history'), exact: true })).toContainText(actor.name);
   expect(posts).toHaveLength(1);
   expect(posts[0].openingSizeChanges).toEqual([expect.objectContaining({
     openingId: sourceId, previousWidth: 120, previousHeight: 150, previousQuantity: 4,
-    width: 130, height: 160, quantity: 1, reason: 'Only one window changed after client review',
+    width: 130, height: 160, quantity: 1, reason: defaultOpeningSizeChangeReason,
   })]);
   const newId = posts[0].openingSizeChanges[0].splitOpeningId!;
   expect(newId).toMatch(/^[\da-f-]{36}$/i);
@@ -220,7 +236,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: size edits display 
         assert.ok(body.choices.every((selected: OpeningChoice) => selected.systemRate === undefined), 'Showing a retained rate must not turn catalog charges into manual overrides');
         const edits = normalizeOpeningSizeChanges(openings, body.openingSizeChanges);
         const nextOpenings = applyOpeningSizeChanges(openings, edits);
-        saved = { ...priceQuotationWithSizeChanges(nextOpenings, body.choices, updatedCatalog, actor.id, [], 0, saved, edits), version: 2 };
+        saved = { ...priceQuotationWithSizeChanges(nextOpenings, body.choices, updatedCatalog, actor.id, [], 0, saved, edits), version: 2, catalogSpecificationSelections: structuredClone(body.catalogSpecificationSelections) };
         openings = nextOpenings; posted = body;
         return route.fulfill({ json: { flow: { quotation: saved, revision: 2 } } });
       } catch (error) { errors.push((error as Error).message); return route.fulfill({ status: 400, json: { error: (error as Error).message } }); }
@@ -245,14 +261,14 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: size edits display 
   await form.getByRole('spinbutton', { name: term('Width (cm)'), exact: true }).fill('130');
   await form.getByRole('spinbutton', { name: term('Height (cm)'), exact: true }).fill('160');
   await form.getByRole('spinbutton', { name: term('Number of openings to resize'), exact: true }).fill('1');
-  await form.getByRole('textbox', { name: term('Reason for size change'), exact: true }).fill('Confirmed site correction');
+  await expect(form.getByRole('textbox', { name: term('Reason for size change'), exact: true })).toHaveCount(0);
   await form.getByRole('button', { name: term('Apply size to draft'), exact: true }).click();
   const cards = page.locator('[data-opening-id]');
   await expect(cards).toHaveCount(2);
   for (const card of await cards.all()) {
     await expect(card.getByRole('spinbutton', { name: term('Quotation system rate (IQD / m²)'), exact: true })).toHaveValue('250000');
     await expect(card).toHaveAttribute('data-area-band', 'red');
-    await expect(card.getByRole('combobox', { name: term('System / product'), exact: true }).locator('option:checked')).toContainText(money(250000));
+    await expect(card.getByRole('combobox', { name: term('System / product'), exact: true })).toHaveValue('system');
     await expect(card.getByRole('combobox', { name: term('Glass'), exact: true }).locator('option:checked')).toContainText(money(15000));
     await expect(card.getByRole('combobox', { name: term('Roller shutter type'), exact: true }).locator('option:checked')).toContainText(money(30000));
     const area = await card.getAttribute('data-opening-id') === sourceId ? '5.4' : '2.08';
@@ -261,6 +277,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: size edits display 
   await expect(page.getByRole('spinbutton', { name: term('Sliding system (windows & doors) (IQD / m²)'), exact: true })).toHaveValue('250000');
   await expect(page.getByLabel(term('Draft total'), { exact: true })).toHaveText(money(2726600));
   await page.screenshot({ path: testInfo.outputPath(`${locale}-retained-catalog-rates.png`), fullPage: true });
+  await reviewGenericCatalogProducts(page);
   await page.getByRole('button', { name: term('Save revised quotation'), exact: true }).click();
   await expect(page.getByRole('button', { name: term('Edit quotation'), exact: true })).toBeVisible();
   expect(posted).toBeDefined(); expect(before.lines[0].system.rateSource).toBeUndefined();
@@ -306,7 +323,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: approved Curtain Wa
         assert.equal(next.lines[1].system.rate, 310000);
         assert.equal(next.additionalItems?.[0].rate, 210000);
         assert.equal(next.total, 3492000);
-        saved = { ...next, version: 5 }; openings = candidate; posted = true;
+        saved = { ...next, version: 5, catalogSpecificationSelections: structuredClone(body.catalogSpecificationSelections) }; openings = candidate; posted = true;
         return route.fulfill({ json: { flow: { quotation: saved, revision: 5 } } });
       } catch (error) { errors.push((error as Error).message); return route.fulfill({ status: 400, json: { error: (error as Error).message } }); }
     }
@@ -334,11 +351,12 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: approved Curtain Wa
   await wall.getByRole('button', { name: term('Edit size of opening {number}', { number: 1 }), exact: true }).click();
   const form = page.getByRole('form', { name: term('Edit opening size'), exact: true });
   await form.getByRole('spinbutton', { name: term('Width (cm)'), exact: true }).fill('310');
-  await form.getByRole('textbox', { name: term('Reason for size change'), exact: true }).fill('Confirmed Curtain Wall size');
+  await expect(form.getByRole('textbox', { name: term('Reason for size change'), exact: true })).toHaveCount(0);
   await form.getByRole('button', { name: term('Apply size to draft'), exact: true }).click();
   await expect(page.getByLabel(term('Draft total'), { exact: true })).toHaveText(money(3492000));
   await expect(rate).toHaveValue('210000');
   await wall.screenshot({ path: testInfo.outputPath(`${locale}-approved-curtain-rate.png`) });
+  await reviewGenericCatalogProducts(page);
   await page.getByRole('button', { name: term('Save revised quotation'), exact: true }).click();
   await expect(page.getByRole('button', { name: term('Edit quotation'), exact: true })).toBeVisible();
   expect(posted).toBe(true); expect(saved.pricingPolicy).toEqual(pricingPolicy);

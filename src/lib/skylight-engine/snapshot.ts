@@ -1,9 +1,11 @@
 import { validateCurrency, convertUsdToIqd, type CurrencyPreferences } from "./currency";
 import { defaultPrices, quoteQuantities, setGlassPrice, type GlassPricePreset } from "./pricing";
-import { calculate, cutNames, defaultCompany, defaultProject, heightNames, openingNames, shapeNames, validateCompany, validateProject, type Company, type Project } from "./skylight";
+import { calculate, cutNames, defaultCompany, defaultProject, heightNames, openingNames, shapeNames, validateCompany, validateProject, type Company, type Design, type Project } from "./skylight";
 import { skylightSystems } from "./skylight-systems";
+import { calculate as calculateLegacyDesign, type Project as LegacyProject } from "./legacy-53/skylight";
+import { calculateSnapshotSellingPrice as calculateLegacySellingPrice, validateSkylightSnapshot as validateLegacySnapshot, SkylightIncompletePricingError as LegacyIncompletePricingError } from "./legacy-53/snapshot";
 
-export const SKYLIGHT_ENGINE_VERSION = "53" as const;
+export const SKYLIGHT_ENGINE_VERSION = "78" as const;
 
 export type SkylightInputIssue = {
   id: string;
@@ -24,7 +26,7 @@ export class SkylightIncompletePricingError extends Error {
 
 /** One design and one selling price for one physical skylight. */
 export type SkylightDesignSnapshot = {
-  engineVersion: typeof SKYLIGHT_ENGINE_VERSION;
+  engineVersion: "53" | typeof SKYLIGHT_ENGINE_VERSION;
   project: Project;
   company: Company;
   prices: Record<string, string>;
@@ -41,6 +43,13 @@ export function defaultSkylightSnapshot(): SkylightDesignSnapshot {
     currency: { currency: "IQD", iqdPerUsd: "", showUsd: true, showIqd: true },
     glassOption: "standard",
   };
+}
+
+/** Render saved designs with the same engine that originally priced them. */
+export function calculateSkylightDesign(snapshot: Pick<SkylightDesignSnapshot, "engineVersion" | "project" | "company">): Design {
+  if (snapshot.engineVersion === "53") return calculateLegacyDesign(snapshot.project as LegacyProject, snapshot.company);
+  if (snapshot.engineVersion === SKYLIGHT_ENGINE_VERSION) return calculate(snapshot.project, snapshot.company);
+  throw new Error("Invalid skylight design or calculator version.");
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -76,6 +85,9 @@ function validateJson(value: unknown, depth = 0, counter = { nodes: 0 }): void {
 /** Validate a saveable draft; missing prices or exchange rate can remain pending. */
 export function validateSkylightSnapshot(value: unknown): SkylightDesignSnapshot {
   validateJson(value);
+  // Legacy snapshots remain byte-for-byte compatible; an upgrade is an
+  // explicit new working revision, never an automatic relabel of saved data.
+  if (object(value) && value.engineVersion === "53") return validateLegacySnapshot(value);
   if (!object(value) || value.engineVersion !== SKYLIGHT_ENGINE_VERSION || !object(value.project) || !object(value.company) || !object(value.prices) || !object(value.currency)) {
     throw new Error("Invalid skylight design or calculator version.");
   }
@@ -132,6 +144,13 @@ export function calculateSnapshotSellingPrice(value: unknown): {
   engineVersion: string;
 } {
   const snapshot = validateSkylightSnapshot(value);
+  if (snapshot.engineVersion === "53") {
+    try { return calculateLegacySellingPrice(snapshot); }
+    catch (error) {
+      if (error instanceof LegacyIncompletePricingError) throw new SkylightIncompletePricingError(error.missingInputs);
+      throw error;
+    }
+  }
   const design = calculate(snapshot.project, snapshot.company);
   const prices = snapshot.glassOption === "custom" ? snapshot.prices : setGlassPrice(snapshot.prices, snapshot.glassOption);
   const quote = quoteQuantities(design.rows, prices, design.company.waste);

@@ -94,6 +94,25 @@ test('Indoor Sales saves revised dimensions, trusted pricing and an audit reason
   assert.deepEqual(x.tables.openings, before.openings); assert.deepEqual(x.stored, before.sales_workflows[0]);
 });
 
+for (const reason of [undefined, null, '', ' \n\t ']) {
+  test(`Indoor Sales saves dimensions without entering a reason and forwards a system audit note: ${JSON.stringify(reason)}`, async () => {
+    const x = fixture(), before = structuredClone(x.tables);
+    const result = await x.post({ ...request, openingSizeChanges: [{ ...change, reason }] });
+    assert.equal(result.status, 200);
+    assert.equal(x.calls.length, 1);
+    const { name, args } = x.calls[0];
+    assert.equal(name, 'save_quotation_with_opening_sizes');
+    assert.equal(args.p_project, projectId);
+    assert.equal(args.p_actor, actorId);
+    assert.equal(args.p_revision, 4);
+    assert.deepEqual(args.p_payload.openingSizeChanges, [{ ...change, reason: 'Opening dimensions updated in quotation.' }]);
+    assert.deepEqual(args.p_payload.lines[0].opening, { ...opening, width: 130, height: 160 });
+    assert.equal(args.p_payload.total, 2620800);
+    assert.deepEqual(x.tables.openings, before.openings, 'Only the dedicated transaction may update measurements');
+    assert.deepEqual(x.stored, before.sales_workflows[0]);
+  });
+}
+
 test('a size split keeps the untouched copies and quotes the resized copies separately with cloned selections', async () => {
   const x = fixture();
   const split = { ...change, quantity: 1, splitOpeningId: splitId };
@@ -118,7 +137,7 @@ test('saving without size edits continues through the existing workflow RPC', as
   }
 });
 
-for (const patch of [{ reason: '' }, { width: 0 }, { width: 100001 }, { height: 1.001 }, { previousWidth: 100 }, { previousQuantity: 3 }, { quantity: 1 }, { openingId: splitId }]) {
+for (const patch of [{ reason: false }, { reason: 1 }, { reason: {} }, { reason: 'x'.repeat(501) }, { width: 0 }, { width: 100001 }, { height: 1.001 }, { previousWidth: 100 }, { previousQuantity: 3 }, { quantity: 1 }, { openingId: splitId }]) {
   test(`invalid or stale size edit fails before a database write: ${Object.keys(patch)[0]}`, async () => {
     const x = fixture();
     assert.notEqual((await x.post({ ...request, openingSizeChanges: [{ ...change, ...patch }] })).status, 200);

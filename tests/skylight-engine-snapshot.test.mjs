@@ -15,12 +15,13 @@ function load(url) {
   return exports;
 }
 
-const { defaultSkylightSnapshot, validateSkylightSnapshot, calculateSnapshotSellingPrice, SkylightIncompletePricingError } = load(new URL("../src/lib/skylight-engine/snapshot.ts", import.meta.url));
+const { validateSkylightSnapshot, calculateSnapshotSellingPrice, SkylightIncompletePricingError } = load(new URL("../src/lib/skylight-engine/snapshot.ts", import.meta.url));
+const { defaultSkylightSnapshot: defaultLegacySkylightSnapshot } = load(new URL("../src/lib/skylight-engine/legacy-53/snapshot.ts", import.meta.url));
 const { mullionSection, pressureSection, capSection } = load(new URL("../src/lib/skylight-engine/profile-sections.ts", import.meta.url));
 const { area } = load(new URL("../src/lib/skylight-engine/geometry.ts", import.meta.url));
 
 function fixture() {
-  const snapshot = defaultSkylightSnapshot();
+  const snapshot = defaultLegacySkylightSnapshot();
   snapshot.project = { ...snapshot.project, length: 4, width: 3, screwCount: 0 };
   snapshot.prices = { ...snapshot.prices, curbConcrete: "0", curbCapping: "0", curbFlashing: "0" };
   snapshot.currency.iqdPerUsd = "1540";
@@ -36,6 +37,29 @@ test("one 4×3m skylight transfers the original engine total as its selling pric
   assert.equal(result.engineVersion, "53");
   assert.deepEqual(snapshot, before);
   assert.equal(calculateSnapshotSellingPrice({ ...snapshot, total: 1, sellingPriceIqd: 1, quantity: 100 }).sellingPriceIqd, result.sellingPriceIqd);
+});
+
+test("an existing version 53 draft remains saveable without relabeling or repricing", () => {
+  const snapshot = fixture();
+  snapshot.currency.iqdPerUsd = "";
+  const before = structuredClone(snapshot);
+  const validated = validateSkylightSnapshot(snapshot);
+  assert.deepEqual(validated, before);
+  assert.equal(validated.engineVersion, "53");
+  assert.deepEqual(snapshot, before);
+});
+
+test("an existing completed version 53 calculation retains its original selling price", () => {
+  const completed = {
+    status: "completed", engine_version: "53", selling_price_iqd: 4_344_063,
+    snapshot: fixture(),
+  };
+  const before = structuredClone(completed);
+  const recalculated = calculateSnapshotSellingPrice(completed.snapshot);
+  assert.equal(recalculated.engineVersion, completed.engine_version);
+  assert.equal(recalculated.snapshot.engineVersion, "53");
+  assert.equal(recalculated.sellingPriceIqd, completed.selling_price_iqd);
+  assert.deepEqual(completed, before);
 });
 
 test("the selected glass option is authoritative and manual totals are added once", () => {

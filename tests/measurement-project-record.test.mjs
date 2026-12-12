@@ -147,6 +147,7 @@ test('a supplied measurement project renders its record without a full workspace
     '@/components/i18n/I18nProvider': { useI18n: () => ({ term: value => value, formatDateTime: value => value }) },
     '@/lib/offline/client': { fieldFetch: () => { requests++; throw new Error('Unexpected workspace download'); } },
     '@/components/projects/SavedProjectLocation': { SavedProjectLocation: ({ project }) => React.createElement('p', null, project.address) },
+    '@/components/projects/ProjectPdfAttachments': { ProjectPdfAttachments: () => null },
   });
   const { ProjectRecord } = load('components/workflow/ProjectRecord.tsx');
   const loaded = { ...project, registeredBy: 'Original creator', assignedOutdoorSales: 'Assigned teammate', legacyOutdoorSalesOwner: 'original-outdoor-owner' };

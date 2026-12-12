@@ -7,11 +7,11 @@ import { OpeningDimensions } from "./opening-dimensions";
 import { CadImport } from "./cad-import";
 import { SideControls } from "./side-controls";
 import { Button } from "./controls";
-import { calculate, cutNames, fmt, heightNames, memberName, openingNames, shapeNames, sideNames, type Company, type CutMode, type HeightMode, type Opening, type PaneShape, type Project, type StockPlan } from "@/lib/skylight-engine/skylight";
+import { cutNames, fmt, heightNames, memberName, openingNames, shapeNames, sideNames, type Company, type CutMode, type HeightMode, type Opening, type PaneShape, type Project, type StockPlan } from "@/lib/skylight-engine/skylight";
 import { configurationIssue } from "@/lib/skylight-engine/roof-layout";
 import { applyCatalogPrices, compareGlassQuotes, quoteQuantities, setGlassPrice } from "@/lib/skylight-engine/pricing";
 import { convertUsdToIqd } from "@/lib/skylight-engine/currency";
-import { defaultSkylightSnapshot, type SkylightDesignSnapshot, type SkylightInputIssue } from "@/lib/skylight-engine/snapshot";
+import { calculateSkylightDesign, defaultSkylightSnapshot, SKYLIGHT_ENGINE_VERSION, type SkylightDesignSnapshot, type SkylightInputIssue } from "@/lib/skylight-engine/snapshot";
 import { applySystem, skylightSystems } from "@/lib/skylight-engine/skylight-systems";
 import { curbMaterials, curbSpec } from "@/lib/skylight-engine/curb";
 import { memberInclination } from "@/lib/skylight-engine/angles";
@@ -51,15 +51,16 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
   const [search, setSearch] = useState("");
   const [panePage, setPanePage] = useState(0);
   const [exportError, setExportError] = useState("");
-  const { project, company, prices, currency, glassOption } = snapshot;
+  const { project, company, prices, currency, glassOption, engineVersion } = snapshot;
+  const legacyEngine = engineVersion === "53";
   const missingPrices = new Set(inputIssues.filter(issue => issue.kind === 'price').map(issue => issue.id));
   const missingQuantities = new Set(inputIssues.filter(issue => issue.kind === 'quantity').map(issue => issue.id));
   useEffect(() => { onSnapshotChange?.(snapshot); }, [snapshot, onSnapshotChange]);
 
   const result = useMemo(() => {
-    try { return { design: calculate(project, company), error: "" }; }
+    try { return { design: calculateSkylightDesign({ engineVersion, project, company }), error: "" }; }
     catch (error) { return { design: null, error: error instanceof Error ? error.message : "راجع بيانات التصميم." }; }
-  }, [project, company]);
+  }, [engineVersion, project, company]);
   const design = result.design;
   const effectivePrices = useMemo(() => glassOption === "custom" ? prices : setGlassPrice(prices, glassOption), [prices, glassOption]);
   const quote = useMemo(() => design ? quoteQuantities(design.rows, effectivePrices, design.company.waste) : null, [design, effectivePrices]);
@@ -76,6 +77,12 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
   function updateProject(next: Project) { setSnapshot(current => ({ ...current, project: next })); }
   function patchProject(patch: Partial<Project>) { setSnapshot(current => ({ ...current, project: { ...current.project, ...patch } })); }
   function patchCompany(patch: Partial<Company>) { setSnapshot(current => ({ ...current, company: { ...current.company, ...patch } })); }
+  function upgradeEngine() {
+    setSnapshot(current => ({ ...current, engineVersion: SKYLIGHT_ENGINE_VERSION }));
+    setSelected("");
+    setPanePage(0);
+    setExportError("");
+  }
   function updatePrice(id: string, value: string) {
     setSnapshot(current => ({ ...current, prices: { ...current.prices, [id]: value }, ...(id.startsWith("glass") ? { glassOption: "custom" } : {}) }));
   }
@@ -100,8 +107,13 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
   return <fieldset className="skylight-studio" dir="rtl" lang="ar" data-testid="skylight-studio" aria-label="حاسبة تصميم السكايلايت" aria-busy={!ready} disabled={!ready}>
     <header className="ss-heading">
       <div><p className="ss-eyebrow">ALUMEX · SKYLIGHT</p><h1>تصميم وحساب السكايلايت</h1><p>{projectLabel ?? "صمّم سكايلايت واحداً واحسب الكميات وسعر البيع."}</p></div>
-      <span className="ss-badge">سكايلايت واحد · سعر بيع نهائي</span>
+      <div className="ss-heading-badges"><span className="ss-badge">سكايلايت واحد · سعر بيع نهائي</span><span className="ss-badge" data-testid="skylight-engine-version">إصدار الحساب {engineVersion}</span></div>
     </header>
+
+    {legacyEngine && <section className="ss-panel ss-engine-update" aria-label="إصدار حساب السكايلايت">
+      <div><h2>الحساب المحفوظ بالإصدار 53</h2><p className="ss-muted">تبقى هندسة التصميم وكمياته حسب الإصدار المحفوظ. التحديث يعيد حساب المسودة بالإصدار {SKYLIGHT_ENGINE_VERSION} مع الاحتفاظ بالقياسات والأسعار المدخلة.</p></div>
+      <Button variant="outline" data-testid="skylight-upgrade-engine" onClick={upgradeEngine}>تحديث المسودة إلى الإصدار {SKYLIGHT_ENGINE_VERSION}</Button>
+    </section>}
 
     <div className="ss-overview" aria-label="ملخص التصميم">
       <article><span>مساحة الزجاج</span><strong dir="ltr">{design ? fmt(design.area, 2) : "—"} <small>m²</small></strong></article>
@@ -113,7 +125,7 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
     <div className="ss-layout">
       <aside className="ss-panel ss-design-inputs" aria-label="إعدادات السكايلايت">
         <h2>الشكل والقياسات</h2>
-        <label className={fieldClass}>نموذج من مكتبة الأنظمة<select value={project.systemId ?? ""} onChange={event => { if (event.target.value) updateProject(applySystem(project, event.target.value)); else patchProject({ systemId: undefined }); }}><option value="">تصميم حسب القياسات</option>{skylightSystems.map(system => <option key={system.id} value={system.id}>{system.name}</option>)}</select></label>
+        <label className={fieldClass}>نموذج من مكتبة الأنظمة<select data-testid="skylight-system" value={project.systemId ?? ""} onChange={event => { if (event.target.value) updateProject(applySystem(project, event.target.value)); else patchProject({ systemId: undefined }); }}><option value="">تصميم حسب القياسات</option>{skylightSystems.filter(system => !legacyEngine || system.id !== "pyramid-steel-grid").map(system => <option key={system.id} value={system.id}>{system.name}</option>)}</select></label>
         <label className={fieldClass}>شكل الفتحة<select data-testid="skylight-opening-type" value={project.opening ?? "rectangle"} onChange={event => chooseOpening(event.target.value as Opening)}>{Object.entries(openingNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <div className="ss-field-grid"><label className={fieldClass}>الطول (م)<input data-testid="skylight-length" type="number" min="0.3" max="50" step="0.001" value={numberValue(project.length)} disabled={!!project.cad || project.opening === "circle"} onChange={event => { const length = numberInput(event.target.value); patchProject({ length, ...(project.opening === "square" ? { width: length } : {}), openingSides: undefined, openingDiagonal: undefined }); }} /></label><label className={fieldClass}>العرض (م)<input data-testid="skylight-width" type="number" min="0.3" max="50" step="0.001" value={numberValue(project.width)} disabled={!!project.cad || project.opening === "circle" || project.opening === "square"} onChange={event => patchProject({ width: numberInput(event.target.value), openingSides: undefined, openingDiagonal: undefined })} /></label></div>
         <details className="ss-details"><summary>جميع أضلاع الفتحة والقطر</summary><OpeningDimensions project={project} onChange={updateProject} /></details>
@@ -122,11 +134,17 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
         <label className={fieldClass}>اتجاه الميل<select value={project.fall} onChange={event => patchProject({ fall: event.target.value as Project["fall"] })}><option value="width">باتجاه العرض</option><option value="length">باتجاه الطول</option></select></label>
         <label className={fieldClass}>التقطيع<select value={project.cutMode ?? "equal"} onChange={event => patchProject({ cutMode: event.target.value as CutMode, cad: event.target.value === "custom" || project.opening === "custom" ? project.cad : undefined })}>{Object.entries(cutNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         {project.cutMode === "shape" && <label className={fieldClass}>شكل قطع الزجاج<select value={project.paneShape ?? "rectangle"} onChange={event => patchProject({ paneShape: event.target.value as PaneShape })}>{Object.entries(shapeNames).map(([key, label]) => <option key={key} value={key} disabled={!!configurationIssue({ ...project, paneShape: key as PaneShape })}>{label}</option>)}</select></label>}
-        <label className={fieldClass}>الحد الأعلى لقص الزجاج (سم)<input type="number" min="1" max="120" step="1" value={numberValue(company.limit)} onChange={event => patchCompany({ limit: numberInput(event.target.value) })} /></label>
+        {legacyEngine ? <label className={fieldClass}>الحد الأعلى لقص الزجاج (سم)<input data-testid="skylight-glass-limit" type="number" min="1" max="120" step="1" value={numberValue(company.limit)} onChange={event => patchCompany({ limit: numberInput(event.target.value) })} /></label> : <fieldset className="ss-glass-limits">
+          <legend>أبعاد قص الزجاج</legend>
+          <div className="ss-limit-presets" role="group" aria-label="مقاسات قص جاهزة">{[100, 120].map(limit => <Button key={limit} variant="outline" data-testid={`skylight-glass-limit-${limit}`} aria-pressed={company.limit === limit && (company.limitOther ?? company.limit) === limit} onClick={() => patchCompany({ limit, limitOther: limit })}><bdi dir="ltr">{limit} × {limit}</bdi> سم</Button>)}</div>
+          <div className="ss-field-grid"><label className={fieldClass}>طول قص الزجاج (سم)<input data-testid="skylight-glass-limit" type="number" min="0.01" max="600" step="0.01" value={numberValue(company.limit)} onChange={event => patchCompany({ limit: numberInput(event.target.value), limitOther: company.limitOther ?? company.limit })} /></label><label className={fieldClass}>عرض قص الزجاج (سم)<input data-testid="skylight-glass-limit-other" type="number" min="0.01" max="600" step="0.01" value={numberValue(company.limitOther ?? company.limit)} onChange={event => patchCompany({ limitOther: numberInput(event.target.value) })} /></label></div>
+          <p className="ss-muted">أدخل طولاً وعرضاً مستقلين حتى 600 سم. الحد يطبّق على أبعاد القص النهائية بعد زيادة الزجاج.</p>
+        </fieldset>}
         <SideControls project={project} onChange={updateProject} />
         <details className="ss-details"><summary>القاعدة وشكل السطح</summary>
-          <label className={fieldClass}>نوع إطار الارتكاز<select value={curb.material} onChange={event => patchProject({ curb: { ...curb, material: event.target.value as typeof curb.material } })}>{Object.entries(curbMaterials).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-          <div className="ss-field-grid"><label className={fieldClass}>ارتفاع القاعدة (سم)<input type="number" min="5" max="200" value={curb.height} onChange={event => patchProject({ curb: { ...curb, height: numberInput(event.target.value) } })} /></label><label className={fieldClass}>عرض القاعدة (سم)<input type="number" min="3" max="100" value={curb.width} onChange={event => patchProject({ curb: { ...curb, width: numberInput(event.target.value) } })} /></label></div>
+          <label className={fieldClass}>نوع إطار الارتكاز<select data-testid="skylight-curb-material" value={curb.material} onChange={event => patchProject({ curb: { ...curb, material: event.target.value as typeof curb.material } })}>{Object.entries(curbMaterials).filter(([key]) => !legacyEngine || key !== "other").map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <div className="ss-field-grid"><label className={fieldClass}>{design?.curb.followsRoof ? "الارتفاع الأدنى للقاعدة (سم)" : "ارتفاع القاعدة (سم)"}<input type="number" min="5" max="200" value={curb.height} onChange={event => patchProject({ curb: { ...curb, height: numberInput(event.target.value) } })} /></label><label className={fieldClass}>عرض القاعدة (سم)<input type="number" min="3" max="100" value={curb.width} onChange={event => patchProject({ curb: { ...curb, width: numberInput(event.target.value) } })} /></label></div>
+          {design?.curb.followsRoof && <p className="ss-muted" data-testid="skylight-curb-follows-roof">من دون أجناب زجاجية، يتبع أعلى القاعدة حافة السقف ويبقى أسفلها مستوياً. الارتفاع الأدنى {fmt((design.curb.top - design.curb.bottom) * 100, 1)} سم · الأقصى {fmt(((design.curb.topMax ?? design.curb.top) - design.curb.bottom) * 100, 1)} سم.</p>}
           <label className={fieldClass}>ارتفاع القاعدة الزجاجية (سم)<input type="number" min="0" max="2000" value={project.glassBaseHeight ?? 0} onChange={event => patchProject({ glassBaseHeight: numberInput(event.target.value) })} /></label>
           <label className={fieldClass}>نسبة طول خط القمة<input type="number" min="0.05" max="0.95" step="0.05" value={project.ridgeRatio ?? 0.5} onChange={event => patchProject({ ridgeRatio: numberInput(event.target.value) })} /></label>
           <div className="ss-field-grid"><label className={fieldClass}>تقسيمات القبو<input type="number" min="2" max="64" value={project.vaultSegments ?? 8} onChange={event => patchProject({ vaultSegments: numberInput(event.target.value) })} /></label><label className={fieldClass}>حلقات القبة<input type="number" min="1" max="24" value={project.radialRings ?? 4} onChange={event => patchProject({ radialRings: numberInput(event.target.value) })} /></label></div>
@@ -144,7 +162,7 @@ export function SkylightStudio({ initialSnapshot, onSnapshotChange, projectLabel
       <div className="ss-main">
         <section className="ss-panel ss-viewer" aria-label="رسومات السكايلايت">
           <div className="ss-view-toolbar"><h2>معاينة التصميم</h2><div role="group" aria-label="نوع العرض">{([['3d', 'منظور 3D'], ['2d', 'مخطط 2D'], ['section', 'مقطع']] as const).map(([key, label]) => <Button key={key} data-testid={`skylight-view-${key}`} variant={view === key ? "default" : "outline"} aria-pressed={view === key} onClick={() => setView(key)}>{label}</Button>)}</div></div>
-          <div className="ss-canvas">{design ? view === "3d" ? <SoftwareModel d={design} selected={selected} onSelect={setSelected} /> : <PlanView d={design} selected={selected} onSelect={setSelected} section={view === "section"} /> : <div className="ss-invalid" role="alert"><strong>راجع القياسات وخيارات التصميم</strong><p>{result.error}</p></div>}</div>
+          <div className="ss-canvas">{design ? view === "3d" ? <SoftwareModel d={design} selected={selected} onSelect={setSelected} engineVersion={engineVersion} /> : <PlanView d={design} selected={selected} onSelect={setSelected} section={view === "section"} engineVersion={engineVersion} /> : <div className="ss-invalid" role="alert"><strong>راجع القياسات وخيارات التصميم</strong><p>{result.error}</p></div>}</div>
           {member && <div className="ss-selection" role="status"><strong>{member.id} · {memberName(member)}</strong><span dir="ltr">{fmt(member.length, 4)} m · {fmt(member.length * 100, 2)} cm</span><span>{finishLabel(member)} · {memberInclination(member) === null ? "ميل متغير" : `ميل ${fmt(memberInclination(member)!, 2)}°`}</span>{cuts && <span>الطرف A: {cuts.a.angle === null ? "تفصيل خاص" : `${fmt(cuts.a.angle, 2)}°`} · الطرف B: {cuts.b.angle === null ? "تفصيل خاص" : `${fmt(cuts.b.angle, 2)}°`}</span>}{member.kind === "m" && <label>تشطيب المقطع<select value={member.finish ?? "cap"} onChange={event => patchProject({ memberFinishes: { ...project.memberFinishes, [profileFinishKey(member)]: event.target.value as "cap" | "silicone" } })}><option value="cap">Pressure / Cap</option><option value="silicone">Silicone</option></select></label>}</div>}
           {pane && <div className="ss-selection" role="status"><strong>{pane.id} · {pane.group === "roof" ? "زجاج السقف" : sideNames[pane.group]}</strong><span dir="ltr">{fmt(pane.width * 1000, 2)} × {fmt(pane.height * 1000, 2)} mm · {fmt(pane.area, 4)} m²</span></div>}
           <p className="ss-muted ss-view-hint">اختر بروفيل أو لوحاً لعرض القياس الفعلي. أطوال المقاطع محسوبة مع الميل.</p>

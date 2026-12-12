@@ -22,6 +22,8 @@ export type OpeningSizeHistory = {
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const dimension=(value:unknown):value is number=>typeof value==='number'&&Number.isFinite(value)&&value>=0.01&&value<=100000&&Number(value.toFixed(2))===value;
 const conflict='This opening changed on another device. Reload the quotation before editing its size.';
+// Keep the existing audit record format without requiring a note from the editor.
+export const defaultOpeningSizeChangeReason='Opening dimensions updated in quotation.';
 
 export function normalizeOpeningSizeChanges(openings:MeasuredOpening[],input:unknown=[]):OpeningSizeChange[] {
  if(!Array.isArray(input)||input.length>100)throw new Error('Edit up to 100 opening sizes per revision.');
@@ -39,7 +41,9 @@ export function normalizeOpeningSizeChanges(openings:MeasuredOpening[],input:unk
   if(!dimension(change.width)||!dimension(change.height))throw new Error('Enter width and height between 0.01 and 100,000 cm, using up to two decimal places.');
   if(change.width===opening.width&&change.height===opening.height)throw new Error('Change the width or height before applying the size edit.');
   if(typeof change.quantity!=='number'||!Number.isInteger(change.quantity)||change.quantity<1||change.quantity>previousQuantity)throw new Error('Choose how many identical openings need the new size.');
-  if(typeof change.reason!=='string'||!change.reason.trim()||change.reason.trim().length>500)throw new Error('Enter a reason for the size change, up to 500 characters.');
+  if(change.reason!=null&&typeof change.reason!=='string')throw new Error('Enter a reason for the size change, up to 500 characters.');
+  const reason=typeof change.reason==='string'?change.reason.trim():'';
+  if(reason.length>500)throw new Error('Enter a reason for the size change, up to 500 characters.');
   const partial=change.quantity<previousQuantity;
   let splitOpeningId:string|undefined;
   if(partial){
@@ -47,7 +51,7 @@ export function normalizeOpeningSizeChanges(openings:MeasuredOpening[],input:unk
    splitOpeningId=change.splitOpeningId.toLowerCase();
    ids.add(splitOpeningId);
   }else if(change.splitOpeningId!==undefined)throw new Error('A separate opening entry is only needed when resizing some identical openings.');
-  return {openingId:opening.id,previousWidth:opening.width,previousHeight:opening.height,previousQuantity,width:change.width,height:change.height,quantity:change.quantity,reason:change.reason.trim(),...(splitOpeningId?{splitOpeningId}:{})};
+  return {openingId:opening.id,previousWidth:opening.width,previousHeight:opening.height,previousQuantity,width:change.width,height:change.height,quantity:change.quantity,reason:reason||defaultOpeningSizeChangeReason,...(splitOpeningId?{splitOpeningId}:{})};
  });
 }
 

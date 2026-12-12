@@ -1,13 +1,22 @@
 {
   "repository": "ghadeeralumex-maker/-Alumex-Skylight",
-  "commit": "cfd6a08b4a57dbfe964aee3e415cbe544aec24ea",
-  "archive_sha256": "97528043a9935a176dfb760ceecf93ab461376d521bfece228917a851e50a3c9",
-  "engine_version": "53",
+  "commit": "51f445be899a2ebef12ecc946c5c202f71742b39",
+  "archive_sha256": "2be09aaba13b8ce65e3c0829e2e872d30a31e108683dcf9094378fa1c7cb4415",
+  "archive_format": "GitHub commit tarball",
+  "source_layout": "Root TypeScript files; the embedded ZIP still contains release 53.",
+  "engine_version": "78",
+  "legacy_engine": {
+    "version": "53",
+    "commit": "cfd6a08b4a57dbfe964aee3e415cbe544aec24ea",
+    "archive_sha256": "97528043a9935a176dfb760ceecf93ab461376d521bfece228917a851e50a3c9",
+    "path": "legacy-53"
+  },
   "adaptations": [
     "Relative TypeScript import extensions removed for the existing Next.js build.",
     "Default company logo points at the existing Alumex logo; validation permits that local logo.",
     "Lint-only const declarations and removal of unused imports or variables.",
     "profile-sections.ts uses local strip triangulation for the same original profile outlines and holes instead of Three.js ShapeUtils; calculation quantities and stock/pricing rules are unchanged.",
-    "snapshot.ts is the new Alumex integration boundary; it validates inputs, rebuilds imported CAD centerline lengths and recomputes one-skylight selling prices with the original engine."
+    "snapshot.ts validates inputs, rebuilds imported CAD centerline lengths and recomputes one-skylight selling prices on the server.",
+    "Saved release 53 snapshots retain their complete original engine and prices; new designs use release 78, and draft upgrades create an explicit new revision."
   ]
 }

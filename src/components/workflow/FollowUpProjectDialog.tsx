@@ -14,6 +14,7 @@ import { measurementAreaForActor } from '@/lib/workflow/salesTasks';
 import { projectLink, stageDetails } from '@/lib/workflow/stages';
 import { FollowUpFields } from './FollowUpFields';
 import { ProjectFollowUps } from './ProjectFollowUps';
+import { ProjectPdfAttachments } from '@/components/projects/ProjectPdfAttachments';
 import { ReactivateProject } from './ReactivateProject';
 import { button, field, Notice } from './ui';
 
@@ -176,6 +177,7 @@ export function FollowUpProjectDialog({ project, data, initialTab, opener, busy,
         </dl>
         {project.readiness_note && <p className="mt-5 whitespace-pre-wrap break-words text-sm leading-6 text-slate-700"><span className="font-semibold">{term('Reason not ready for measurement')}: </span><span dir="auto">{project.readiness_note}</span></p>}
         {project.follow_up_type === 'other' && project.follow_up_detail && <p dir="auto" className="mt-5 break-words text-sm text-slate-600">{project.follow_up_detail}</p>}
+        {tab === 'details' && <ProjectPdfAttachments key={project.id} projectId={project.id}/>}
         <div className="mt-5 flex flex-col items-start gap-2 border-t border-slate-200 pt-4">
           {canAssign ? <p className="text-sm leading-6 text-slate-600">{term('The assigned employee will collect the initial measurements.')}</p> : <Link href={projectLink(project)} className={`${focus} inline-flex min-h-11 items-center text-sm font-semibold text-blue-700`}>{term('Open project →')}</Link>}
           <Link href={`/projects/${project.id}/follow-ups`} className={`${focus} inline-flex min-h-11 items-center text-sm font-medium text-blue-700`}>{term('View follow-up history →')}</Link>

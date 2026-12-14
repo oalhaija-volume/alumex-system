@@ -10,6 +10,7 @@ const projectId = '11111111-1111-4111-8111-111111111111';
 const openingId = '22222222-2222-4222-8222-222222222222';
 const actionLabel = 'Create quotation (TBD)';
 const explanation = 'Create a quotation now with unfinished prices marked TBD. You can complete the missing values later.';
+const unfinishedBasePrices = ['curbConcrete', 'curbCapping', 'curbFlashing'];
 const Studio = () => null;
 
 function elements(node) {
@@ -72,15 +73,19 @@ async function click(button) {
   for (let index = 0; index < 3; index++) await nextTurn();
 }
 
-test('the TBD action saves an unfinished snapshot with current revisions, then opens the existing printable quotation', async context => {
+test('the primary TBD action saves the unfinished base work with current revisions, then opens the printable quotation', async context => {
   const x = fixture();
   context.mock.method(globalThis, 'fetch', x.fetch);
   const before = structuredClone(x.snapshot);
   assert.equal(x.snapshot.currency.iqdPerUsd, '');
-  assert.equal(x.snapshot.prices.curbConcrete, undefined);
+  for (const id of unfinishedBasePrices) assert.equal(x.snapshot.prices[id], undefined);
   assert.equal(x.snapshot.project.screwCount, undefined);
   assert.ok(model.validateSkylightSnapshot(x.snapshot));
-  await click(x.button(actionLabel));
+  const completion = elements(x.completion());
+  const actions = completion.filter(element => element.type === 'button');
+  assert.deepEqual(actions.map(element => element.props.children), [actionLabel, 'Save calculation draft', 'Complete skylight quotation']);
+  assert.equal(completion.find(element => element.type === 'p').props.children, explanation);
+  await click(actions[0]);
   assert.deepEqual(x.posts, [{ action: 'save', projectId, openingId, calculationRevision: 2,
     quotationRevision: 7, snapshot: JSON.parse(JSON.stringify(before)) }]);
   assert.deepEqual(x.navigation, [`/skylight?projectId=${projectId}&view=quotation`]);

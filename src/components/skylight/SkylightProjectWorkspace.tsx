@@ -184,8 +184,8 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
       <fieldset disabled={busy || Boolean(context?.readOnly) || Boolean(context && !context.canCalculate)} className="m-0 min-w-0 border-0 p-0">
         <SkylightStudio initialSnapshot={initialSnapshot} projectLabel={context?.projectLabel} onSnapshotChange={receiveSnapshot} inputIssues={missingInputs}
           completionSlot={context && context.canCalculate && !context.readOnly ? <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 print:hidden">
-            <p className="text-sm leading-6 text-blue-950">{term('Save a draft to continue later, or complete the skylight quotation. Enter the IQD exchange rate before completing.')}</p>
-            <p className="text-sm leading-6 text-blue-950">{term('Create a quotation now with unfinished prices marked TBD. You can complete the missing values later.')}</p>
+            <p className="text-sm font-medium leading-6 text-blue-950">{term('Create a quotation now with unfinished prices marked TBD. You can complete the missing values later.')}</p>
+            <p className="text-sm leading-6 text-slate-600">{term('Save a draft to continue later, or complete the skylight quotation. Enter the IQD exchange rate before completing.')}</p>
             {error && <p className="text-sm font-semibold text-red-800">{errorMessage(error)}</p>}
             {missingInputs.length > 0 && <ul aria-label={term('Missing calculation inputs')} className="space-y-1 text-sm text-red-800">
               {missingInputs.map(issue => <li key={`${issue.kind}:${issue.id}`} id={`skylight-issue-${issue.kind}-${issue.id}`}>
@@ -196,9 +196,9 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
             </ul>}
             {notice && <p className="text-sm font-semibold text-green-900">{term(notice)}</p>}
             <div className="flex flex-wrap gap-3">
+              <button type="button" className={actionClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save', true)}>{term(busy ? 'Saving…' : 'Create quotation (TBD)')}</button>
               <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save')}>{term(busy ? 'Saving…' : 'Save calculation draft')}</button>
-              <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save', true)}>{term(busy ? 'Saving…' : 'Create quotation (TBD)')}</button>
-              <button type="button" className={actionClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('complete')}>{term(busy ? 'Saving…' : 'Complete skylight quotation')}</button>
+              <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('complete')}>{term(busy ? 'Saving…' : 'Complete skylight quotation')}</button>
             </div>
           </div> : undefined} />
       </fieldset>

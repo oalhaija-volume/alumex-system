@@ -20,6 +20,7 @@ const calculatorPath = `/skylight?projectId=${projectId}&openingId=${openingId}`
 const quotationPath = `/skylight?projectId=${projectId}&view=quotation`;
 const actionKey = 'Create quotation (TBD)';
 const explanationKey = 'Create a quotation now with unfinished prices marked TBD. You can complete the missing values later.';
+const unfinishedBasePrices = ['curbConcrete', 'curbCapping', 'curbFlashing'];
 const localHeadless = resolve('.next/cache/qa-client-name/chrome-headless-shell-mac-arm64/chrome-headless-shell');
 test.use({ serviceWorkers: 'block', video: 'off', launchOptions: { executablePath: existsSync(localHeadless) ? localHeadless : undefined } });
 
@@ -88,7 +89,9 @@ async function mount(page: Page, locale: 'en' | 'ar', failure: 0 | 500 | 409 = 0
           throw new Error('The unfinished fixture must not complete a final selling price.');
         }
         expect(body.action).toBe('save');
-        expect(body.snapshot.currency.iqdPerUsd).toBe(''); expect(body.snapshot.prices.curbConcrete).toBeUndefined();
+        expect(body.snapshot.currency.iqdPerUsd).toBe('');
+        expect(body.snapshot.project.screwCount).toBeUndefined();
+        for (const id of unfinishedBasePrices) expect(body.snapshot.prices[id]).toBeUndefined();
         job = { ...job, revision: job.revision + 1, snapshot: body.snapshot as unknown as Json };
         return route.fulfill({ json: { calculation: job, quotationRevision: 7 } });
       }
@@ -123,10 +126,14 @@ for (const locale of ['en', 'ar'] as const) {
   test(`${locale}: blank rates, screw count and FX create a printable TBD quotation and stay editable`, async ({ page }, info) => {
     const f = await mount(page, locale);
     await expect(page.getByText(f.term(explanationKey), { exact: true })).toBeVisible();
+    const completion = page.locator('.ss-completion');
+    const createQuotation = completion.getByRole('button', { name: f.term(actionKey), exact: true });
+    await expect(completion.getByRole('button').first()).toHaveText(f.term(actionKey));
     await expect(page.getByTestId('skylight-exchange-rate')).toHaveValue('');
-    await expect(page.getByTestId('price-curbConcrete')).toHaveValue('');
+    await expect(page.getByTestId('skylight-screws')).toHaveValue('');
+    for (const id of unfinishedBasePrices) await expect(page.getByTestId(`price-${id}`)).toHaveValue('');
     await page.locator('.ss-completion').screenshot({ path: info.outputPath('tbd-creation-actions.png') });
-    await page.getByRole('button', { name: f.term(actionKey), exact: true }).click();
+    await createQuotation.click();
     await expect(page).toHaveURL(origin + quotationPath);
     const quotation = page.getByTestId('skylight-quotation'); await expect(quotation).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -140,7 +147,12 @@ for (const locale of ['en', 'ar'] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('tbd-quotation.png'), fullPage: true });
     await page.pdf({ path: info.outputPath('tbd-quotation.pdf'), format: 'A4', printBackground: true });
-    await page.goto(calculatorPath); await expect(page.getByTestId('price-curbConcrete')).toBeEditable();
+    await page.goto(calculatorPath);
+    for (const id of unfinishedBasePrices) {
+      await expect(page.getByTestId(`price-${id}`)).toBeEditable();
+      await expect(page.getByTestId(`price-${id}`)).toHaveValue('');
+    }
+    await expect(page.getByTestId('skylight-screws')).toHaveValue('');
     await expect(page.getByTestId('skylight-exchange-rate')).toHaveValue('');
     expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
   });

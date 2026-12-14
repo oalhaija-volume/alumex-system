@@ -181,7 +181,7 @@ export type Database = {
         Relationships: [];
       };
       skylight_calculations: {
-        Row: {id:string;project_id:string;opening_id:string;opening_snapshot:Json;status:'pending'|'draft'|'completed'|'cancelled';revision:number;request_cycle:number;source_workflow_revision:number;assigned_to:string|null;requested_by:string|null;requested_at:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;completed_by:string|null;completed_at:string|null;updated_at:string};
+        Row: {reference_copy:number|null;id:string;project_id:string;opening_id:string;opening_snapshot:Json;status:'pending'|'draft'|'completed'|'cancelled';revision:number;request_cycle:number;source_workflow_revision:number;assigned_to:string|null;requested_by:string|null;requested_at:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;completed_by:string|null;completed_at:string|null;updated_at:string};
         Insert: never;
         Update: never;
         Relationships: [];
@@ -193,7 +193,7 @@ export type Database = {
         Relationships: [];
       };
       skylight_calculation_versions: {
-        Row: {calculation_id:string;revision:number;request_cycle:number;status:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;recorded_by:string;recorded_at:string};
+        Row: {reference_copy:number|null;calculation_id:string;revision:number;request_cycle:number;status:string;snapshot:Json|null;selling_price_iqd:number|null;engine_version:string|null;recorded_by:string;recorded_at:string};
         Insert: never;
         Update: never;
         Relationships: [];
@@ -329,6 +329,7 @@ export type Database = {
           building_type: "commercial_building" | "residential_building" | "villa_house" | null;
           id: string;
           project_number: string;
+          reference_scheme: "shared-v1" | null;
           project_name: string;
           client_id: string;
           address: string | null;
@@ -416,6 +417,7 @@ export type Database = {
           building_type?: "commercial_building" | "residential_building" | "villa_house" | null;
           id?: string;
           project_number: string;
+          reference_scheme?: "shared-v1" | null;
           project_name: string;
           client_id: string;
           address?: string | null;

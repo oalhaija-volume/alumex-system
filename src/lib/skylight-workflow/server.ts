@@ -8,6 +8,7 @@ import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { Database } from '@/lib/supabase/database.types';
 import type { SkylightCalculation, SkylightCalculationContext, SkylightDashboardData, SkylightDashboardItem, SkylightProjectQuotation, SkylightQueueItem } from './types';
 import { quotationSkylight, record, sameSkylightOpening, skylightCalculationIsReadOnly } from './validation';
+import { skylightQuotationReference } from './reference';
 
 const allowedRoles = ['Admin', 'Sales Director', 'Company Owner', 'CEO', 'Sales Manager', 'Indoor Sales', 'Project Engineer'] as const;
 const managingRoles: readonly string[] = ['Admin', 'Sales Director', 'Company Owner'];
@@ -17,7 +18,8 @@ type Authenticated = Extract<RoleCheck, { ok: true }>;
 type Admin = ReturnType<typeof createAdminClient>;
 type Project = Pick<Database['public']['Tables']['projects']['Row'],
   'id' | 'project_name' | 'project_number' | 'project_engineer_id' | 'branch' | 'governorate' | 'governorate_office'
-  | 'created_by' | 'assigned_outdoor_sales_id' | 'archived_at' | 'sales_status' | 'additional_openings_state' | 'client_id' | 'address'>;
+  | 'created_by' | 'assigned_outdoor_sales_id' | 'archived_at' | 'sales_status' | 'additional_openings_state' | 'client_id' | 'address'>
+  & { reference_scheme?: string | null };
 type Session = { auth: Authenticated; admin: Admin };
 export type SkylightProjectSession = Session & { project: Project; canCalculate: boolean; canViewQuotation: boolean };
 
@@ -48,7 +50,7 @@ export async function skylightProjectAccess(projectId: string, authenticatedSess
   const session = authenticatedSession ?? await requireSkylightSession();
   if ('response' in session) return session;
   const { admin, auth } = session;
-  const result = await admin.from('projects').select('id,project_name,project_number,project_engineer_id,branch,governorate,governorate_office,created_by,assigned_outdoor_sales_id,archived_at,sales_status,additional_openings_state,client_id,address')
+  const result = await admin.from('projects').select('id,project_name,project_number,reference_scheme,project_engineer_id,branch,governorate,governorate_office,created_by,assigned_outdoor_sales_id,archived_at,sales_status,additional_openings_state,client_id,address')
     .eq('id', projectId).maybeSingle();
   if (result.error) return { response: skylightJson({ error: 'Unable to load the skylight project.' }, 503) };
   const project = result.data;
@@ -181,7 +183,7 @@ export async function loadSkylightProjectQuotation(access: SkylightProjectSessio
   const { admin, project } = access;
   const [workflow, calculations, client] = await Promise.all([
     admin.from('sales_workflows').select('revision,quotation').eq('project_id', project.id).maybeSingle(),
-    admin.from('skylight_calculations').select('id,opening_id,opening_snapshot,status,revision,request_cycle,selling_price_iqd,completed_at,requested_at')
+    admin.from('skylight_calculations').select('id,opening_id,opening_snapshot,status,revision,request_cycle,reference_copy,selling_price_iqd,completed_at,requested_at')
       .eq('project_id', project.id).in('status', ['pending', 'draft', 'completed']),
     admin.from('clients').select('client_name,mobile').eq('id', project.client_id).maybeSingle(),
   ]);
@@ -193,6 +195,7 @@ export async function loadSkylightProjectQuotation(access: SkylightProjectSessio
   if (!quotation || !Array.isArray(lines) || !workflow.data) return { response: skylightJson({ error: 'No skylights are available for this quotation.' }, 404) };
   const jobs = new Map(calculations.data.map(job => [job.opening_id, job]));
   const items: SkylightProjectQuotation['items'] = [];
+  const referenceCopies: { reference_copy?: number | null }[] = [];
   let pricedTotalIqd = 0;
   let issuedAt = typeof quotation.createdAt === 'string' ? quotation.createdAt : '';
   for (const value of lines) {
@@ -202,6 +205,7 @@ export async function loadSkylightProjectQuotation(access: SkylightProjectSessio
     if (!target) continue;
     const job = jobs.get(openingId);
     const matching = !!job && sameSkylightOpening(job.opening_snapshot, target.openingSnapshot);
+    if (matching) referenceCopies.push(job);
     const complete = matching && job.status === 'completed';
     const unitPriceIqd = complete ? job.selling_price_iqd : null;
     const totalIqd = unitPriceIqd === null ? null : unitPriceIqd * (target.opening.quantity ?? 1);
@@ -221,8 +225,9 @@ export async function loadSkylightProjectQuotation(access: SkylightProjectSessio
   }
   if (!items.length) return { response: skylightJson({ error: 'No skylights are available for this quotation.' }, 404) };
   return {
-    reference: `SQ-${project.project_number}`, issuedAt: issuedAt || new Date().toISOString(), workflowRevision: workflow.data.revision,
+    ...skylightQuotationReference(project, referenceCopies, quotation.referenceCopy ?? 1), issuedAt: issuedAt || new Date().toISOString(), workflowRevision: workflow.data.revision,
     project: { id: project.id, name: project.project_name || project.project_number, number: project.project_number,
+      ...(project.reference_scheme ? { reference_scheme: project.reference_scheme } : {}),
       address: project.address, branch: project.branch, governorate: project.governorate },
     client: { name: client.data?.client_name || project.project_name || project.project_number, mobile: client.data?.mobile ?? null },
     items, pricedTotalIqd, hasPendingPrices: items.some(item => item.status !== 'completed'),

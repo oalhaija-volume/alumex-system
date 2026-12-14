@@ -2,6 +2,7 @@ import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBran
 import type { OpeningSizeChange } from './openingSizeChanges';
 import type { CatalogSpecificationSelection } from '../quotations/catalogSpecificationSelection';
 import type { PendingQuantityItem } from '../quotations/pendingQuantities';
+import { referenceCopyNumber, SHARED_REFERENCE_SCHEME } from '../projects/sharedReference';
 import { catalogKind, compatibleAddon, compatibleGlass, isAvailable, isCurtainWall, isCurtainWallArch, isLouver, isPushout, isRollerShutter, isShutterBox, normalizeCatalogItem } from './catalogRules';
 import { alumexSystemLabel, validateAlumexSystemModel, type AlumexSystemModel } from './alumexModels';
 export { alumexSystemLabel, isLouver };
@@ -16,7 +17,7 @@ export type Charge = {id:string;name:string;unit:string;rate:number;quantity:num
 export type StandaloneCharge = Charge & {areaInput?:'total';curtainWallGlassType?:CurtainWallGlassType;measurements?:SurfaceMeasurement[];extras?:Charge[];projectAddon?:true};
 export type QuoteLine = {opening:MeasuredOpening;system:Charge;systemModel?:AlumexSystemModel;glass:Charge|null;curtainWallGlassType?:CurtainWallGlassType;extras:Charge[];area:number;total:number};
 export type QuotationPricingPolicy = {curtainWallMinimumRate:number};
-export type QuoteSnapshot = {pendingQuantityItems?:PendingQuantityItem[];catalogSpecificationSelections?:CatalogSpecificationSelection[];pricingPolicy?:QuotationPricingPolicy;openingSizeChanges?:OpeningSizeChange[];excludedOpeningIds?:string[];facadeMeasurements?:MeasuredOpening[];branch?:ProjectBranch|null;governorate?:ProjectGovernorate|null;lines:QuoteLine[];additionalItems?:StandaloneCharge[];skylightsPricedSeparately?:boolean;version?:number;discount?:{percent:5;subtotal:number;amount:number};total:number;currency:"IQD";createdAt:string;preparedBy:string};
+export type QuoteSnapshot = {referenceCopy?:number;pendingQuantityItems?:PendingQuantityItem[];catalogSpecificationSelections?:CatalogSpecificationSelection[];pricingPolicy?:QuotationPricingPolicy;openingSizeChanges?:OpeningSizeChange[];excludedOpeningIds?:string[];facadeMeasurements?:MeasuredOpening[];branch?:ProjectBranch|null;governorate?:ProjectGovernorate|null;lines:QuoteLine[];additionalItems?:StandaloneCharge[];skylightsPricedSeparately?:boolean;version?:number;discount?:{percent:5;subtotal:number;amount:number};total:number;currency:"IQD";createdAt:string;preparedBy:string};
 // Keep charge rates intact and deduct the discount once from the whole quotation.
 // Reconstructing the subtotal also makes removal and repeated edits non-stacking.
 export function applyQuotationDiscount(snapshot:QuoteSnapshot,discountPercent:unknown=0):QuoteSnapshot {
@@ -330,6 +331,13 @@ type SkylightPriceSnapshot = Pick<QuoteSnapshot,'lines'> & Partial<Pick<QuoteSna
 function skylightAcceptanceRecord(value:unknown):Record<string,unknown>|null {
  return value!==null&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
 }
+function validAcceptedSkylightReference(acceptance:Record<string,unknown>):boolean {
+ if(typeof acceptance.quotationReference!=='string')return false;
+ if(acceptance.quotationReference.startsWith('SQ-'))return true;
+ if(acceptance.referenceScheme!==SHARED_REFERENCE_SCHEME||typeof acceptance.referenceBase!=='string')return false;
+ try{return acceptance.quotationReference===referenceCopyNumber(acceptance.referenceBase,acceptance.referenceCopy);}
+ catch{return false;}
+}
 // Measured openings contain scalar fields. Compare the full durable snapshot
 // without depending on JSON key order or accepting unknown nested structures.
 function sameAcceptedSkylightOpening(value:unknown,opening:MeasuredOpening):boolean {
@@ -356,7 +364,7 @@ export function acceptedSkylightQuotationCharge(snapshot:SkylightPriceSnapshot,o
    ||typeof acceptance.signer!=='string'||acceptance.signer.trim().length<2||acceptance.signer.trim().length>150
    ||typeof acceptance.recordedBy!=='string'||!acceptance.recordedBy.trim()
    ||typeof acceptance.recordedAt!=='string'||!Number.isFinite(Date.parse(acceptance.recordedAt))
-   ||typeof acceptance.quotationReference!=='string'||!acceptance.quotationReference.startsWith('SQ-'))return false;
+   ||!validAcceptedSkylightReference(acceptance))return false;
   return item.unit==='item'&&item.quantity===quantity&&item.projectAddon===true&&item.rateSource==='quotation'
    &&item.pricePending===undefined&&Number.isSafeInteger(item.rate)&&item.rate>0
    &&Number.isSafeInteger(item.total)&&item.total===item.rate*quantity

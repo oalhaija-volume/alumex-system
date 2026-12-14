@@ -1,6 +1,7 @@
 "use client";
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { NotificationCenter } from '@/components/notifications/NotificationCenter';
@@ -24,6 +25,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
   projectId?: string; openingId?: string; requests?: boolean;
 }) {
   const { locale, term, formatMoney, formatNumber, errorMessage } = useI18n();
+  const router = useRouter();
   const [context, setContext] = useState<SkylightCalculationContext | null>(null);
   const [queue, setQueue] = useState<SkylightQueueItem[] | null>(null);
   const [loading, setLoading] = useState(Boolean(projectId || openingId || requests));
@@ -92,7 +94,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
     field?.focus({ preventScroll: true });
   }
 
-  async function save(action: 'save' | 'complete') {
+  async function save(action: 'save' | 'complete', openQuotation = false) {
     if (!context?.calculation || busy || !snapshot.current || conflict || context.readOnly || !context.canCalculate) return;
     setBusy(true); setError(''); setMissingInputs([]); setNotice('');
     try {
@@ -112,6 +114,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
       setContext(previous => previous ? { ...previous, calculation: result.calculation,
         quotationRevision: result.quotationRevision, readOnly: action === 'complete' || previous.readOnly } : previous);
       setNotice(action === 'complete' ? 'Skylight quotation saved. The sales quotation remains unchanged.' : 'Skylight calculation draft saved. The quotation remains TBD.');
+      if (openQuotation && action === 'save') router.push(`/skylight?projectId=${encodeURIComponent(projectId ?? '')}&view=quotation`);
       if (action === 'complete') document.getElementById('skylight-project-context')?.scrollIntoView({ block: 'start' });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save skylight calculation.');
@@ -182,6 +185,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
         <SkylightStudio initialSnapshot={initialSnapshot} projectLabel={context?.projectLabel} onSnapshotChange={receiveSnapshot} inputIssues={missingInputs}
           completionSlot={context && context.canCalculate && !context.readOnly ? <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-4 print:hidden">
             <p className="text-sm leading-6 text-blue-950">{term('Save a draft to continue later, or complete the skylight quotation. Enter the IQD exchange rate before completing.')}</p>
+            <p className="text-sm leading-6 text-blue-950">{term('Create a quotation now with unfinished prices marked TBD. You can complete the missing values later.')}</p>
             {error && <p className="text-sm font-semibold text-red-800">{errorMessage(error)}</p>}
             {missingInputs.length > 0 && <ul aria-label={term('Missing calculation inputs')} className="space-y-1 text-sm text-red-800">
               {missingInputs.map(issue => <li key={`${issue.kind}:${issue.id}`} id={`skylight-issue-${issue.kind}-${issue.id}`}>
@@ -193,6 +197,7 @@ export function SkylightProjectWorkspace({ projectId, openingId, requests = fals
             {notice && <p className="text-sm font-semibold text-green-900">{term(notice)}</p>}
             <div className="flex flex-wrap gap-3">
               <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save')}>{term(busy ? 'Saving…' : 'Save calculation draft')}</button>
+              <button type="button" className={secondaryClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('save', true)}>{term(busy ? 'Saving…' : 'Create quotation (TBD)')}</button>
               <button type="button" className={actionClass} disabled={busy || !hasSnapshot || conflict} onClick={() => void save('complete')}>{term(busy ? 'Saving…' : 'Complete skylight quotation')}</button>
             </div>
           </div> : undefined} />

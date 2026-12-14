@@ -13,6 +13,7 @@ import { DocumentFooter, DocumentHeader, DocumentPaper, DocumentParties, Opening
 import { card, Notice, secondary } from './ui';
 import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 import { FinanceContractPrintButton } from './FinanceContractPrint';
+import { contractReferenceCopy, documentReferenceCopy, projectDocumentReference } from '@/lib/projects/sharedReference';
 
 export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: ProjectOverviewData; kind: 'quotation' | 'contract'; onRevisionUpdated: (revision: ContractDocumentRevision) => void }) {
  const { term, formatNumber, formatDateTime } = useI18n();
@@ -26,7 +27,11 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
  const documentRevision = version.startsWith('document-') ? data.documentRevisions?.find(row => `document-${row.id}` === version) : null;
  const quote = documentRevision?.contract.quotation ?? (version === 'current' ? data.flow?.quotation : revision?.quotation);
  const contract = documentRevision?.contract ?? (version === 'current' ? data.flow?.contract : revision?.contract);
- const quotationReference = `QT-${documentRevision?.contract.project.number??data.project.project_number}-${documentRevision?'R':''}${quote?.version ?? 1}${documentRevision?`-A${documentRevision.document_revision}`:''}`;
+ const referenceProject={project_number:documentRevision?.contract.project.number??data.project.project_number,
+  reference_scheme:documentRevision?.contract.project.reference_scheme??data.project.reference_scheme};
+ const quotationReference = projectDocumentReference(referenceProject,
+  documentRevision?.contract.referenceCopy??quote?.referenceCopy??1,
+  `QT-${referenceProject.project_number}-${documentRevision?'R':''}${quote?.version ?? 1}${documentRevision?`-A${documentRevision.document_revision}`:''}`);
  const present = kind === 'quotation' ? quote : contract;
  const history = data.history.filter(row => kind === 'quotation' || row.contract);
  const allowPrinting = canPrintSalesContract(data.actor.role);
@@ -42,9 +47,9 @@ export function ProjectDocuments({ data, kind, onRevisionUpdated }: { data: Proj
   <div className="flex flex-wrap items-end justify-between gap-4 print:hidden">
    <label className="block text-sm font-medium">{term(kind === 'quotation' ? 'Quotation version' : 'Contract version')}
     <select aria-label={term(kind === 'quotation' ? 'Quotation version' : 'Contract version')} value={version} onChange={event => { setVersion(event.target.value); setError(''); }} className="mt-2 block min-h-11 max-w-full rounded-md border border-slate-300 bg-white px-3 py-2">
-     <option value="current">{kind === 'contract' && data.documentRevisions?.length ? term('Original contract') : term('Revision {number} · Current', { number: formatNumber((kind === 'contract' ? data.flow?.contract?.quotation.version : data.flow?.quotation.version) ?? 1) })}</option>
-     {visibleRevisions.map(row => <option key={row.id} value={`document-${row.id}`}>{term(kind==='quotation'?'Quotation amendment {number}':'Contract revision {number}', { number: formatNumber(row.document_revision) })} · {term(row.superseded_at ? 'Superseded revision' : row.status === 'signed' ? 'Signed' : row.status === 'approved' ? 'Approved · Awaiting signature' : 'Awaiting approval')}</option>)}
-     {history.map(row => <option key={row.version} value={row.version}>{term('Revision {number} · Superseded', { number: formatNumber(row.version) })}</option>)}
+     <option value="current">{kind === 'contract' && data.documentRevisions?.length ? term('Original contract') : term('Revision {number} · Current', { number: formatNumber(kind === 'contract' && data.flow?.contract ? contractReferenceCopy(data.flow.contract,data.flow.contract.quotation.version??1) : documentReferenceCopy(data.project,data.flow?.quotation?data.flow.quotation.referenceCopy:1,data.flow?.quotation.version??1)) })}</option>
+     {visibleRevisions.map(row => <option key={row.id} value={`document-${row.id}`}>{term(kind==='quotation'?'Quotation amendment {number}':'Contract revision {number}', { number: formatNumber(contractReferenceCopy(row.contract,row.document_revision)) })} · {term(row.superseded_at ? 'Superseded revision' : row.status === 'signed' ? 'Signed' : row.status === 'approved' ? 'Approved · Awaiting signature' : 'Awaiting approval')}</option>)}
+     {history.map(row => <option key={row.version} value={row.version}>{term('Revision {number} · Superseded', { number: formatNumber(kind==='contract'&&row.contract?contractReferenceCopy(row.contract,row.version):documentReferenceCopy(data.project,row.quotation.referenceCopy,row.version)) })}</option>)}
     </select>
    </label>
    <div className="flex flex-wrap gap-3">

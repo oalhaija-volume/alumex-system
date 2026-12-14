@@ -2,9 +2,11 @@ import { applyQuotationDiscount, type QuoteSnapshot, type StandaloneCharge } fro
 import type { ContractSnapshot } from '../workflow/types';
 import { isSkylightId, isSkylightRevision, quotationSkylight, record, sameSkylightOpening } from '@/lib/skylight-workflow/validation';
 import { buildScopeAdditionContract } from './scopeAddition';
+import { matchingSkylightReferenceCalculations, skylightQuotationReference } from '@/lib/skylight-workflow/reference';
 
 export type SkylightQuotationVersion = { id: string; revision: number; requestCycle: number };
 export type SkylightAttachmentCalculation = {
+ reference_copy?: number | null;
  id: string; project_id: string; opening_id: string; status: string; revision: number; request_cycle: number;
  opening_snapshot: unknown; selling_price_iqd: number | null; completed_at: string | null;
 };
@@ -28,8 +30,11 @@ export function buildSkylightQuotationAddition(options: {
  const signer = options.signerName.trim();
  if (!options.confirmed || signer.length < 2 || signer.length > 150) throw new Error('Enter the client signer and confirm the complete skylight quotation was signed.');
  if (source.quotation.discount) throw new Error('This older contract has a percentage discount. Review its pricing before attaching a separately signed quotation.');
+ const numbering = skylightQuotationReference({ project_number: source.project.number, reference_scheme: source.project.reference_scheme },
+  matchingSkylightReferenceCalculations(currentQuotation, calculations.filter(job => job.project_id === projectId)),
+  currentQuotation.referenceCopy ?? 1);
  if (!isSkylightId(projectId) || !actorId || !Number.isFinite(Date.parse(createdAt))
-  || reference !== `SQ-${source.project.number}`) throw new Error('Reload the skylight quotation before adding it to the contract.');
+  || reference !== numbering.reference) throw new Error('Reload the skylight quotation before adding it to the contract.');
  const skylights = currentQuotation.lines.filter(line => line.opening.opening_type === 'Skylight');
  if (!skylights.length || skylights.length > 100 || expectedVersions.length !== skylights.length
   || new Set(expectedVersions.map(value => value.id)).size !== expectedVersions.length
@@ -59,6 +64,7 @@ export function buildSkylightQuotationAddition(options: {
   const quantity = target.opening.quantity ?? 1, total = job.selling_price_iqd * quantity;
   if (!Number.isSafeInteger(total) || total <= 0) throw new Error('Invalid skylight quotation total.');
   const acceptance = { method: 'hard_copy', signer, confirmed: true, recordedAt: createdAt, recordedBy: actorId,
+   ...(numbering.referenceCopy ? { referenceScheme: source.project.reference_scheme, referenceBase: source.project.number, referenceCopy: numbering.referenceCopy } : {}),
    quotationReference: reference, calculationId: job.id, calculationRevision: job.revision, requestCycle: job.request_cycle };
   const item = { id, name: `Skylight quotation ${reference} · ${target.opening.floor ?? ''} · ${target.opening.room ?? ''} · ${target.opening.width} × ${target.opening.height} cm`,
    unit: 'item', quantity, rate: job.selling_price_iqd, total, rateSource: 'quotation' as const, projectAddon: true as const,

@@ -4005,6 +4005,8 @@
     "View skylight quotation": "عرض سعر السكايلايت",
     "View sales quotation": "عرض سعر الأنظمة الأخرى",
     "Complete skylight quotation": "إكمال عرض سعر السكايلايت",
+    "Create quotation (TBD)": "إنشاء عرض سعر (TBD)",
+    "Create a quotation now with unfinished prices marked TBD. You can complete the missing values later.": "أنشئ عرض سعر الآن مع إظهار الأسعار غير المكتملة بعبارة TBD. يمكنك إكمال القيم الناقصة لاحقاً.",
     "Skylight quotation saved. The sales quotation remains unchanged.": "تم حفظ عرض سعر السكايلايت بصورة مستقلة. لم يتغير عرض سعر المبيعات.",
     "Save a draft to continue later, or complete the skylight quotation. Enter the IQD exchange rate before completing.": "احفظ مسودة للمتابعة لاحقاً، أو أكمل عرض سعر السكايلايت المستقل. أدخل سعر صرف الدينار العراقي قبل الإكمال.",
     "Open one skylight to calculate its selling price. Save a draft to continue later, or complete its separate skylight quotation.": "افتح سكايلايت واحداً لحساب سعر بيعه. احفظ مسودة للمتابعة لاحقاً، أو أكمل عرض سعره المستقل.",

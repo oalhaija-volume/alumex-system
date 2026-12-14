@@ -12,6 +12,8 @@ import { projectQuotationCatalog } from '@/lib/workflow/projectPricing';
 import { buildSkylightQuotationAddition, type SkylightAttachmentCalculation, type SkylightQuotationVersion } from '@/lib/contracts/skylightQuotationAddition';
 import { requestMatchesOrigin, isSkylightRevision } from '@/lib/skylight-workflow/validation';
 import type { QuoteSnapshot } from '@/lib/workflow/pricing';
+import { formatContractRevisionCandidate } from '@/lib/contracts/numbering';
+import { matchingSkylightReferenceCalculations, skylightQuotationReference } from '@/lib/skylight-workflow/reference';
 
 type Context = { params: Promise<{ projectId: string }> };
 type RevisionRow = Database['public']['Tables']['contract_document_revisions']['Row'];
@@ -51,8 +53,8 @@ export async function POST(request: Request, { params }: Context) {
   const [workflow, revisions, project, calculations] = await Promise.all([
    admin.from('sales_workflows').select('revision,quotation,contract,signed_at').eq('project_id', projectId).maybeSingle(),
    admin.from('contract_document_revisions').select('id,document_revision,status,superseded_at,contract').eq('project_id', projectId).order('document_revision', { ascending: false }),
-   admin.from('projects').select('id,project_number,sales_status').eq('id', projectId).single(),
-   admin.from('skylight_calculations').select('id,project_id,opening_id,status,revision,request_cycle,opening_snapshot,selling_price_iqd,completed_at').eq('project_id', projectId).in('status', ['pending', 'draft', 'completed']),
+   admin.from('projects').select('id,project_number,reference_scheme,sales_status').eq('id', projectId).single(),
+   admin.from('skylight_calculations').select('id,project_id,opening_id,status,revision,request_cycle,reference_copy,opening_snapshot,selling_price_iqd,completed_at').eq('project_id', projectId).in('status', ['pending', 'draft', 'completed']),
   ]);
   if (workflow.error || revisions.error || project.error || calculations.error) return NextResponse.json({ error: 'Unable to load the signed contract and skylight quotation.' }, { status: 500, headers });
   if (!workflow.data?.signed_at || !workflow.data.contract || ['cancelled', 'lost', 'closed'].includes(project.data.sales_status)) return NextResponse.json({ error: 'Add the skylight quotation to an active signed contract.' }, { status: 409, headers });
@@ -66,8 +68,9 @@ export async function POST(request: Request, { params }: Context) {
   try {
    const candidate = buildSkylightQuotationAddition({ source, currentQuotation: workflow.data.quotation as unknown as QuoteSnapshot,
     calculations: calculations.data as unknown as SkylightAttachmentCalculation[], expectedVersions: body.calculationVersions as SkylightQuotationVersion[],
-    projectId, signerName: body.signerName, confirmed: true, reference: `SQ-${project.data.project_number}`,
-    actorId: auth.user.id, createdAt: new Date().toISOString(), number: `${original.number}-R${(rows[0]?.document_revision ?? 0) + 1}` });
+    projectId, signerName: body.signerName, confirmed: true,
+    reference: skylightQuotationReference(project.data, matchingSkylightReferenceCalculations(workflow.data.quotation, calculations.data), (workflow.data.quotation as unknown as QuoteSnapshot).referenceCopy ?? 1).reference,
+    actorId: auth.user.id, createdAt: new Date().toISOString(), number: formatContractRevisionCandidate(original, (rows[0]?.document_revision ?? 0) + 1, source) });
    const result = await admin.rpc('create_contract_scope_addition', { p_project: projectId, p_source_revision: body.sourceRevision as number,
     p_source_document: body.sourceDocumentId as string | null, p_contract: candidate as unknown as Json, p_actor: auth.user.id });
    if (result.error) { const failure = contractRevisionFailure(result.error); return NextResponse.json({ error: failure.message }, { status: failure.status, headers }); }
@@ -108,7 +111,7 @@ export async function POST(request: Request, { params }: Context) {
    if (added.some(opening => opening.opening_type === 'Facade') && project.data.building_type !== 'commercial_building') throw new Error('Facade and Internal works are only available for commercial buildings.');
    const additions = priceQuotation(added, body.choices as OpeningChoice[], projectQuotationCatalog(project.data, catalog.data as CatalogItem[]), auth.user.id, body.additionalItems as AdditionalChoice[], 0, source.quotation.pricingPolicy);
    const original = workflow.data.contract as unknown as ContractSnapshot;
-   const candidate = buildScopeAdditionContract(source, additions, auth.user.id, new Date().toISOString(), `${original.number}-R${(rows[0]?.document_revision ?? 0) + 1}`);
+   const candidate = buildScopeAdditionContract(source, additions, auth.user.id, new Date().toISOString(), formatContractRevisionCandidate(original, (rows[0]?.document_revision ?? 0) + 1, source));
    const result = await admin.rpc('create_contract_scope_addition', { p_project: projectId, p_source_revision: body.sourceRevision as number, p_source_document: body.sourceDocumentId as string | null, p_contract: candidate as unknown as Json, p_actor: auth.user.id });
    if (result.error) { const failure = contractRevisionFailure(result.error); return NextResponse.json({ error: failure.message }, { status: failure.status, headers }); }
    return NextResponse.json({ documentRevision: publicDocumentRevision(result.data as unknown as RevisionRow) }, { headers });
@@ -137,7 +140,7 @@ export async function POST(request: Request, { params }: Context) {
   const source = (previous?.contract ?? workflow.data.contract) as unknown as ContractSnapshot;
   let candidate: ContractSnapshot;
   try {
-   candidate = buildSkylightRemovalContract(source, body.removedOpeningIds as string[], auth.user.id, new Date().toISOString(), `${original.number}-R${(rows[0]?.document_revision ?? 0) + 1}`);
+   candidate = buildSkylightRemovalContract(source, body.removedOpeningIds as string[], auth.user.id, new Date().toISOString(), formatContractRevisionCandidate(original, (rows[0]?.document_revision ?? 0) + 1, source));
   } catch (error) {
    return NextResponse.json({ error: error instanceof Error ? error.message : 'Select valid saved skylights.' }, { status: 400, headers });
   }

@@ -11,12 +11,14 @@ import { QuotationCatalogSpecifications } from '@/components/quotations/Quotatio
 import { api, button, card, field, Notice, Workspace } from './ui';
 import { otherSystemsQuotation } from '@/lib/skylight-workflow/salesQuotation';
 import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
+import { projectDocumentReference } from '@/lib/projects/sharedReference';
 
 type SharedQuotationData = {
   offlineQuotation?: { pending: boolean; recordedAt: string; error?: string };
   project: {
     project_name: string;
     project_number: string;
+    reference_scheme?: string | null;
     address: string;
     branch?: ProjectBranch | null;
     governorate?: ProjectGovernorate | null;
@@ -124,7 +126,8 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
     </label>;
   }
 
-  const reference = `QT-${project.project_number}-R${quotation?.version ?? 1}`;
+  const reference = projectDocumentReference(project, quotation?.referenceCopy ?? 1,
+    `QT-${project.project_number}-R${quotation?.version ?? 1}`);
   const shown = quotation?.skylightsPricedSeparately ? otherSystemsQuotation(quotation) : quotation;
   const separateSkylights = !!quotation && shown !== quotation;
   const hasOtherSystems = !!shown && (shown.lines.length > 0 || (shown.additionalItems?.length ?? 0) > 0);

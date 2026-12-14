@@ -5,6 +5,7 @@ import type { ContractDocumentRevision } from '@/lib/contracts/documentRevisions
 import { notifyWorkspaceChanged } from '@/lib/workflow/workspaceEvents';
 import { SignaturePad } from './SignaturePad';
 import { api, button, card, field, Notice, secondary } from '@/components/workflow/ui';
+import { contractReferenceCopy } from '@/lib/projects/sharedReference';
 
 export function ContractRevisionActions({ documentRevision, canManage, allowPaperSigning = false, onUpdated }: {
  documentRevision: ContractDocumentRevision;
@@ -22,6 +23,7 @@ export function ContractRevisionActions({ documentRevision, canManage, allowPape
  const [error, setError] = useState('');
  const status = documentRevision.status;
  const superseded = !!documentRevision.superseded_at;
+ const displayCopy = contractReferenceCopy(documentRevision.contract, documentRevision.document_revision);
  const method = allowPaperSigning ? selectedMethod : 'digital';
  async function submit(action: 'approve' | 'sign' | 'discard-skylight-revision' | 'discard-scope-addition') {
   if (busy || !canManage || superseded || ['discard-skylight-revision', 'discard-scope-addition'].includes(action) && (!['skylight_removal', 'scope_addition'].includes(documentRevision.revision_reason ?? '') || status === 'signed') || action === 'approve' && !approved || action === 'sign' && (!consent || !signer.trim() || method === 'digital' && !signature)) return;
@@ -40,7 +42,7 @@ export function ContractRevisionActions({ documentRevision, canManage, allowPape
  }
  return <section aria-label={term('Contract revision review')} className={`${card} space-y-4 print:hidden`}>
   <div className="flex flex-wrap items-center justify-between gap-3">
-   <h2 className="font-semibold">{term('Contract revision {number}', { number: formatNumber(documentRevision.document_revision) })}</h2>
+   <h2 className="font-semibold">{term('Contract revision {number}', { number: formatNumber(displayCopy) })}</h2>
    <span className={`rounded-md px-3 py-2 text-sm font-semibold ${superseded ? 'bg-slate-100 text-slate-700' : status === 'signed' ? 'bg-green-50 text-green-800' : status === 'approved' ? 'bg-blue-50 text-blue-800' : 'bg-amber-50 text-amber-900'}`}>{term(superseded ? 'Superseded revision' : status === 'signed' ? 'Signed' : status === 'approved' ? 'Approved · Awaiting signature' : 'Awaiting approval')}</span>
   </div>
   <p className="text-sm leading-6 text-slate-600">{term(documentRevision.revision_reason === 'scope_addition' ? allowPaperSigning ? 'This revision adds openings or products and updates the contract total. Finance sees the additional charges. Fresh client approval and signature are required. Existing payments and Operations progress are retained.' : 'This revision adds openings or products and updates the contract total. Finance sees the additional charges. Fresh client approval and digital signature are required. Existing payments and Operations progress are retained.' : documentRevision.revision_reason === 'skylight_removal' ? 'This revision removes the selected skylights and updates the quotation and contract totals. Fresh client approval and signature are required. The original signed documents remain saved.' : documentRevision.revision_reason === 'client_name_correction' ? 'This revised copy corrects the client and project names. Prices and terms are retained.' : 'This revised copy adds the opening list and billable areas. The original contract, prices and terms are retained.')}</p>

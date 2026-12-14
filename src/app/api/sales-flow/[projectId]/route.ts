@@ -11,6 +11,7 @@ import type { SalesFlow } from '@/lib/workflow/types';
 import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 import { canUseTemporaryPaperContract } from '@/lib/contracts/paperWorkflow';
 import type { OfflineQuotationOperation } from '@/lib/offline/quotationSyncServer';
+import { sharedReferenceOffice } from '@/lib/projects/sharedReference';
 async function independentSalesQuotation(quotation: QuoteSnapshot) {
  const { separateSkylightSalesQuotation } = await import('@/lib/skylight-workflow/salesQuotation');
  return separateSkylightSalesQuotation(quotation);
@@ -32,8 +33,8 @@ export async function GET(request:Request,context:Context){
  const projectCatalog=projectQuotationCatalog(project,catalog.data as CatalogItem[]);
  if(new URL(request.url).searchParams.get('download')==='signed')return NextResponse.json({error:'Contract copies are issued by Finance after confirming the first payment.'},{status:403,headers:{'Cache-Control':'private, no-store'}});
  if(access.quotationAccess==='prices'){
-  const {id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at}=project;
-  return NextResponse.json({quotationAccess:'prices',project:{id,project_number,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at},client:client.data,flow:flow.data?{...flow.data,contract:null,evidence:flow.data.evidence?{recorded:true}:null}:null,openings:openings.data,catalog:projectCatalog,history:[],sizeHistory:[]},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
+  const {id,project_number,reference_scheme,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at}=project;
+  return NextResponse.json({quotationAccess:'prices',project:{id,project_number,reference_scheme,project_name,address,building_type,branch,governorate,sales_status,additional_openings_state,updated_at},client:client.data,flow:flow.data?{...flow.data,contract:null,evidence:flow.data.evidence?{recorded:true}:null}:null,openings:openings.data,catalog:projectCatalog,history:[],sizeHistory:[]},{headers:{'Cache-Control':'private, no-store','X-Alumex-Actor':access.auth.user.id}});
  }
  const contractFlow=flow.data as unknown as SalesFlow|null;
  let contractPayment:ContractPaymentStatus={status:'unconfirmed',receipt:null};
@@ -224,8 +225,9 @@ export async function POST(request:Request,context:Context){
    if(kind!=='residential'&&kind!=='commercial'&&kind!=='hybered')throw new Error('Choose a supported contract template.');
    const {normalizeContractDeliveryDays}=await import('@/lib/contracts/deliveryDuration');
    const deliveryDays=normalizeContractDeliveryDays(body.deliveryDays);
-   let branch=project.branch;
-   if((auth.role === 'Indoor Sales' || auth.role === 'Sales Manager')){
+   const frozenOffice=sharedReferenceOffice(project);
+   let branch=frozenOffice??project.branch;
+   if(!frozenOffice&&(auth.role === 'Indoor Sales' || auth.role === 'Sales Manager')){
     const creator=await admin.from('profiles').select('branch').eq('id',auth.user.id).single();
     if(creator.error)throw new Error('Unable to load your employee branch.');
     if(creator.data.branch!=='Karkh'&&creator.data.branch!=='Rasafa'&&creator.data.branch!=='Najaf')throw new Error('Ask Admin to assign your branch before generating a contract.');
@@ -234,8 +236,9 @@ export async function POST(request:Request,context:Context){
    const [{formatWorkflowContractNumber},{effectiveProjectBranch}]=await Promise.all([
     import('@/lib/contracts/numbering'),import('@/lib/auth/projectBranchAccess')
    ]);
-   const numberBranch=auth.role==='Indoor Sales'||auth.role==='Sales Manager'?branch:effectiveProjectBranch(project);
-   const number=formatWorkflowContractNumber(numberBranch,project.project_number,revision as number);
+   const numberBranch=frozenOffice??(auth.role==='Indoor Sales'||auth.role==='Sales Manager'?branch:effectiveProjectBranch(project));
+   const number=formatWorkflowContractNumber(numberBranch,project.project_number,revision as number,
+    frozenOffice?{scheme:project.reference_scheme,copy:flow.quotation.referenceCopy}:undefined);
    const {loadAgreement2027Snapshot,agreement2027Terms}=await import('@/lib/contracts/agreement2027Server');
    const agreement2027=await loadAgreement2027Snapshot(admin,projectId,flow.quotation,kind,auth.user.id);
    const client={name:agreement2027.fields.clientLegalName,mobile:agreement2027.fields.directPhone||null,client_type:agreement2027.fields.clientClassification==='شركة'?'company':agreement2027.fields.clientClassification==='فرد'?'individual':null};
@@ -252,7 +255,7 @@ export async function POST(request:Request,context:Context){
      if(index>=0&&contractDeliverySummary(delivery)!=='وفق شروط العقد')terms[index]={...terms[index],text:delivery[0].text};
     }
    }
-   payload={number,createdAt:new Date().toISOString(),createdBy:auth.user.id,branch,client,project:{branch:project.branch,governorate:project.governorate??null,name:project.project_name,number:project.project_number,address:project.address},terms,template:kind,agreement2027} as unknown as Json;
+   payload={number,...(frozenOffice?{referenceCopy:flow.quotation.referenceCopy}:{}),createdAt:new Date().toISOString(),createdBy:auth.user.id,branch,client,project:{...(frozenOffice?{reference_scheme:project.reference_scheme}:{}),branch:project.branch,governorate:project.governorate??null,name:project.project_name,number:project.project_number,address:project.address},terms,template:kind,agreement2027} as unknown as Json;
   }
   if(action==='sign'){
    if(flow?.stage!=='contract')throw new Error('Only an unsigned generated contract can be signed.');

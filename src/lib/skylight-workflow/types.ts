@@ -5,6 +5,7 @@ import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBran
 export type SkylightCalculationStatus = 'pending' | 'draft' | 'completed' | 'cancelled';
 
 export type SkylightCalculation = {
+  reference_copy?: number | null;
   id: string;
   project_id: string;
   opening_id: string;
@@ -53,9 +54,11 @@ export type SkylightDashboardData = {
 /** Customer-facing skylight prices; excludes costing inputs and other systems. */
 export type SkylightProjectQuotation = {
   reference: string;
+  referenceCopy?: number;
   issuedAt: string;
   workflowRevision: number;
   project: {
+    reference_scheme?: string | null;
     id: string;
     name: string;
     number: string;

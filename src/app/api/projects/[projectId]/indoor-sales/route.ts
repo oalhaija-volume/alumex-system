@@ -21,21 +21,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
     return NextResponse.json({ error: (error as Error).message }, { status: 400 });
   }
   const owner = await access.admin.from('profiles')
-    .select('id,full_name,username,role,branch')
+    .select('id,full_name,username,role,branch,indoor_own_karkh_projects')
     .eq('id', input.followUpOwnerId)
     .in('role', ['Indoor Sales', 'Sales Manager'])
     .eq('is_active', true).eq('status', 'Active').maybeSingle();
   if (owner.error) {
     return NextResponse.json({ error: 'Unable to load employee assignments.' }, { status: 500 });
   }
-  if (!owner.data || !canOwnProjectFollowUp(owner.data, effectiveProjectBranch(access.project))
-    || !canAccessProjectBranch(owner.data, effectiveProjectBranch(access.project))) {
+  const employee = owner.data ? { ...owner.data, indoorOwnKarkhProjects: owner.data.indoor_own_karkh_projects === true } : null;
+  if (!employee || !canOwnProjectFollowUp(employee, effectiveProjectBranch(access.project), access.project.created_by)
+    || !canAccessProjectBranch(employee, effectiveProjectBranch(access.project))) {
     return NextResponse.json({ error: 'Choose an active Indoor Sales employee from this project’s branch.' }, { status: 400 });
   }
   // A standalone assignment must not fabricate a follow-up or change its date,
   // notes, method, stage, original attribution, or measurement employee.
   let update = access.admin.from('projects')
-    .update({ follow_up_owner_id: owner.data.id })
+    .update({ follow_up_owner_id: employee.id })
     .eq('id', projectId).eq('updated_at', input.expectedUpdatedAt);
   update = access.project.branch === null
     ? update.is('branch', null)
@@ -49,6 +50,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
     return NextResponse.json({ error: 'This project changed on another device. Reload before changing Indoor Sales.' }, { status: 409 });
   }
   return NextResponse.json({ ok: true, project: {
-    ...saved.data, followUpOwner: owner.data.full_name ?? owner.data.username ?? 'Employee',
+    ...saved.data, followUpOwner: employee.full_name ?? employee.username ?? 'Employee',
   } });
 }

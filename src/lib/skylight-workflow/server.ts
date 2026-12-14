@@ -55,7 +55,7 @@ export async function skylightProjectAccess(projectId: string, authenticatedSess
   const engineer = auth.role === 'Project Engineer';
   if (!project || project.archived_at || (engineer
     ? project.project_engineer_id !== auth.user.id
-    : !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch }, project))) {
+    : !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch, indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true }, project))) {
     return { response: skylightJson({ error: 'Project not found.' }, 404) };
   }
   return { ...session, project, canCalculate: engineer || managingRoles.includes(auth.role), canViewQuotation: !engineer };

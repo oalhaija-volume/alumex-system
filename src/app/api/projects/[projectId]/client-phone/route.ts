@@ -8,7 +8,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
   const { projectId } = await params;
   const access = await salesProject(projectId, true);
   if (access.response) return access.response;
-  if (!canEditClientPhone(access.project, { role: access.auth.role, branch: access.auth.profile?.branch })) {
+  if (!canEditClientPhone(access.project, { id: access.auth.user.id, role: access.auth.role, branch: access.auth.profile?.branch, indoorOwnKarkhProjects: access.auth.profile?.indoor_own_karkh_projects === true })) {
     return NextResponse.json({ error: 'Only Admin, Indoor Sales and Sales Managers can change client phone numbers.' }, { status: 403, headers });
   }
   const body: unknown = await request.json().catch(() => null);

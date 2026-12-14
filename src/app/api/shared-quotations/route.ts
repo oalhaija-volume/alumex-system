@@ -19,9 +19,9 @@ export async function GET() {
   const ids = [...new Set((grants.data ?? []).map(grant => grant.project_id as string))];
   if (!ids.length) return NextResponse.json({ projects: [] }, { headers: { 'Cache-Control': 'private, no-store' } });
   const projects = await admin.from('projects')
-    .select('id,project_number,project_name,branch,governorate,governorate_office,sales_status,updated_at')
+    .select('id,project_number,project_name,branch,governorate,governorate_office,created_by,sales_status,updated_at')
     .in('id', ids).is('archived_at', null).order('updated_at', { ascending: false });
   if (projects.error) return NextResponse.json({ error: 'Unable to load shared quotations.' }, { status: 500 });
-  const actor = { id: auth.user.id, role: auth.role, branch: auth.profile?.branch };
+  const actor = { id: auth.user.id, role: auth.role, branch: auth.profile?.branch, indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true };
   return NextResponse.json({ projects: (projects.data ?? []).filter(project => !canAccessProjectRow(actor, project)) }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

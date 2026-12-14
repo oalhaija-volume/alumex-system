@@ -1,8 +1,10 @@
 import { outdoorSalesBranch, type OutdoorRotationStartBranch } from '@/lib/intake/outdoorRotationSchedule';
 
 type ProjectBranchActor = {
+  id?: string;
   role: string;
   branch?: string | null;
+  indoorOwnKarkhProjects?: boolean;
   outdoorRotationStartBranch?: OutdoorRotationStartBranch | null;
 };
 type ProjectBranchRow = {
@@ -24,6 +26,14 @@ type ProjectBranchRow = {
 
 export function hasGlobalProjectAccess(role: string | null | undefined): boolean {
   return role === 'Admin' || role === 'Sales Director' || role === 'Company Owner';
+}
+
+// This permission adds creation and creator-scoped access. It does not grant
+// branch-wide visibility; every existing Karkh row must also pass the row check.
+export function canCreateOwnKarkhProjects(actor: ProjectBranchActor): boolean {
+  return actor.role === 'Indoor Sales' && actor.branch === 'Rasafa'
+    && actor.indoorOwnKarkhProjects === true
+    && typeof actor.id === 'string' && actor.id.length > 0;
 }
 
 // Static branch capability keeps assignments and original sales attribution
@@ -87,6 +97,7 @@ export function canAccessProjectRow(
   if (!project || project.archived_at) return false;
   const branch = actor.role === 'Outdoor Sales' ? effectiveMeasurementBranch(project) : effectiveProjectBranch(project);
   if (!canAccessProjectBranch(actor, branch)) return false;
+  if (branch === 'Karkh' && canCreateOwnKarkhProjects(actor) && project.created_by !== actor.id) return false;
   if (actor.role === 'Outdoor Sales') {
     if ((branch === 'Karkh' || branch === 'Rasafa') && outdoorSalesBranch(actor, date) !== branch
       && !hasMeasurementRotationException(project, actor)) return false;
@@ -110,13 +121,17 @@ export function projectBranchesForActor(actor: ProjectBranchActor): string[] | n
   if (hasGlobalProjectAccess(actor.role)) return null;
   if (actor.role === 'Branch Manager') return actor.branch === 'Karkh' || actor.branch === 'Rasafa' || actor.branch === 'Najaf' ? [actor.branch] : [];
   if (actor.role === 'Outdoor Sales' && (actor.branch === 'Karkh' || actor.branch === 'Rasafa')) return ['Karkh', 'Rasafa', 'Governorates'];
+  if (canCreateOwnKarkhProjects(actor)) return ['Rasafa', 'Karkh'];
   return indoorProjectBranches(actor.branch);
 }
 
 export function canOwnProjectFollowUp(
-  employee: { role?: string; branch?: string | null },
+  employee: { id?: string; role?: string; branch?: string | null; indoorOwnKarkhProjects?: boolean },
   projectBranch: string | null | undefined,
+  createdBy?: string | null,
 ): boolean {
   return (employee.role === "Indoor Sales" || employee.role === "Sales Manager")
-    && indoorProjectBranches(employee.branch).includes(projectBranch ?? '');
+    && (indoorProjectBranches(employee.branch).includes(projectBranch ?? '')
+      || projectBranch === 'Karkh' && canCreateOwnKarkhProjects({ ...employee, role: employee.role })
+        && createdBy === employee.id);
 }

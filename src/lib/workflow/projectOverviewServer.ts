@@ -44,7 +44,7 @@ export async function projectOverviewAccess(projectId: string) {
  const result = await admin.from('projects').select(workspaceProjectColumns).eq('id', projectId).maybeSingle();
  if (result.error) return { response: NextResponse.json({ error: 'Unable to load project.' }, { status: 500, headers: overviewHeaders }) };
  const project = result.data as unknown as ProjectRow | null;
- if (!project || project.archived_at || !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch }, project)) {
+ if (!project || project.archived_at || !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch, indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true }, project)) {
   return { response: NextResponse.json({ error: 'Project not found.' }, { status: 404, headers: overviewHeaders }) };
  }
  return { auth, admin, project };
@@ -142,7 +142,7 @@ export async function loadProjectOverview(access: Exclude<Awaited<ReturnType<typ
  const record: FieldProject = { ...project, created_by: project.created_by ?? '', phone: client?.mobile ?? null, client_name: client?.name, registeredBy: name(project.created_by) ?? 'Employee', assignedOutdoorSales: name(project.assigned_outdoor_sales_id), followUpOwner: name(project.follow_up_owner_id), legacyOutdoorSalesOwner: name(project.legacy_outdoor_sales_id), measurementDelayedBy: name(project.measurement_delayed_by), clientCancelledBy: name(project.client_cancelled_by), measurement_attempts: attempts.data?.get(project.id) ?? [] };
  return {
   section: legacyFull ? undefined : section,
-  actor: { id: auth.user.id, role: auth.role, name: auth.profile?.full_name ?? auth.profile?.username ?? undefined, branch: auth.profile?.branch ?? null },
+  actor: { id: auth.user.id, role: auth.role, name: auth.profile?.full_name ?? auth.profile?.username ?? undefined, branch: auth.profile?.branch ?? null, indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true },
   project: record, client, contacts, openings: openings.map(opening => ({ ...opening, curtain_wall_capture: legacyFull ? opening.curtain_wall_capture ?? null : null, skylight_capture: legacyFull ? opening.skylight_capture ?? null : null, recordedBy: name(opening.created_by) ?? 'Employee' })),
   flow: withoutStoragePaths(flow), ...(contractPayment?{contractPayment}:{}), history: withoutStoragePaths(history), followUps: { project: record, entries }, measurementReports: reports,
   sizeHistory: sizeHistory.map(change => ({ ...change, changed_by_name: name(change.changed_by) ?? 'Employee' })), warnings: [...new Set(warnings)], signedCopyAvailable: false, documentRevisions,

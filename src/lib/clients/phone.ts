@@ -1,4 +1,4 @@
-import { canAccessProjectBranch, effectiveProjectBranch } from '@/lib/auth/projectBranchAccess';
+import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 
 export type ClientPhoneUpdate = { client: { id: string; mobile: string } };
 
@@ -8,16 +8,17 @@ export function canEditClientPhone(
     branch?: string | null;
     governorate?: string | null;
     governorate_office?: 'Karkh' | null;
+    created_by?: string | null;
     project_log_only?: boolean;
     pending?: boolean;
     archived_at?: string | null;
   },
-  actor: { role: string; branch?: string | null },
+  actor: { id?: string; role: string; branch?: string | null; indoorOwnKarkhProjects?: boolean },
 ) {
   return typeof project.client_id === 'string' && !!project.client_id
     && !project.pending && !project.project_log_only && !project.archived_at
     && (actor.role === 'Admin' || actor.role === 'Indoor Sales' || actor.role === 'Sales Manager')
-    && canAccessProjectBranch(actor, effectiveProjectBranch(project));
+    && canAccessProjectRow(actor, project);
 }
 
 export function normalizeClientPhone(input: unknown): { mobile: string } {

@@ -24,8 +24,8 @@ export function IndoorSalesEditor({ project, data, onSaved }: {
   if (!canAssignIndoorSales(project, data.actor) || project.pending) return null;
   const owners = data.indoorSales.filter(employee =>
     (employee.role === 'Indoor Sales' || employee.role === 'Sales Manager')
-    && canOwnProjectFollowUp(employee, effectiveProjectBranch(project))
-    && canAccessProjectBranch({ role: employee.role, branch: employee.branch }, effectiveProjectBranch(project)),
+    && canOwnProjectFollowUp(employee, effectiveProjectBranch(project), project.created_by)
+    && canAccessProjectBranch({ ...employee, role: employee.role }, effectiveProjectBranch(project)),
   );
 
   async function save() {

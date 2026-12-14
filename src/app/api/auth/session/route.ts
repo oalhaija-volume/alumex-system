@@ -12,6 +12,7 @@ export async function GET() {
     name: auth.profile?.full_name ?? auth.profile?.username ?? 'Employee',
     role: auth.role,
     branch: auth.profile?.branch ?? null,
+    indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true,
     outdoorRotationStartBranch: auth.role === 'Outdoor Sales' ? auth.profile?.outdoor_rotation_start_branch ?? null : null,
     outdoorTeamMemberIds: auth.outdoorTeamMemberIds,
   } }, { headers });

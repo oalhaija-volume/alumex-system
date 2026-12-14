@@ -16,7 +16,7 @@ export async function getIntakeEmployeeState(auth: Extract<RoleCheck, { ok: true
   if (!hasGlobalProjectAccess(auth.role)) directoryQuery = auth.profile?.branch === 'Karkh' || auth.profile?.branch === 'Rasafa'
     ? directoryQuery.in('branch', ['Karkh', 'Rasafa']) : directoryQuery.eq('branch', auth.profile?.branch ?? '');
   const [profile, directory] = await Promise.all([
-    admin.from('profiles').select('branch,outdoor_rotation_start_branch').eq('id', auth.user.id).single(),
+    admin.from('profiles').select('branch,indoor_own_karkh_projects,outdoor_rotation_start_branch').eq('id', auth.user.id).single(),
     auth.role === 'Outdoor Sales' ? { data: [], error: null } : directoryQuery,
   ]);
   if (profile.error || directory.error) return null;
@@ -26,6 +26,7 @@ export async function getIntakeEmployeeState(auth: Extract<RoleCheck, { ok: true
       name: auth.profile?.full_name ?? auth.profile?.username ?? 'Employee',
       role: auth.role,
       branch: profile.data.branch,
+      indoorOwnKarkhProjects: profile.data.indoor_own_karkh_projects === true,
       outdoorRotationStartBranch: auth.role === 'Outdoor Sales' ? profile.data.outdoor_rotation_start_branch : null,
     },
     outdoorSales: directory.data.filter(employee => hasGlobalProjectAccess(auth.role) || employee.branch === profile.data.branch

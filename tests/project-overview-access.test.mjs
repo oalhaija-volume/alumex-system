@@ -8,7 +8,7 @@ test('Branch Manager reads the same-branch summary without loading private docum
  assert.equal(response.status, 200);
  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
  assert.equal(response.headers.get('X-Alumex-Actor'), actorId);
- assert.deepEqual(data.actor, { id: actorId, role: 'Branch Manager', name: 'Overview reader', branch: 'Karkh' });
+ assert.deepEqual(data.actor, { id: actorId, role: 'Branch Manager', name: 'Overview reader', branch: 'Karkh', indoorOwnKarkhProjects: false });
  assert.equal(data.project.registeredBy, 'Original creator');
  assert.equal(data.project.assignedOutdoorSales, 'Measurement employee');
  assert.equal(data.project.followUpOwner, 'indoor.employee');

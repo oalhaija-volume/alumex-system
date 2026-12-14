@@ -9,7 +9,7 @@ import { api, button, field, Notice, secondary } from './ui';
 
 export function ClientPhoneEditor({ project, actor, onSaved }: {
   project: FieldProject;
-  actor: { role: string; branch?: string | null };
+  actor: { id?: string; role: string; branch?: string | null; indoorOwnKarkhProjects?: boolean };
   onSaved: (update: ClientPhoneUpdate) => Promise<void>;
 }) {
   const { term, t } = useI18n();

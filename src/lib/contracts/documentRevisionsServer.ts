@@ -54,9 +54,9 @@ async function contractRevisionAccess(projectId: string, roles: readonly AppRole
  if (!overviewUuid.test(projectId)) return { response: NextResponse.json({ error: 'Project not found.' }, { status: 404, headers: overviewHeaders }) };
  if (!hasSupabaseServiceRoleKey()) return { response: NextResponse.json({ error: 'Contract document revisions are unavailable.' }, { status: 503, headers: overviewHeaders }) };
  const admin = createAdminClient(auth.user.id);
- const result = await admin.from('projects').select('id,branch,governorate,governorate_office,archived_at').eq('id', projectId).maybeSingle();
+ const result = await admin.from('projects').select('id,branch,governorate,governorate_office,created_by,archived_at').eq('id', projectId).maybeSingle();
  if (result.error) return { response: NextResponse.json({ error: 'Unable to load project.' }, { status: 500, headers: overviewHeaders }) };
- if (!result.data || result.data.archived_at || !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch }, result.data)) {
+ if (!result.data || result.data.archived_at || !canAccessProjectRow({ id: auth.user.id, role: auth.role, branch: auth.profile?.branch, indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true }, result.data)) {
   return { response: NextResponse.json({ error: 'Project not found.' }, { status: 404, headers: overviewHeaders }) };
  }
  return { auth, admin };

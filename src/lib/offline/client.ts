@@ -398,7 +398,7 @@ export async function saveFieldChange(action:FieldChange['action'],projectId:str
    if(action==='follow-up'){
     const owner=s.indoorSales?.find(e=>e.id===payload.followUpOwnerId);
     if(!owner)throw new Error('Choose an Indoor Sales employee from the list. Connect online to refresh employees.');
-    if(!canOwnProjectFollowUp(owner,effectiveProjectBranch(p)))throw new Error('Choose an employee from the project branch.');
+    if(!canOwnProjectFollowUp(owner,effectiveProjectBranch(p),p.created_by))throw new Error('Choose an employee from the project branch.');
     p={...p,next_follow_up_at:String(payload.nextFollowUp),project_notes:String(payload.note??''),follow_up_type:String(payload.followUpType),follow_up_detail:String(payload.followUpDetail),follow_up_owner_id:owner.id,followUpOwner:owner.name};
    }
    if(['delay-measurements','assign-measurements','ready','request-openings','resume-measurements','finish'].includes(action)){
@@ -470,7 +470,7 @@ export async function retryReviewedProject(projectId:string,updatedAt:string,cor
    const owner=s.indoorSales?.find(e=>e.id===corrected.followUpOwnerId);
    if(!owner)throw new Error('Choose an Indoor Sales employee from the list. Connect online to refresh employees.');
    const project=s.projects.find(p=>p.id===projectId);
-   if(!project||!canOwnProjectFollowUp(owner,effectiveProjectBranch(project)))throw new Error('Choose an employee from the project branch.');
+   if(!project||!canOwnProjectFollowUp(owner,effectiveProjectBranch(project),project.created_by))throw new Error('Choose an employee from the project branch.');
   }
   const queue=s.queue.map(c=>c.projectId===projectId?{...c,error:undefined,...(corrected&&c.id===correction?.changeId&&c.action==='follow-up'?{id:crypto.randomUUID(),payload:corrected}:{})}:c);
   const latest=queue.filter(c=>c.projectId===projectId&&c.action==='follow-up').at(-1)?.payload;

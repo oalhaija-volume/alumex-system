@@ -47,6 +47,8 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   const [legacyOutdoorSalesId,setLegacyOutdoorSalesId]=useState('');
   const actorRole = employeeState?.actor.role;
   const actorBranch = employeeState?.actor.branch;
+  const actorId = employeeState?.actor.id;
+  const indoorOwnKarkhProjects = employeeState?.actor.indoorOwnKarkhProjects;
   const actorRotationStartBranch = employeeState?.actor.outdoorRotationStartBranch;
   const currentOutdoorBranch = employeeState ? outdoorSalesBranch(employeeState.actor,rotationDate) : null;
   const baghdadOutdoor = actorRole==='Outdoor Sales'&&(actorBranch==='Karkh'||actorBranch==='Rasafa');
@@ -88,10 +90,10 @@ export function OutdoorIntake({ initialEmployeeState = null,onRegistered }: { in
   },[]);
 
   useEffect(()=>{
-    const branches=outdoorProjectBranches({role:actorRole??'',branch:actorBranch,outdoorRotationStartBranch:actorRotationStartBranch},rotationDate);
+    const branches=outdoorProjectBranches({id:actorId,role:actorRole??'',branch:actorBranch,indoorOwnKarkhProjects,outdoorRotationStartBranch:actorRotationStartBranch},rotationDate);
     const timer=window.setTimeout(()=>setProjectBranch(current=>current&&branches.includes(current)?current:branches.length===1?branches[0]:''),0);
     return()=>window.clearTimeout(timer);
-  },[actorRole,actorBranch,actorRotationStartBranch,currentOutdoorBranch,rotationDate]);
+  },[actorId,actorRole,actorBranch,indoorOwnKarkhProjects,actorRotationStartBranch,currentOutdoorBranch,rotationDate]);
 
   async function submit() {
     if (saving) return;

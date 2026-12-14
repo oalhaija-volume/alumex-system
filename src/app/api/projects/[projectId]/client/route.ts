@@ -6,7 +6,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ pr
   const { projectId } = await params;
   const access = await salesProject(projectId, true);
   if (access.response) return access.response;
-  if (!canRenameClient(access.project, { role: access.auth.role, branch: access.auth.profile?.branch })) {
+  if (!canRenameClient(access.project, { id: access.auth.user.id, role: access.auth.role, branch: access.auth.profile?.branch, indoorOwnKarkhProjects: access.auth.profile?.indoor_own_karkh_projects === true })) {
     return NextResponse.json({ error: 'Only Admin, Indoor Sales and Sales Managers can change client names.' }, { status: 403 });
   }
   const body = await request.json().catch(() => null);

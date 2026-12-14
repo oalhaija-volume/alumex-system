@@ -1,4 +1,4 @@
-import { canAccessProjectBranch, effectiveProjectBranch } from '@/lib/auth/projectBranchAccess';
+import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 
 export type ClientNameProjectUpdate = { id: string; project_name: string; updated_at: string };
 export type ClientNameUpdate = {
@@ -36,12 +36,12 @@ export function applyClientNameUpdate<Project extends { id: string; client_id?: 
 }
 
 export function canRenameClient(
-  project: { branch?: string | null; governorate?: string | null; governorate_office?: 'Karkh' | null; project_log_only?: boolean },
-  actor: { role: string; branch?: string | null },
+  project: { branch?: string | null; governorate?: string | null; governorate_office?: 'Karkh' | null; created_by?: string | null; archived_at?: string | null; project_log_only?: boolean },
+  actor: { id?: string; role: string; branch?: string | null; indoorOwnKarkhProjects?: boolean },
 ) {
   return !project.project_log_only
     && (actor.role === 'Admin' || actor.role === 'Indoor Sales' || actor.role === 'Sales Manager')
-    && canAccessProjectBranch(actor, effectiveProjectBranch(project));
+    && canAccessProjectRow(actor, project);
 }
 
 export function normalizeClientName(input: Record<string, unknown>) {

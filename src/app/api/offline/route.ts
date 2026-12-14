@@ -27,18 +27,18 @@ export async function GET(request:Request){
  // Indoor Sales workspace or querying business data for a denied download.
  if(!canUseOfflineWorkspace(auth.role)&&!parameters.has('session')&&parameters.get('recovery')!=='1')return NextResponse.json({error:indoorOnlineRequiredMessage,code:'INDOOR_ONLINE_REQUIRED'},{status:403,headers:{'Cache-Control':'private, no-store'}});
  const admin=createAdminClient(auth.user.id);
- const profileQuery=admin.from('profiles').select('full_name,username,branch,outdoor_rotation_start_branch').eq('id',auth.user.id).single();
- const actorFromProfile=(profile:{full_name:string|null;username:string|null;branch:string|null;outdoor_rotation_start_branch:'Karkh'|'Rasafa'|null}|null)=>({id:auth.user.id,name:profile?.full_name??profile?.username??'Employee',role:auth.role,branch:profile?.branch??null,outdoorRotationStartBranch:auth.role==='Outdoor Sales'?profile?.outdoor_rotation_start_branch??null:null,outdoorTeamMemberIds:auth.outdoorTeamMemberIds});
+ const profileQuery=admin.from('profiles').select('full_name,username,branch,indoor_own_karkh_projects,outdoor_rotation_start_branch').eq('id',auth.user.id).single();
+ const actorFromProfile=(profile:{full_name:string|null;username:string|null;branch:string|null;indoor_own_karkh_projects?:boolean;outdoor_rotation_start_branch:'Karkh'|'Rasafa'|null}|null)=>({id:auth.user.id,name:profile?.full_name??profile?.username??'Employee',role:auth.role,branch:profile?.branch??null,indoorOwnKarkhProjects:profile?.indoor_own_karkh_projects===true,outdoorRotationStartBranch:auth.role==='Outdoor Sales'?profile?.outdoor_rotation_start_branch??null:null,outdoorTeamMemberIds:auth.outdoorTeamMemberIds});
  if(parameters.has('session')){
   const profile=await profileQuery;
   if(profile.error)return NextResponse.json({error:'Unable to load your employee branch.'},{status:503});
   return NextResponse.json({actor:actorFromProfile(profile.data)},{headers:{'Cache-Control':'no-store'}});
  }
- let directoryQuery=admin.from('profiles').select('id,full_name,username,role,branch,outdoor_rotation_start_branch').in('role',['Indoor Sales', 'Sales Manager','Outdoor Sales']).eq('is_active',true).eq('status','Active').order('full_name');
+ let directoryQuery=admin.from('profiles').select('id,full_name,username,role,branch,indoor_own_karkh_projects,outdoor_rotation_start_branch').in('role',['Indoor Sales', 'Sales Manager','Outdoor Sales']).eq('is_active',true).eq('status','Active').order('full_name');
  if(!hasGlobalProjectAccess(auth.role))directoryQuery=auth.profile?.branch==='Karkh'||auth.profile?.branch==='Rasafa'
   ?directoryQuery.or(`branch.eq.${auth.profile.branch},and(role.eq."Outdoor Sales",branch.in.(Karkh,Rasafa))`)
   :directoryQuery.eq('branch',auth.profile?.branch??'');
- const [profile,projects,directory]=await Promise.all([profileQuery,loadWorkspaceProjects(admin,{id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds}),directoryQuery]);
+ const [profile,projects,directory]=await Promise.all([profileQuery,loadWorkspaceProjects(admin,{id:auth.user.id,role:auth.role,branch:auth.profile?.branch,indoorOwnKarkhProjects:auth.profile?.indoor_own_karkh_projects===true,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds}),directoryQuery]);
  if(profile.error)return NextResponse.json({error:'Unable to load your employee branch.'},{status:503});
  const actor=actorFromProfile(profile.data);
  if(projects.error)return NextResponse.json({error:'Unable to download projects.'},{status:500});
@@ -59,7 +59,7 @@ export async function GET(request:Request){
  if(attempts.error)return NextResponse.json({error:'Unable to load visit history.'},{status:500});
  if(directory.error||people.error)return NextResponse.json({error:'Unable to load employee assignments.'},{status:500});
  if(openings.error||clients.error||reports.error)return NextResponse.json({error:'Unable to download measurements.'},{status:500});
- const indoorSales=directory.data.filter(p=>(p.role === 'Indoor Sales' || p.role === 'Sales Manager')).map(p=>({id:p.id,name:p.full_name??p.username??'Employee',role:p.role,branch:p.branch}));
+ const indoorSales=directory.data.filter(p=>(p.role === 'Indoor Sales' || p.role === 'Sales Manager')).map(p=>({id:p.id,name:p.full_name??p.username??'Employee',role:p.role,branch:p.branch,indoorOwnKarkhProjects:p.indoor_own_karkh_projects===true}));
  const outdoorSales=directory.data.filter(p=>p.role==='Outdoor Sales').map(p=>({id:p.id,name:p.full_name??p.username??'Employee',branch:p.branch,outdoorRotationStartBranch:p.outdoor_rotation_start_branch??null}));
  const employees=new Map((people.data??[]).map(p=>[p.id,p]));
  const contacts=new Map(clients.data.map(c=>[c.id,c]));
@@ -92,7 +92,7 @@ export async function POST(request:Request){
   let buildingType;
   try{buildingType=normalizeBuildingType(p.buildingType,auth.role==='Outdoor Sales'&&p.buildingType!==undefined);}catch(error){return NextResponse.json({error:(error as Error).message},{status:400});}
   // Retain compatibility with registrations already saved by older installed clients.
-  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
+  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,indoorOwnKarkhProjects:auth.profile?.indoor_own_karkh_projects===true,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
   let branch;
   try{branch=normalizeProjectBranch(p.branch===undefined?(outdoorSalesBranch(actor)??auth.profile?.branch):p.branch);}catch(error){return NextResponse.json({error:(error as Error).message},{status:400});}
   const karkhIndoorNajaf=actor.role==='Indoor Sales'&&actor.branch==='Karkh'&&branch==='Governorates'&&p.governorate==='النجف';
@@ -158,7 +158,7 @@ export async function POST(request:Request){
   if(project.error)return NextResponse.json({error:'Unable to verify project access.'},{status:503});
   if(Object.hasOwn(body.payload,'measurementBranch')&&project.data&&!['Karkh','Rasafa'].includes(project.data.branch??''))return NextResponse.json({error:'Measurement area can be changed only when assigning a Baghdad project.'},{status:400});
   if(Object.hasOwn(body.payload,'measurementExceptionReason')&&project.data&&!['Karkh','Rasafa'].includes(project.data.branch??''))return NextResponse.json({error:'A measurement rotation exception can be approved only when assigning a Baghdad project.'},{status:400});
-  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
+  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,indoorOwnKarkhProjects:auth.profile?.indoor_own_karkh_projects===true,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
   // Explain a deletion only to an employee who could access this project
   // before it was archived. Keep queued work on the device for review.
   if(project.data?.archived_at&&canAccessProjectRow(actor,{...project.data,archived_at:null})
@@ -171,7 +171,7 @@ export async function POST(request:Request){
   // A missing project may have been deleted while the employee was offline.
   // Confirm deletion and the employee's former access before disclosing it.
   let deletion=admin.from('audit_events').select('id,previous_value').eq('action','project_deleted').eq('entity_type','project').eq('entity_id',body.projectId);
-  const branches=projectBranchesForActor({role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch});
+  const branches=projectBranchesForActor({id:auth.user.id,role:auth.role,branch:auth.profile?.branch,indoorOwnKarkhProjects:auth.profile?.indoor_own_karkh_projects===true,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch});
   const archiveBranches=branches?.includes('Najaf')?[...branches,'Governorates']:branches;
   if(auth.role==='Outdoor Sales'){
    const ownEntry=`previous_value->>created_by.eq.${auth.user.id}`;
@@ -182,7 +182,7 @@ export async function POST(request:Request){
   }else if(archiveBranches!==null)deletion=archiveBranches.length?deletion.in('previous_value->>branch',archiveBranches):deletion.eq('previous_value->>branch','');
   const archived=await deletion.limit(1).maybeSingle();
   const previous=archived.data?.previous_value;
-  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
+  const actor={id:auth.user.id,role:auth.role,branch:auth.profile?.branch,indoorOwnKarkhProjects:auth.profile?.indoor_own_karkh_projects===true,outdoorRotationStartBranch:auth.profile?.outdoor_rotation_start_branch,outdoorTeamMemberIds:auth.outdoorTeamMemberIds};
   const visibleArchive=hasGlobalProjectAccess(auth.role)||(previous&&typeof previous==='object'&&!Array.isArray(previous)
    &&canAccessProjectRow(actor,{branch:typeof previous.branch==='string'?previous.branch:null,governorate:typeof previous.governorate==='string'?previous.governorate:null,
     measurement_branch:previous.measurement_branch==='Karkh'||previous.measurement_branch==='Rasafa'?previous.measurement_branch:null,

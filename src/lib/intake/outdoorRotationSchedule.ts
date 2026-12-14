@@ -1,7 +1,9 @@
 export type OutdoorRotationStartBranch = 'Karkh' | 'Rasafa';
 export type OutdoorRotationActor = {
+  id?: string;
   role: string;
   branch?: string | null;
+  indoorOwnKarkhProjects?: boolean;
   outdoorRotationStartBranch?: OutdoorRotationStartBranch | null;
 };
 

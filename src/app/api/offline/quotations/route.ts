@@ -28,7 +28,7 @@ export async function GET(request: Request) {
   if (!canUseOfflineWorkspace(auth.role)) return NextResponse.json({ error: indoorOnlineRequiredMessage, code: 'INDOOR_ONLINE_REQUIRED' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
   if (!hasSupabaseServiceRoleKey()) return NextResponse.json({ error: 'Offline quotation download is unavailable.' }, { status: 503 });
   const admin = createAdminClient();
-  const actor = { id: auth.user.id, role: auth.role, branch: auth.profile?.branch ?? null };
+  const actor = { id: auth.user.id, role: auth.role, branch: auth.profile?.branch ?? null, indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true };
   const branches = projectBranchesForActor(actor);
   const projects: OfflineQuotationProject[] = [];
   // The complete authorized set is authoritative for device-side revocations.

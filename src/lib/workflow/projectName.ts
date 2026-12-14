@@ -1,5 +1,5 @@
 import type { OutdoorTeamActor } from '@/lib/auth/outdoorTeams';
-import { canAccessProjectBranch, effectiveProjectBranch } from '@/lib/auth/projectBranchAccess';
+import { canAccessProjectRow } from '@/lib/auth/projectBranchAccess';
 
 type Project = {
   created_by: string | null;
@@ -10,9 +10,9 @@ type Project = {
   governorate_office?: 'Karkh' | null;
 };
 
-export function canRenameProject(project: Project, actor: OutdoorTeamActor & { branch?: string | null }) {
+export function canRenameProject(project: Project, actor: OutdoorTeamActor & { branch?: string | null; indoorOwnKarkhProjects?: boolean }) {
   if(project.project_log_only)return false;
-  if(actor.role==='Indoor Sales'||actor.role==='Sales Manager')return canAccessProjectBranch(actor,effectiveProjectBranch(project));
+  if(actor.role==='Indoor Sales'||actor.role==='Sales Manager')return canAccessProjectRow(actor,project);
   return false;
 }
 

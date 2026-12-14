@@ -21,6 +21,7 @@ export async function GET() {
     role: auth.role,
     name: auth.profile?.full_name ?? auth.profile?.username ?? 'Employee',
     branch,
+    indoorOwnKarkhProjects: auth.profile?.indoor_own_karkh_projects === true,
   };
   const branches = signedContractBranches(actor);
   const data: SignedContractsData = { actor, branches, records: [] };

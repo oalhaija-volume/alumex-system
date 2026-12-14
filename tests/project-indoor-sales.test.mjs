@@ -96,7 +96,7 @@ test('assignment writes only the follow-up owner under project, timestamp and br
   assert.deepEqual(response.body, { ok: true, project: { ...x.saved, followUpOwner: 'Rana' } });
   assert.deepEqual(x.scopes, [true]);
   assert.deepEqual(x.calls, [
-    { table: 'profiles', select: 'id,full_name,username,role,branch', filters: [['eq', 'id', ownerId], ['in', 'role', ['Indoor Sales', 'Sales Manager']], ['eq', 'is_active', true], ['eq', 'status', 'Active']] },
+    { table: 'profiles', select: 'id,full_name,username,role,branch,indoor_own_karkh_projects', filters: [['eq', 'id', ownerId], ['in', 'role', ['Indoor Sales', 'Sales Manager']], ['eq', 'is_active', true], ['eq', 'status', 'Active']] },
     { table: 'projects', update: { follow_up_owner_id: ownerId }, select: 'id,follow_up_owner_id,updated_at', filters: [['eq', 'id', projectId], ['eq', 'updated_at', updatedAt], ['eq', 'branch', 'Karkh']] },
   ]);
 });

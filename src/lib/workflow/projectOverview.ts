@@ -24,7 +24,7 @@ export type ProjectOverviewOpeningCapture = Pick<Tables['openings']['Row'], 'cur
 
 export type ProjectOverviewData = {
  section?: ProjectOverviewSection;
- actor: { id: string; role: string; name?: string; branch?: string | null };
+ actor: { id: string; role: string; name?: string; branch?: string | null; indoorOwnKarkhProjects?: boolean };
  project: FieldProject;
  client: ProjectOverviewClient | null;
  contacts: ProjectOverviewContact[];

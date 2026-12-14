@@ -27,6 +27,7 @@ export type RoleCheck =
         role: AppRole | "Sales User" | null;
         is_active: boolean | null;
         branch: string | null;
+        indoor_own_karkh_projects?: boolean;
         status?: string | null;
         outdoor_team_key?: string | null;
         outdoor_rotation_start_branch?: OutdoorRotationStartBranch | null;
@@ -64,7 +65,7 @@ export async function requireRole(
     : supabase;
   const { data: profile, error: profileError } = await profileClient
     .from("profiles")
-    .select("full_name, username, role, is_active, status, branch, outdoor_team_key, outdoor_rotation_start_branch")
+    .select("full_name, username, role, is_active, status, branch, indoor_own_karkh_projects, outdoor_team_key, outdoor_rotation_start_branch")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -79,6 +80,7 @@ export async function requireRole(
     role: AppRole | "Sales User" | null;
     is_active: boolean | null;
     branch: string | null;
+    indoor_own_karkh_projects?: boolean;
     status?: string | null;
     outdoor_team_key?: string | null;
     outdoor_rotation_start_branch?: OutdoorRotationStartBranch | null;

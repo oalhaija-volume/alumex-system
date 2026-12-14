@@ -30,6 +30,8 @@ export function ContractPaymentSummary({ contract, payment }: { contract: Contra
  const historical = totalPaid !== null && (totalPaid > contract.quotation.total || !!payment?.effectiveContractNumber && payment.effectiveContractNumber !== contract.number);
  const balance = totalPaid !== null && !historical ? Number((contract.quotation.total - totalPaid).toFixed(2)) : null;
  const pending = hasPendingSkylightPrices(contract.quotation);
+ const hybered = contract.template === 'hybered';
+ const signingAmount = hybered ? schedules.reduce((sum, schedule) => sum + (schedule.stages.find(stage => stage.id === 'signing')?.amount ?? 0), 0) : null;
  const total = pending ? contract.quotation.total > 0 ? `${money(contract.quotation.total)} + TBD` : 'TBD' : money(contract.quotation.total);
  return <section lang="ar" dir="rtl" data-contract-payment-summary data-payment-status={receipt ? 'confirmed' : notConfirmed ? 'unconfirmed' : 'unavailable'} className="my-5 break-inside-avoid rounded border border-slate-300 bg-white p-4 text-sm leading-7 text-slate-950 [overflow-wrap:anywhere] print:rounded-none">
   <h3 className="mb-3 border-b border-slate-300 pb-2 text-base font-semibold">بيان الدفعات — المستحق والمستلم</h3>
@@ -38,8 +40,9 @@ export function ContractPaymentSummary({ contract, payment }: { contract: Contra
    <div><dt className="font-semibold">قيمة العقد الإجمالية</dt><dd><bdi>{total}</bdi></dd></div>
    <div><dt className="font-semibold">الدفعة المقدمة المتفق عليها والمستحقة عند توقيع العقد</dt><dd data-contract-payment-value="agreed-amount">{pending ? 'TBD — تُحدد الدفعات بعد تسعير جميع السكاي لايت' : schedules.length ? schedules.map(schedule => {
     const advance = schedule.stages.find(stage => stage.id === 'signing') ?? schedule.stages[0];
-    return <p key={schedule.id}>{schedule.label && `${schedule.label}: `}{advance ? <><bdi>{number(advance.percent)}%</bdi> — <bdi>{money(advance.amount)}</bdi> مستحقة</> : 'حسب شروط العقد'}</p>;
+    return <p key={schedule.id} data-contract-signing-scope={hybered ? schedule.id : undefined}>{schedule.label && `${schedule.label}: `}{advance ? <><bdi>{number(advance.percent)}%</bdi>{hybered && 'subtotal' in schedule && typeof schedule.subtotal === 'number' && <> من <bdi>{money(schedule.subtotal)}</bdi></>} — <bdi>{money(advance.amount)}</bdi> مستحقة</> : 'حسب شروط العقد'}</p>;
    }) : 'حسب شروط العقد'}</dd></div>
+   {hybered && !pending && <div><dt className="font-semibold">إجمالي الدفعة المستحقة عند توقيع العقد</dt><dd data-contract-payment-value="combined-signing-amount"><bdi>{money(signingAmount!)}</bdi></dd></div>}
    <div><dt className="font-semibold">مجموع الدفعات المستلمة فعلياً والمؤكدة من المالية</dt><dd data-contract-payment-value="received-amount">{totalPaid !== null ? <bdi>{money(totalPaid)}</bdi> : notConfirmed ? 'لم تؤكد المالية استلام دفعة لهذا العقد' : 'تعذر التحقق من سجل الدفعة لدى المالية'}</dd></div>
    <div><dt className="font-semibold">الرصيد بعد خصم جميع الدفعات المؤكدة</dt><dd data-contract-payment-value="balance">{pending ? 'TBD' : balance !== null ? <bdi>{money(balance)}</bdi> : historical ? 'يراجع الرصيد في أحدث نسخة معدلة من العقد لدى المالية' : 'لا يمكن تحديده دون تأكيد المالية'}</dd></div>
    {receipt && <div><dt className="font-semibold">تاريخ تأكيد استلام الدفعة لدى المالية</dt><dd><time dateTime={receipt.confirmedAt}>{new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Baghdad', dateStyle: 'short', timeStyle: 'short' }).format(new Date(receipt.confirmedAt))}</time></dd></div>}

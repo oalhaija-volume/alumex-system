@@ -84,13 +84,13 @@ function quotedRates(contract: ContractSnapshot): Map<string, number[]> {
 
 export function SourceAgreement2027Document({ contract, signedAt, evidence, payment }: { contract: ContractSnapshot; signedAt?: string | null; evidence?: SignedEvidence | null; payment?: ContractPaymentStatus }) {
  const agreement = contract.agreement2027;
- if (!agreement || (contract.template !== 'residential' && contract.template !== 'commercial')) return null;
+ if (!agreement || (contract.template !== 'residential' && contract.template !== 'commercial' && contract.template !== 'hybered')) return null;
  const kind = contract.template, fields = agreement.fields;
  const pendingPrices = hasPendingSkylightPrices(contract.quotation);
  const contractAmount = pendingPrices ? agreement.total > 0 ? number(agreement.total) + ' + TBD' : 'TBD' : number(agreement.total);
  const pendingNote = 'قيمة العقد مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة. تُحدد القيمة النهائية وجدول الدفعات بعد إكمال التسعير.';
  const receipt = confirmedContractPayment(contract, payment);
- const productsOnly = agreement.selectedProductsOnly === true;
+ const productsOnly = agreement.selectedProductsOnly === true || kind === 'hybered';
  const products = productsOnly ? selectedAgreement2027Products(contract.quotation, agreement.openingSpecifications) : [];
  const pages: { sourcePage: number; specification?: SelectedSpecificationPage }[] = productsOnly
   ? [{ sourcePage: 1 }, { sourcePage: 2 }, ...selectedSpecificationPages(products).map(specification => ({ sourcePage: specification.sourcePage, specification })), { sourcePage: 5 }, { sourcePage: 6 }, { sourcePage: 7 }]
@@ -170,7 +170,7 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence, paym
    {Object.entries(layout.checkboxes.contents).map(([key, rect]) => <Tick key={key} rect={rect} checked={contents[key]} label={'محتويات المشروع ' + key} />)}
   </>;
  }
- if (productsOnly && agreement.compactLayout === true) return <CompactAgreement2027Document contract={contract} products={products} renderHeader={renderHeader} renderFields={renderFields} renderCoverChecks={renderCoverChecks} />;
+ if (kind === 'hybered' || productsOnly && agreement.compactLayout === true) return <CompactAgreement2027Document contract={contract} products={products} renderHeader={renderHeader} renderFields={renderFields} renderCoverChecks={renderCoverChecks} />;
  return <div lang="ar" dir="rtl" className={styles.document} data-agreement-version={agreement.version} data-agreement-layout="source-pdf-2027" data-source-document={agreement.sourceDocument}>
   {pages.map(({ sourcePage: page, specification }, pageIndex) => {
    const asset = specification ? layout.layout.stationery[String(page) as '3' | '4'] : layout.assets.find(item => item.page === page && (!item.kind || item.kind === kind))!;

@@ -118,7 +118,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
  const [suggestionHidden,setSuggestionHidden]=useState(()=>{
   try{return typeof window!=='undefined'&&window.localStorage.getItem(suggestionPreferenceKey)==='1';}catch{return false;}
  });
- const [template,setTemplate]=useState<'residential'|'commercial'|''>('');
+ const [template,setTemplate]=useState<'residential'|'commercial'|'hybered'|''>('');
  const [deliveryDays,setDeliveryDays]=useState('');
  const [deliveryDaysTouched,setDeliveryDaysTouched]=useState(false);
  let invalidDeliveryDays=false;
@@ -490,12 +490,13 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
     {!editing&&!archived&&!shownDocumentRevision&&!needsRevision&&flow.stage==='quotation'&&<div className="w-full border-t border-slate-200 pt-5"><label className="mb-4 flex items-center gap-3 text-sm"><input type="checkbox" disabled={busy||!!pricePreview||discountChanged} checked={approved} onChange={e=>setApproved(e.target.checked)}/>{term("The client approved this saved quotation.")}</label><button disabled={busy||!!pricePreview||discountChanged||!approved} onClick={()=>void act('approve')} className={button}>{term("Record client approval")}</button></div>}
     {!editing&&!archived&&!shownDocumentRevision&&!needsRevision&&flow.stage==='approved'&&<section aria-label={term('Contract generation')} className={`${card} w-full space-y-4`}>
      <h2 className="font-semibold">{term('Choose the contract type')}</h2>
-     <label className="block text-sm font-medium">{term('Contract type')}<select required disabled={busy||!!pricePreview} aria-label={term('Contract type')} aria-describedby={`contract-generation-help-${projectId}`} value={template} onChange={event=>setTemplate(event.target.value==='residential'||event.target.value==='commercial'?event.target.value:'')} className={`${field} block sm:max-w-sm`}>
+     <label className="block text-sm font-medium">{term('Contract type')}<select required disabled={busy||!!pricePreview} aria-label={term('Contract type')} aria-describedby={`contract-generation-help-${projectId}`} value={template} onChange={event=>setTemplate(event.target.value==='residential'||event.target.value==='commercial'||event.target.value==='hybered'?event.target.value:'')} className={`${field} block sm:max-w-sm`}>
       <option value="">{term('Choose contract type')}</option>
       <option value="residential">{term('Residential contract')}</option>
       <option value="commercial">{term('Commercial contract')}</option>
+      <option value="hybered">{term('Hybered contract')}</option>
      </select></label>
-     <p id={`contract-generation-help-${projectId}`} className="text-sm leading-6 text-slate-600">{term('Choose Residential or Commercial before generating the contract.')}</p>
+     <p id={`contract-generation-help-${projectId}`} className="text-sm leading-6 text-slate-600">{term(template==='hybered'?'Hybered uses residential payments for other works and commercial payments for curtain wall.':'Choose a contract type before generating the contract.')}</p>
      {template&&<div className="space-y-2">
       <label className="block text-sm font-medium" htmlFor={`contract-delivery-days-${projectId}`}>{term('Delivery days')}</label>
       <input id={`contract-delivery-days-${projectId}`} type="text" inputMode="numeric" disabled={busy||!!pricePreview} value={deliveryDays} placeholder="60" onChange={event=>setDeliveryDays(event.target.value)} onBlur={()=>setDeliveryDaysTouched(true)} aria-invalid={deliveryDaysTouched&&invalidDeliveryDays} aria-describedby={`contract-delivery-help-${projectId}${deliveryDaysTouched&&invalidDeliveryDays?` contract-delivery-error-${projectId}`:''}`} className={`${field} block sm:max-w-sm`}/>
@@ -504,7 +505,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
      </div>}
      {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p>}
      {hasPendingQuantityItems(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('Enter the TBD service quantities before generating a contract.')}</p>}
-     {template&&!hasPendingSkylightPrices(flow.quotation)&&!hasPendingQuantityItems(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template}/>}
+     {template&&!hasPendingSkylightPrices(flow.quotation)&&!hasPendingQuantityItems(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template} quotation={flow.quotation}/>}
      <button disabled={busy||!!pricePreview||discountChanged||!template||invalidDeliveryDays||hasPendingQuantityItems(flow.quotation)} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
     </section>}
     {!editing&&!busy&&!pricePreview&&!discountChanged&&flow.contract&&<Link href={`/contract/${projectId}`} className={button}>{term("Open contract →")}</Link>}

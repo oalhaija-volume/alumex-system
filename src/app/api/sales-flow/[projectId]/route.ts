@@ -126,7 +126,7 @@ export async function POST(request:Request,context:Context){
    if(!flow?.contract||flow.stage!=='contract'||project.sales_status!=='contract_generated'||flow.contract.agreement2027?.version!=='agreement-2027')return NextResponse.json({error:'Only an unsigned 2027 contract can have its details changed.'},{status:409});
    if(body.confirmed!==true)throw new Error('Confirm that you want to save the contract details.');
    const kind=flow.contract.template;
-   if(kind!=='residential'&&kind!=='commercial'&&kind!=='unified')throw new Error('The saved contract template is invalid.');
+   if(kind!=='residential'&&kind!=='commercial'&&kind!=='unified'&&kind!=='hybered')throw new Error('The saved contract template is invalid.');
    const {normalizeAgreement2027Fields}=await import('@/lib/contracts/agreement2027Server');
    const fields=normalizeAgreement2027Fields(body.details);
    const agreement={...flow.contract.agreement2027,fields};
@@ -139,7 +139,7 @@ export async function POST(request:Request,context:Context){
    if(!flow?.contract||flow.stage!=='contract'||project.sales_status!=='contract_generated')return NextResponse.json({error:'Only an unsigned generated contract can have its type changed.'},{status:409});
    if(flow.contract.template==='unified')return NextResponse.json({error:'The saved unified agreement cannot be changed to a single contract type.'},{status:409});
    const kind=body.template;
-   if(kind!=='residential'&&kind!=='commercial')throw new Error('Choose the residential or commercial contract template.');
+   if(kind!=='residential'&&kind!=='commercial'&&kind!=='hybered')throw new Error('Choose a supported contract template.');
    if(body.confirmed!==true)throw new Error('Confirm that you want to change the contract type.');
    if(kind===flow.contract.template)throw new Error('Choose a different contract type.');
    if(flow.contract.agreement2027?.version==='agreement-2027'){
@@ -149,12 +149,22 @@ export async function POST(request:Request,context:Context){
     const {legacyAgreement2027PaymentSchedule,legacyAgreement2027Terms}=await import('@/lib/contracts/agreement2027LegacyPolicy');
     // A type correction replaces its payment branch, retaining the issued
     // layout, manual details and all other saved contract information.
-    const agreement={...savedAgreement,paymentSchedule:source?agreement2027PaymentSchedule(savedAgreement.total,kind):legacyAgreement2027PaymentSchedule(savedAgreement.total,kind)};
-    const terms=source?flow.contract.terms.map((section,index)=>index===2?agreement2027Terms(kind)[2]:section):legacyAgreement2027Terms(flow.contract.terms,kind);
+    const currentPolicy=source||flow.contract.template==='hybered'||kind==='hybered';
+    const agreement={...savedAgreement,paymentSchedule:kind==='hybered'||flow.contract.template==='hybered'?[]:source?agreement2027PaymentSchedule(savedAgreement.total,kind):legacyAgreement2027PaymentSchedule(savedAgreement.total,kind)};
+    if(kind==='hybered'||flow.contract.template==='hybered'){
+     const {hyberedPaymentSchedules,hyberedPaymentStages}=await import('@/lib/contracts/hybered');
+     if(kind==='hybered'){
+      if(flow.quotation.pendingQuantityItems?.length)throw new Error('Enter the TBD service quantities before generating a contract.');
+      agreement.paymentSchedules=hyberedPaymentSchedules(flow.quotation);
+     }else agreement.paymentSchedule=hyberedPaymentStages(savedAgreement.total,kind);
+    }
+    if(kind!=='hybered')delete agreement.paymentSchedules;
+    const terms=kind==='hybered'||currentPolicy?flow.contract.terms.map((section,index)=>index===2?agreement2027Terms(kind)[2]:section):legacyAgreement2027Terms(flow.contract.terms,kind);
     const result=await admin.rpc('update_agreement_contract',{p_project:projectId,p_revision:revision as number,p_agreement:agreement as unknown as Json,p_terms:terms as unknown as Json,p_template:kind,p_actor:auth.user.id});
     if(result.error)throw new Error(result.error.message);
     return NextResponse.json({flow:result.data},{headers:{'Cache-Control':'no-store'}});
    }
+   if(kind==='hybered')throw new Error('Generate a new 2027 contract from an approved quotation to use Hybered payment terms.');
    payload={template:kind,terms:uploadedContractTerms(kind)};
   }
   if(action==='set-discount'){
@@ -211,7 +221,7 @@ export async function POST(request:Request,context:Context){
    if(!flow||flow.stage!=='approved'||flow.signed_at||project.sales_status!=='quotation_approved')throw new Error('Generate the contract from a client-approved quotation first.');
    if(flow.quotation.pendingQuantityItems?.length)throw new Error('Enter the TBD service quantities before generating a contract.');
    const kind=body.template;
-   if(kind!=='residential'&&kind!=='commercial')throw new Error('Choose the residential or commercial contract template.');
+   if(kind!=='residential'&&kind!=='commercial'&&kind!=='hybered')throw new Error('Choose a supported contract template.');
    const {normalizeContractDeliveryDays}=await import('@/lib/contracts/deliveryDuration');
    const deliveryDays=normalizeContractDeliveryDays(body.deliveryDays);
    let branch=project.branch;

@@ -12,7 +12,7 @@ const string=(value:unknown)=>typeof value==='string'?value.trim():'';
 
 // Capture the existing approved quotation and source facts once. No catalog
 // price is read here; later client, project and catalog edits cannot rewrite it.
-export async function loadAgreement2027Snapshot(admin:Admin,projectId:string,quotation:QuoteSnapshot,kind:'residential'|'commercial'|'unified',actorId:string):Promise<Agreement2027Snapshot> {
+export async function loadAgreement2027Snapshot(admin:Admin,projectId:string,quotation:QuoteSnapshot,kind:'residential'|'commercial'|'unified'|'hybered',actorId:string):Promise<Agreement2027Snapshot> {
  const project=await admin.from('projects').select('id,client_id,consultant_name,contractor_name,sales_engineer_id,operations_manager_id,project_manager_id,project_engineer_id,follow_up_owner_id,structure_readiness,project_notes').eq('id',projectId).single();
  if(project.error||!project.data)throw new Error('Unable to load contract project details.');
  const site=project.data;

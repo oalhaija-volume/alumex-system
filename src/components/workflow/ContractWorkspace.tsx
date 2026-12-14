@@ -72,17 +72,17 @@ function ContractContent({projectId,project,flow,contract,payment,readOnly=false
  const method=allowPaperSigning?selectedMethod:'digital';
  const [busy,setBusy]=useState(false);
  const [editingType,setEditingType]=useState(false);
- const [template,setTemplate]=useState<'residential'|'commercial'|''>(contract.template==='residential'||contract.template==='commercial'?contract.template:'');
+ const [template,setTemplate]=useState<'residential'|'commercial'|'hybered'|''>(contract.template==='residential'||contract.template==='commercial'||contract.template==='hybered'?contract.template:'');
  const [editingDetails,setEditingDetails]=useState(false);
  const [agreementFields,setAgreementFields]=useState<Agreement2027Fields|null>(()=>contract.agreement2027?.fields??null);
  const agreement=contract.agreement2027?.version==='agreement-2027'?contract.agreement2027:undefined;
- const sourceDocument=agreement?.documentLayout==='source-pdf-2027'&&(contract.template==='residential'||contract.template==='commercial');
+ const sourceDocument=!!agreement&&(contract.template==='hybered'||agreement.documentLayout==='source-pdf-2027'&&(contract.template==='residential'||contract.template==='commercial'));
  const pendingSkylightPrices=hasPendingSkylightPrices(contract.quotation);
  const canEditContract=!readOnly&&flow.stage==='contract'&&!flow.signed_at&&!flow.evidence&&!flow.accepted_at&&!flow.accepted_by&&project.sales_status==='contract_generated'&&!project.additional_openings_state;
  const canChangeType=canEditContract&&contract.template!=='unified';
  function changeMethod(next:'digital'|'hard_copy'){if(next==='hard_copy'&&!allowPaperSigning)return;setMethod(next);setConsent(false);setSignature('');setError('');}
  async function changeContractType(){
-  if(busy||editingDetails||!canChangeType||!['residential','commercial'].includes(template)||template===contract.template)return;
+  if(busy||editingDetails||!canChangeType||!['residential','commercial','hybered'].includes(template)||template===contract.template)return;
   setBusy(true);setError('');setNotice('');
   try{
    const result=await api<{flow:SalesFlow}>(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'change-contract-template',revision:flow.revision,template,confirmed:true})});
@@ -126,15 +126,16 @@ function ContractContent({projectId,project,flow,contract,payment,readOnly=false
    <h2 className="text-lg font-semibold">{term('Change contract type')}</h2>
    <p id="contract-type-help" className="mt-2 text-sm leading-6 text-slate-600">{term('Changing the contract type replaces its terms and payment schedule. Quotation prices remain unchanged. Review the new terms before signing.')}</p>
    <label className="mt-4 block text-sm font-medium">{term('Contract type')}
-    <select disabled={busy} aria-label={term('Contract type')} aria-describedby="contract-type-help" value={template} onChange={event=>setTemplate(event.target.value as 'residential'|'commercial')} className={field}>
+    <select disabled={busy} aria-label={term('Contract type')} aria-describedby="contract-type-help" value={template} onChange={event=>setTemplate(event.target.value as 'residential'|'commercial'|'hybered')} className={field}>
      {!contract.template&&<option value="">{term('Contract template')}</option>}
      <option value="residential">{term('Residential — uploaded Arabic terms')}</option>
      <option value="commercial">{term('Commercial — uploaded Arabic terms')}</option>
+     {agreement&&<option value="hybered">{term('Hybered contract')}</option>}
     </select>
    </label>
    <div className="mt-5 flex flex-wrap gap-3">
     <button type="button" disabled={busy||!template||template===contract.template} onClick={()=>void changeContractType()} className={button}>{busy?term('Saving…'):term('Save contract type')}</button>
-    <button type="button" disabled={busy} onClick={()=>{setEditingType(false);setTemplate(contract.template==='residential'||contract.template==='commercial'?contract.template:'');setError('');}} className={secondary}>{term('Cancel changes')}</button>
+    <button type="button" disabled={busy} onClick={()=>{setEditingType(false);setTemplate(contract.template==='residential'||contract.template==='commercial'||contract.template==='hybered'?contract.template:'');setError('');}} className={secondary}>{term('Cancel changes')}</button>
    </div>
   </section>}
   <div className={editingDetails?'print:hidden':undefined}><DocumentPaper>

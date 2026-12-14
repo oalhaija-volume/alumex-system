@@ -12,7 +12,7 @@ import typography from './AgreementTypography.module.css';
 export function SavedContractDocument({ contract, signedAt, evidence, documentRevision, payment }: { contract: ContractSnapshot; signedAt?: string | null; evidence?: SignedEvidence | null; documentRevision?: ContractDocumentRevision | null; payment?: ContractPaymentStatus }) {
  const { term, formatDateTime } = useI18n();
  const agreement = contract.agreement2027;
- const source = agreement?.documentLayout === 'source-pdf-2027' && (contract.template === 'residential' || contract.template === 'commercial');
+ const source = !!agreement && (contract.template === 'hybered' || agreement.documentLayout === 'source-pdf-2027' && (contract.template === 'residential' || contract.template === 'commercial'));
  return <DocumentPaper>
   {documentRevision && <p data-contract-revision-status={documentRevision.superseded_at ? 'superseded' : documentRevision.status} className="mb-4 bg-white px-3 py-2 text-center text-sm font-semibold text-slate-700 print:fixed print:inset-x-0 print:bottom-0 print:z-50 print:m-0 print:bg-white/90 print:text-[9px]">{term('Contract revision {number}', { number: documentRevision.document_revision })} · {term(documentRevision.superseded_at ? 'Superseded revision' : documentRevision.status === 'signed' ? 'Signed' : documentRevision.status === 'approved' ? 'Approved · Awaiting signature' : 'Revised copy · Awaiting approval and new signature')}</p>}
   {!source && <DocumentHeader kind="Contract" number={contract.number} createdAt={contract.createdAt}/>}

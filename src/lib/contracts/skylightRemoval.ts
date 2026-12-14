@@ -2,6 +2,7 @@ import { arabicDinarAmount } from './agreement2027Content';
 import type { AgreementPaymentStage } from './agreement2027Types';
 import type { QuoteLine, QuoteSnapshot } from '../workflow/pricing';
 import type { ContractSnapshot } from '../workflow/types';
+import { hyberedPaymentSchedules } from './hybered';
 
 function amount(value: number): number {
  if (!Number.isSafeInteger(value) || value < 0) throw new Error('The saved quotation contains an invalid amount.');
@@ -116,10 +117,15 @@ export function buildSkylightRemovalContract(source: ContractSnapshot, removedId
   const removed = new Set(removedIds);
   agreement.total = contract.quotation.total;
   agreement.amountInWords = arabicDinarAmount(agreement.total);
-  agreement.paymentSchedule = revisedPaymentStages(agreement.paymentSchedule, agreement.total);
-  if (agreement.paymentSchedules) agreement.paymentSchedules = agreement.paymentSchedules.map(schedule => ({
-   ...schedule, stages: revisedPaymentStages(schedule.stages, agreement.total),
-  }));
+  if (contract.template === 'hybered') {
+   agreement.paymentSchedule = [];
+   agreement.paymentSchedules = hyberedPaymentSchedules(contract.quotation);
+  } else {
+   agreement.paymentSchedule = revisedPaymentStages(agreement.paymentSchedule, agreement.total);
+   if (agreement.paymentSchedules) agreement.paymentSchedules = agreement.paymentSchedules.map(schedule => ({
+    ...schedule, stages: revisedPaymentStages(schedule.stages, agreement.total),
+   }));
+  }
   agreement.openingSpecifications = agreement.openingSpecifications.filter(specification => !removed.has(specification.openingId));
   agreement.fields.projectApprovalDate = '';
   agreement.fields.companyRepresentativeDate = '';

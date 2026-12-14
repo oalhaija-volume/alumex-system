@@ -133,7 +133,7 @@ for(const template of [undefined,null,'','unified','Residential','commercial_bui
  const x=setup();
  const response=await x.submit({action:'contract',...(template===undefined?{}:{template})});
  assert.equal(response.status,400);
- assert.match(response.body.error,/Choose the residential or commercial contract template/);
+ assert.match(response.body.error,/Choose a supported contract template/);
  assert.deepEqual(x.calls,[],'A missing contract type must not advance the workflow');
  assert.equal(x.reads.some(read=>['projects','clients','client_contacts','profiles','openings'].includes(read.table)),false,'Reject before preparing contract source data');
  assert.deepEqual({flow:x.stored,project:x.siteRow},x.before);

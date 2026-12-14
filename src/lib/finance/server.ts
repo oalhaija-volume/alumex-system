@@ -25,6 +25,7 @@ type FinanceRow = {
   contract_client_name: unknown;
   contract_template?: unknown;
   contract_payment_schedule?: unknown;
+  contract_payment_schedules?: unknown;
   original_total?: unknown;
   pending_added_cost?: number;
   document_revision?: number | null;
@@ -45,7 +46,7 @@ type DatabaseError = { code?: string; message?: string };
 export const financeHeaders = { 'Cache-Control': 'private, no-store' };
 export const financeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pageSize = 200;
-const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,contract_template:contract->>template,contract_payment_schedule:contract->agreement2027->paymentSchedule,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
+const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,contract_template:contract->>template,contract_payment_schedule:contract->agreement2027->paymentSchedule,contract_payment_schedules:contract->agreement2027->paymentSchedules,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
 const receiptColumns = 'project_id,amount,currency,confirmed_by,confirmed_at,contract_number,source_workflow_revision';
 const exceptionColumns = 'project_id,authorized_by,authorized_by_name,authorized_by_role,recorded_by,recorded_at,note,contract_number,source_workflow_revision';
 const requestColumns = 'id,project_id,assigned_to,assigned_to_name,assigned_to_role,requested_by,requested_at,note,amount,currency,contract_number,contract_total,source_workflow_revision,status,decided_by,decided_at,decision_note';
@@ -182,6 +183,8 @@ async function applyEffectiveContracts(admin: Admin, records: ReadonlyMap<string
       if (!contract || !Number.isFinite(contract.quotation?.total) || contract.quotation.total <= 0 || contract.quotation.currency !== row.contract_currency || !contract.number) throw new FinanceLoadError('The revised contract amount is invalid.');
       row.contract_total = contract.quotation.total;
       row.contract_payment_schedule = contract.agreement2027?.paymentSchedule;
+      row.contract_payment_schedules = contract.agreement2027?.paymentSchedules;
+      row.contract_template = contract.template;
       row.document_revision = signed.document_revision;
       if (row.contract) { row.contract = contract; row.evidence = signed.evidence; row.signed_at = signed.signed_at ?? row.signed_at; }
     }
@@ -419,7 +422,9 @@ function projectSummary(row: FinanceRow, receipt: FinanceReceipt | null, excepti
     status: request?.status === 'pending' ? 'exception_pending' : receipt ? 'received' : exception ? 'payment_deferred' : row.stage === 'operations' ? 'already_in_operations' : 'awaiting_payment', receipt, exception, exceptionRequest: request,
     balance: { originalTotal: Number.isFinite(original) && original > 0 ? original : null, addedCost: total !== null && Number.isFinite(original) ? Math.round((total - original) * 100) / 100 : 0,
       pendingAddedCost: row.pending_added_cost ?? 0, totalPaid, remainingAmount: total === null ? null : Math.round((total - totalPaid) * 100) / 100,
-      installmentCount: Array.isArray(row.contract_payment_schedule) && row.contract_payment_schedule.length ? row.contract_payment_schedule.length : row.contract_template === 'commercial' ? 4 : 2 },
+      installmentCount: row.contract_template === 'hybered' && Array.isArray(row.contract_payment_schedules)
+        ? row.contract_payment_schedules.reduce((count: number, schedule: unknown) => count + (schedule && typeof schedule === 'object' && 'stages' in schedule && Array.isArray(schedule.stages) ? schedule.stages.length : 0), 0)
+        : Array.isArray(row.contract_payment_schedule) && row.contract_payment_schedule.length ? row.contract_payment_schedule.length : row.contract_template === 'commercial' ? 4 : 2 },
   };
 }
 

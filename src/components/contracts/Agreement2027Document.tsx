@@ -9,7 +9,7 @@ import styles from './SourceAgreement2027Document.module.css';
 import typography from './AgreementTypography.module.css';
 
 export function Agreement2027Document({ contract, signedAt, evidence, payment }: { contract: ContractSnapshot; signedAt?: string | null; evidence?: SignedEvidence | null; payment?: ContractPaymentStatus }) {
- if (contract.agreement2027?.documentLayout === 'source-pdf-2027' && (contract.template === 'residential' || contract.template === 'commercial')) return <>
+ if (contract.agreement2027 && (contract.template === 'hybered' || contract.agreement2027.documentLayout === 'source-pdf-2027' && (contract.template === 'residential' || contract.template === 'commercial'))) return <>
   <SourceAgreement2027Document contract={contract} signedAt={signedAt} evidence={evidence} payment={payment} />
   <section data-agreement-section="opening-schedule" data-contract-opening-schedule className={`${styles.openingSchedule} ${typography.schedule}`}>
    <ContractPaymentSummary contract={contract} payment={payment} />

@@ -2,6 +2,7 @@ import { arabicDinarAmount, productTechnicalDescription } from './agreement2027C
 import { revisedPaymentStages } from './skylightRemoval';
 import { alumexSystemLabel, applyQuotationDiscount, hasPendingSkylightPrices, type QuoteSnapshot } from '@/lib/workflow/pricing';
 import type { ContractSnapshot } from '../workflow/types';
+import { hyberedPaymentSchedules } from './hybered';
 
 /** Append independently priced scope; executed lines and their agreed prices stay intact. */
 export function appendContractScope(source: QuoteSnapshot, additions: QuoteSnapshot, actor: string, createdAt: string): QuoteSnapshot {
@@ -39,8 +40,13 @@ export function buildScopeAdditionContract(source: ContractSnapshot, additions: 
   const agreement = contract.agreement2027;
   agreement.total = contract.quotation.total;
   agreement.amountInWords = arabicDinarAmount(agreement.total);
-  agreement.paymentSchedule = revisedPaymentStages(agreement.paymentSchedule, agreement.total);
-  if (agreement.paymentSchedules) agreement.paymentSchedules = agreement.paymentSchedules.map(schedule => ({ ...schedule, stages: revisedPaymentStages(schedule.stages, agreement.total) }));
+  if (contract.template === 'hybered') {
+   agreement.paymentSchedule = [];
+   agreement.paymentSchedules = hyberedPaymentSchedules(contract.quotation);
+  } else {
+   agreement.paymentSchedule = revisedPaymentStages(agreement.paymentSchedule, agreement.total);
+   if (agreement.paymentSchedules) agreement.paymentSchedules = agreement.paymentSchedules.map(schedule => ({ ...schedule, stages: revisedPaymentStages(schedule.stages, agreement.total) }));
+  }
   agreement.openingSpecifications.push(...additions.lines.map(line => {
    const technicalDescription = productTechnicalDescription(alumexSystemLabel(line.system.name, line.systemModel));
    return { openingId: line.opening.id, aluminumColor: '', glassColor: '', bottomFrame: '', notes: '', ...(technicalDescription ? { technicalDescription } : {}) };

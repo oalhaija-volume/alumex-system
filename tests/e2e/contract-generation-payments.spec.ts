@@ -90,7 +90,7 @@ for (const locale of ['en', 'ar'] as const) for (const clientType of ['individua
     await expect(select).toHaveValue(''); await expect(select).toHaveAttribute('required', ''); await expect(generate).toBeDisabled();
     await expect(preview).toHaveCount(0);
     await expect(delivery).toHaveCount(0);
-    await expect(select.locator('option')).toHaveText([term('Choose contract type'), term('Residential contract'), term('Commercial contract')]);
+    await expect(select.locator('option')).toHaveText([term('Choose contract type'), term('Residential contract'), term('Commercial contract'), term('Hybered contract')]);
     expect(posts).toHaveLength(0);
     // A client's individual/company classification never chooses the contract.
     const alternate = kind === 'residential' ? 'commercial' : 'residential';

@@ -88,7 +88,7 @@ function contractBlocks(contract: ContractSnapshot, products: Agreement2027Produ
     });
   }
 
-  heading(flow, 'parties-heading', 'عقد اتفاقية — تجهيز وتركيب ألمنيوم وزجاج', { 'data-agreement-section': 'parties' });
+  heading(flow, 'parties-heading', contract.template === 'hybered' ? 'عقد هجين (Hybered) — تجهيز وتركيب ألمنيوم وزجاج' : 'عقد اتفاقية — تجهيز وتركيب ألمنيوم وزجاج', { 'data-agreement-section': 'parties', ...(contract.template === 'hybered' ? { 'data-agreement-contract-type': 'hybered' } : {}) });
   paragraphs(flow, 'first-party', `الفريق الأول: ${fields.clientLegalName}\nاسم الشركة أو الجهة المنفذة للمشروع: ${fields.executingEntity}\nعنوان المشروع: ${contract.project.address ?? ''}\nوسائل تواصل معتمدة للمراسلات الرسمية:\nاتصال مباشر: ${fields.directPhone}\nواتساب: ${fields.whatsapp}\nالبريد الإلكتروني: ${fields.email}`);
   paragraphs(flow, 'second-party', 'الفريق الثاني: شركة خبراء الومكس لصناعة وتجارة الألمنيوم المحدودة\nALUMINIUM EXPERTS\nالعراق — بغداد / فرع الرصافة / كرادة / شارع مجمع المشن — فرع الكرخ / القادسية / قرب ساحة النسور\nالرقم الموحد: 6772\nالبريد الإلكتروني: INFO@ALUMEXIQ.COM');
   const created = new Date(contract.createdAt);
@@ -106,6 +106,9 @@ function contractBlocks(contract: ContractSnapshot, products: Agreement2027Produ
       const schedules = agreement.paymentSchedules ?? [{ id: contract.template ?? 'residential', label: 'جدول الدفعات', stages: agreement.paymentSchedule }];
       (pendingPrices ? [] : schedules).forEach((schedule, scheduleIndex) => {
         heading(flow, `payments-${scheduleIndex}`, schedule.label, { 'data-agreement-section': 'payments', 'data-payment-schedule': schedule.id });
+        if (contract.template === 'hybered' && 'subtotal' in schedule && typeof schedule.subtotal === 'number') {
+          paragraphs(flow, `payments-${scheduleIndex}-subtotal`, `القيمة المخصصة لهذه الأعمال: ${number(schedule.subtotal)} دينار عراقي. تطبق نسب هذا الجدول على هذه القيمة فقط.`, { 'data-payment-scope-subtotal': schedule.id, 'data-subtotal': schedule.subtotal });
+        }
         schedule.stages.forEach((stage, stageIndex) => {
           const chunks = splitContractParagraph(stage.trigger);
           add(flow, `payment-${scheduleIndex}-${stageIndex}`, <section className={styles.table} data-contract-type-role="table" data-payment-stage={stage.id}>

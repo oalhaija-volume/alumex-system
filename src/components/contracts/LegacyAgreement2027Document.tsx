@@ -8,7 +8,8 @@ import { alumexSystemLabel } from '@/lib/workflow/alumexModels';
 import { agreementApprovalRoles, type Agreement2027Snapshot, type AgreementApprovalRole } from '@/lib/contracts/agreement2027Types';
 import { contractDeliverySummary } from '@/lib/contracts/deliveryDuration';
 import { OpeningSchedule } from '@/components/workflow/CommercialDocument';
-import { hasPendingSkylightPrices } from '@/lib/workflow/pricing';
+import { hasPendingContractValues } from '@/lib/contracts/pendingValues';
+import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
 import typography from './AgreementTypography.module.css';
 
 const approvalLabels: Record<AgreementApprovalRole, string> = { salesEngineer: 'مهندس المبيعات', salesManager: 'مدير المبيعات', operationsManager: 'مدير العمليات', projectsManager: 'مدير المشاريع', projectEngineer: 'مهندس المشروع' };
@@ -30,7 +31,7 @@ function Notes({ label, text }: { label: string; text: string }) { return <div c
 function Handover({ contract, agreement, signedAt, payment }: { contract: ContractSnapshot; agreement: Agreement2027Snapshot; signedAt?: string | null; payment?: ContractPaymentStatus }) {
  const fields = agreement.fields;
  const receipt = confirmedContractPayment(contract, payment);
- const pending = hasPendingSkylightPrices(contract.quotation);
+ const pending = hasPendingContractValues(contract.quotation);
  const total = pending ? agreement.total > 0 ? `${money(agreement.total)} + TBD` : 'TBD' : money(agreement.total);
  const names = [...contract.quotation.lines.map(line => line.system.name), ...(contract.quotation.additionalItems ?? []).map(item => item.name)].join(' ').toLowerCase();
  const contents: [string, boolean][] = [
@@ -79,12 +80,13 @@ function Parties({ contract, agreement }: { contract: ContractSnapshot; agreemen
 }
 
 function Payments({ agreement, contract }: { agreement: Agreement2027Snapshot; contract: ContractSnapshot }) {
- const pending = hasPendingSkylightPrices(contract.quotation);
+ const pending = hasPendingContractValues(contract.quotation);
+ const pendingQuantities = hasPendingQuantityItems(contract.quotation);
  const total = pending ? agreement.total > 0 ? `${money(agreement.total)} + TBD` : 'TBD' : money(agreement.total);
  const schedules = agreement.paymentSchedules ?? [{ id: 'legacy', label: 'جدول الدفعات', stages: agreement.paymentSchedule }];
  return <section data-agreement-section="payments" className="my-5 space-y-4 rounded border border-slate-300 p-3 sm:p-4">
-  <p className="font-semibold">قيمة العقد حسب عرض السعر المعتمد: <bdi>{total}</bdi></p><p className="leading-8">{pending ? 'قيمة مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة.' : agreement.amountInWords}</p>
-  {pending && <p data-payment-pending>TBD — يُحدد جدول الدفعات بعد تسعير جميع السكاي لايت.</p>}
+  <p className="font-semibold">قيمة العقد حسب عرض السعر المعتمد: <bdi>{total}</bdi></p><p className="leading-8">{pending ? pendingQuantities ? 'قيمة مؤقتة؛ البنود ذات الكميات أو الأسعار المحددة بـ TBD غير مشمولة بالمبلغ المعروف.' : 'قيمة مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة.' : agreement.amountInWords}</p>
+  {pending && <p data-payment-pending>{pendingQuantities ? 'TBD — يُحدد جدول الدفعات بعد استكمال جميع الكميات والأسعار.' : 'TBD — يُحدد جدول الدفعات بعد تسعير جميع السكاي لايت.'}</p>}
   {agreement.paymentSchedules&&<p className="text-sm leading-8">يتضمن العقد جدولَي الدفعات السكنية والتجارية، وتُستحق الدفعات وفق الشروط المنطبقة على المشروع.</p>}
   {(pending ? [] : schedules).map(schedule => <div key={schedule.id} data-payment-schedule={schedule.id} className="max-w-full overflow-x-auto print:overflow-visible"><table className="w-full min-w-[500px] table-fixed border-collapse text-xs print:min-w-0"><caption className="mb-2 text-right text-sm font-semibold">{schedule.label}</caption><thead><tr>{['الدفعة', 'النسبة', 'المبلغ — دينار عراقي', 'موعد الاستحقاق'].map(label => <th key={label} className="border border-slate-300 bg-slate-100 p-2 text-right">{label}</th>)}</tr></thead><tbody>{schedule.stages.map(stage => <tr key={stage.id} data-payment-stage={stage.id}><th scope="row" className="border border-slate-300 p-2 text-right font-medium">{stage.label}</th><td className="border border-slate-300 p-2"><bdi>{stage.percent}%</bdi></td><td className="border border-slate-300 p-2"><bdi>{money(stage.amount)}</bdi></td><td className="border border-slate-300 p-2 leading-6">{stage.trigger}</td></tr>)}</tbody></table></div>)}
   <p className="text-xs leading-7">مبلغ العقد قابل للنقصان أو الزيادة وفق الفاتورة النهائية للأعمال المنفذة وذرعة واقع الحال، حسب أحكام العقد.</p>

@@ -1,6 +1,7 @@
 import type { Charge, QuoteSnapshot } from '../workflow/pricing';
 import { isCurtainWallArch, isPushout } from '../workflow/catalogRules';
 import { agreement2027PaymentSchedule } from './agreement2027Content';
+import { pendingQuantityItemsForQuote } from '../quotations/pendingQuantities';
 import type { AgreementPaymentSchedule, AgreementPaymentStage } from './agreement2027Types';
 
 export type HyberedPaymentSubtotals = {
@@ -34,10 +35,12 @@ function chargeAmount(charge: Charge, pending = false): bigint {
 /** The entire curtain-wall line includes its glass and accessories exactly once. */
 export function hyberedPaymentSubtotals(quotation: QuoteSnapshot): HyberedPaymentSubtotals {
  if (!quotation || typeof quotation !== 'object' || quotation.currency !== 'IQD' || !Array.isArray(quotation.lines)
-   || quotation.additionalItems !== undefined && !Array.isArray(quotation.additionalItems)
-   || quotation.pendingQuantityItems !== undefined && (!Array.isArray(quotation.pendingQuantityItems) || quotation.pendingQuantityItems.length > 0)) {
+   || quotation.additionalItems !== undefined && !Array.isArray(quotation.additionalItems)) {
   throw invalid();
  }
+ // Unknown service quantities have no known amount to allocate to either scope.
+ // Validate their canonical metadata before calculating the saved known subtotal.
+ try { pendingQuantityItemsForQuote(quotation); } catch { throw invalid(); }
  const total = amount(quotation.total);
  let residential = BigInt(0), commercial = BigInt(0);
  for (const line of quotation.lines) {

@@ -2,12 +2,20 @@
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { agreement2027PaymentSchedule } from '@/lib/contracts/agreement2027Content';
 import { hyberedPaymentSchedules } from '@/lib/contracts/hybered';
+import { hasPendingContractValues } from '@/lib/contracts/pendingValues';
 import type { QuoteSnapshot } from '@/lib/workflow/pricing';
 import type { AgreementPaymentStage } from '@/lib/contracts/agreement2027Types';
 
 export function ContractPaymentPreview({total,kind,quotation}:{total:number;kind:'residential'|'commercial'|'hybered';quotation?:QuoteSnapshot}) {
  const {term,formatMoney,formatNumber}=useI18n();
  if(kind==='hybered'&&(!quotation||quotation.total!==total))throw new Error('Quotation details are required for the Hybered payment schedule.');
+ if(hasPendingContractValues(quotation))return <section aria-label={term('Payment schedule preview')} data-payment-pending="true" className="space-y-4 rounded-md border border-slate-200 bg-slate-50 p-4 sm:p-5">
+  <div className="flex flex-wrap items-baseline justify-between gap-3">
+   <h3 className="font-semibold text-slate-900">{term('Payment schedule preview')}</h3>
+   <p className="text-sm text-slate-600">{term('Approved quotation total')}: <strong className="text-slate-900"><bdi>{total>0?`${formatMoney(total)} + TBD`:'TBD'}</bdi></strong></p>
+  </div>
+  <p className="text-sm leading-6 text-slate-600">{term('The contract can be created with TBD quantities or prices. The total and payment amounts remain provisional until they are finalized.')}</p>
+ </section>;
  const schedules=kind==='hybered'?hyberedPaymentSchedules(quotation!):null;
  const stages=kind==='hybered'?[]:agreement2027PaymentSchedule(total,kind);
  const fullAdvance=kind==='commercial'&&stages.length===1&&stages[0].percent===100;

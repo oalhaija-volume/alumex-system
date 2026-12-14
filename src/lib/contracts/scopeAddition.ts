@@ -3,10 +3,13 @@ import { revisedPaymentStages } from './skylightRemoval';
 import { alumexSystemLabel, applyQuotationDiscount, hasPendingSkylightPrices, type QuoteSnapshot } from '@/lib/workflow/pricing';
 import type { ContractSnapshot } from '../workflow/types';
 import { hyberedPaymentSchedules } from './hybered';
+import { pendingQuantityItemsForQuote } from '../quotations/pendingQuantities';
 
 /** Append independently priced scope; executed lines and their agreed prices stay intact. */
 export function appendContractScope(source: QuoteSnapshot, additions: QuoteSnapshot, actor: string, createdAt: string): QuoteSnapshot {
  if (!actor || !Number.isFinite(Date.parse(createdAt))) throw new Error('Enter valid revision preparation details.');
+ pendingQuantityItemsForQuote(source);
+ if (pendingQuantityItemsForQuote(additions).length) throw new Error('Enter quantities for added services before creating the contract revision.');
  if (hasPendingSkylightPrices(additions)) throw new Error('Complete all added skylight prices before creating the contract revision.');
  const existingIds = new Set(source.lines.map(line => line.opening.id));
  if (existingIds.size !== source.lines.length || additions.lines.some(line => existingIds.has(line.opening.id))

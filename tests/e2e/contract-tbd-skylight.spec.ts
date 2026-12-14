@@ -38,8 +38,8 @@ test.beforeAll(async () => {
   }, (error: Error | null, stats: Stats) => error ? reject(error) : stats.hasErrors() ? reject(new Error(stats.toString({ all: false, errors: true }))) : accept()));
 });
 
-for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) {
-  test(`${locale}: ${allTbd ? 'Sales Manager digitally' : 'Indoor Sales on paper'} signs the original contract while skylight remains TBD`, async ({ page, context, request }) => {
+for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) for (const quantityTbd of [false, true]) {
+  test(`${locale}: ${allTbd ? 'Sales Manager digitally' : 'Indoor Sales on paper'} signs the original contract with price TBD${quantityTbd ? ' and quantity TBD' : ''}`, async ({ page, context, request }) => {
     const actor = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', name: 'Sales employee', role: allTbd ? 'Sales Manager' : 'Indoor Sales', branch: 'Karkh' };
     const paperSigning = actor.role === 'Indoor Sales';
     const signer = 'TBD contract client signer';
@@ -50,7 +50,9 @@ for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) 
     const catalog: CatalogItem[] = [{ id: 'system', name: 'Alumex System', category: 'aluminum_system', unit: 'sqm', unit_price: 500000, is_active: true }];
     const openings = allTbd ? [skylight] : [window, skylight];
     const choices = openings.map(opening => ({ openingId: opening.id, systemId: opening.opening_type === 'Skylight' ? '' : 'system', glassId: '', extras: [] }));
-    const quotation = { ...priceQuotation(openings, choices, catalog, actor.id), version: 2, createdAt: '2026-12-07T09:00:00Z' };
+    const quotation = { ...priceQuotation(openings, choices, catalog, actor.id), version: 2, createdAt: '2026-12-07T09:00:00Z',
+      ...(quantityTbd ? { pendingQuantityItems: [{ id: '3b0deb11-c9fe-4c2b-874f-e6af96408508', name: 'اعمال هيكل وتركيب',
+        unit: 'sqm' as const, rate: 70000, quantity: null, total: null, quantityPending: true as const }] } : {}) };
     const savedQuotation = structuredClone(quotation);
     const client = { name: 'Pending skylight client', mobile: '07700000000', client_type: 'individual' };
     const project = { id: projectId, project_name: 'TBD contract fixture', project_number: 'PRJ-TBD-CONTRACT', address: 'Saved project address', branch: 'Karkh' as const, sales_status: 'quotation_approved', structure_readiness: 'ready', created_by: actor.id, registeredBy: actor.name, created_at: '2026-12-07T08:00:00Z', updated_at: '2026-12-07T09:00:00Z' };
@@ -68,7 +70,7 @@ for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) 
       if (url.pathname === endpoint && req.method() === 'POST') {
         const body = req.postDataJSON();
         if (body.action === 'contract') {
-          assert.deepEqual(body, { action: 'contract', revision: 3, template: 'commercial' });
+          assert.deepEqual(body, { action: 'contract', revision: 3, template: 'commercial', deliveryDays: 60 });
           const fields = emptyAgreement2027Fields(); fields.clientLegalName = client.name;
           const contract: ContractSnapshot = { number: 'KAR-PRJ-TBD-CONTRACT-1', createdAt: '2026-12-07T10:00:00Z', createdBy: actor.id, template: 'commercial', branch: 'Karkh', client: structuredClone(client), project: { name: project.project_name, number: project.project_number, address: project.address, branch: project.branch }, quotation: structuredClone(flow.quotation), terms: agreement2027Terms('commercial'), agreement2027: buildAgreement2027Snapshot(flow.quotation, 'commercial', fields) };
           flow = { ...flow, revision: 4, stage: 'contract', contract }; project.sales_status = 'contract_generated'; posts.push(body);
@@ -103,7 +105,11 @@ for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) 
     await expect(generation).toContainText(term(generationMessage));
     await generation.getByRole('combobox', { name: term('Contract type'), exact: true }).selectOption('commercial');
     await expect(generate).toBeEnabled();
-    await expect(generation.getByRole('region', { name: term('Payment schedule preview'), exact: true })).toHaveCount(0);
+    const paymentPreview = generation.getByRole('region', { name: term('Payment schedule preview'), exact: true });
+    await expect(paymentPreview).toBeVisible();
+    await expect(paymentPreview).toContainText('TBD');
+    await expect(paymentPreview).toContainText(term('The contract can be created with TBD quantities or prices. The total and payment amounts remain provisional until they are finalized.'));
+    await expect(paymentPreview.locator('[data-contract-payment-stage],[data-payment-schedule]')).toHaveCount(0);
     await generate.click();
     await expect(page.getByRole('link', { name: term('Open contract →'), exact: true })).toBeVisible();
     expect(posts).toHaveLength(1); expect(flow.contract?.quotation).toEqual(savedQuotation);
@@ -117,7 +123,18 @@ for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) 
     await expect(page.locator('[data-agreement-field="contractValue"]')).toContainText(allTbd ? 'TBD' : '500,000 + TBD');
     await expect(page.locator('[data-payment-pending]')).toContainText('TBD');
     await expect(page.locator('[data-payment-stage]')).toHaveCount(0);
-    await expect(page.locator('[data-agreement-product-text]').filter({ hasText: 'TBD' })).toHaveCount(1);
+    const pendingProductCount = await page.locator('[data-agreement-product-text]').filter({ hasText: 'TBD' })
+      .evaluateAll(nodes => new Set(nodes.map(node => node.getAttribute('data-agreement-product-text'))).size);
+    expect(pendingProductCount).toBe(quantityTbd ? 2 : 1);
+    if (quantityTbd) {
+      const service = page.locator('[data-agreement-product]').filter({ hasText: 'اعمال هيكل وتركيب' });
+      await expect(service).toHaveCount(1);
+      const productId = await service.getAttribute('data-agreement-product');
+      const serviceText = await page.locator('[data-agreement-product-text]').evaluateAll((nodes, id) =>
+        nodes.filter(node => node.getAttribute('data-agreement-product-text') === id).map(node => node.textContent).join(' '), productId);
+      expect(serviceText).toContain('الكمية: TBD'); expect(serviceText).toContain('المبلغ: TBD'); expect(serviceText).toContain('70,000');
+      expect(flow.contract?.quotation.pendingQuantityItems?.[0]).toMatchObject({ quantity: null, total: null, rate: 70000 });
+    }
     await expect(page.locator('[data-price-pending="true"]')).toContainText('TBD');
     await expect(page.locator('.document-total')).toContainText(allTbd ? 'TBD' : '500,000');
     expect(await page.locator('.commercial-document').textContent()).not.toContain('فقط صفر دينار عراقي لا غير');

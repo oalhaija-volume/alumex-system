@@ -118,7 +118,7 @@ function contractFixture(withPending) {
   contract: null, signed_at: null, evidence: null, accepted_at: null, accepted_by: null };
  const admin = {
   from(table) {
-   assert.equal(table, 'sales_workflows', 'The pending guard must run before loading agreement details');
+   assert.equal(table, 'sales_workflows', 'The approved quotation comes from the saved workflow');
    return { select() { return this; }, eq() { return this; }, async maybeSingle() { return { data: stored, error: null }; } };
   },
   async rpc(name, args) { rpcCalls.push({ name, args }); return { data: { ...stored, stage: 'contract' }, error: null }; },
@@ -140,13 +140,15 @@ function contractFixture(withPending) {
  return { stored, documentCalls, rpcCalls, post };
 }
 
-test('contract generation refuses a pending service quantity before numbering, agreement preparation or writes', async () => {
+test('contract generation retains a pending service quantity while preparing the approved contract', async () => {
  const fixture = contractFixture(true), before = structuredClone(fixture.stored);
  const result = await fixture.post();
- assert.equal(result.status, 400);
- assert.match(result.body.error, /TBD service quantities/);
- assert.deepEqual(fixture.documentCalls, []);
- assert.deepEqual(fixture.rpcCalls, []);
+ assert.equal(result.status, 200);
+ assert.deepEqual(fixture.documentCalls, ['number', 'snapshot', 'terms']);
+ assert.equal(fixture.rpcCalls.length, 1);
+ assert.equal(fixture.rpcCalls[0].name, 'advance_sales_flow');
+ assert.equal(fixture.rpcCalls[0].args.p_action, 'contract');
+ assert.deepEqual(fixture.stored.quotation.pendingQuantityItems, [pending()]);
  assert.deepEqual(fixture.stored, before);
 });
 

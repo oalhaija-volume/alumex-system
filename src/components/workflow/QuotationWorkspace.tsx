@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { applyQuotationDiscount,hasPendingSkylightPrices,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { otherSystemsQuotation, separateSkylightSalesQuotation } from '@/lib/skylight-workflow/salesQuotation';
 import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
+import { hasPendingContractValues } from '@/lib/contracts/pendingValues';
 import { contractReferenceCopy, documentReferenceCopy, projectDocumentReference } from '@/lib/projects/sharedReference';
 import { StandaloneItems } from './StandaloneItems';
 import { CurtainWallGlassTypeField } from './CurtainWallGlassTypeField';
@@ -509,9 +510,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
       {deliveryDaysTouched&&invalidDeliveryDays&&<p id={`contract-delivery-error-${projectId}`} role="alert" className="text-sm text-red-700">{term('Enter a positive whole number of delivery days.')}</p>}
      </div>}
      {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p>}
-     {hasPendingQuantityItems(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('Enter the TBD service quantities before generating a contract.')}</p>}
-     {template&&!hasPendingSkylightPrices(flow.quotation)&&!hasPendingQuantityItems(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template} quotation={flow.quotation}/>}
-     <button disabled={busy||!!pricePreview||discountChanged||!template||invalidDeliveryDays||hasPendingQuantityItems(flow.quotation)} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
+     {!template&&hasPendingContractValues(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('The contract can be created with TBD quantities or prices. The total and payment amounts remain provisional until they are finalized.')}</p>}
+     {template&&<ContractPaymentPreview total={flow.quotation.total} kind={template} quotation={flow.quotation}/>}
+     <button disabled={busy||!!pricePreview||discountChanged||!template||invalidDeliveryDays} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
     </section>}
     {!editing&&!busy&&!pricePreview&&!discountChanged&&flow.contract&&<Link href={`/contract/${projectId}`} className={button}>{term("Open contract →")}</Link>}
    </div>

@@ -8,7 +8,7 @@ export type PendingQuantityItem = {
  quantityPending: true;
 };
 
-type PendingQuantityQuote = { pendingQuantityItems?: unknown };
+type PendingQuantityQuote = { pendingQuantityItems?: unknown; additionalItems?: unknown };
 type NextQuantityQuote = { pendingQuantityItems?: PendingQuantityItem[]; additionalItems?: readonly unknown[] };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const fields = ['id', 'name', 'unit', 'rate', 'quantity', 'total', 'quantityPending'];
@@ -38,6 +38,19 @@ export function normalizePendingQuantityItems(input: unknown): PendingQuantityIt
 
 export function hasPendingQuantityItems(quote: PendingQuantityQuote | null | undefined): boolean {
  return normalizePendingQuantityItems(quote?.pendingQuantityItems).length > 0;
+}
+
+/** A final snapshot cannot price a service and also leave its quantity pending. */
+export function pendingQuantityItemsForQuote(quote: PendingQuantityQuote | null | undefined): PendingQuantityItem[] {
+ const pending = normalizePendingQuantityItems(quote?.pendingQuantityItems);
+ if (quote?.additionalItems !== undefined && !Array.isArray(quote.additionalItems)) throw invalid();
+ const additional: unknown[] = Array.isArray(quote?.additionalItems) ? quote.additionalItems : [];
+ if (pending.some(item => additional.some(value => value && typeof value === 'object' && !Array.isArray(value)
+   && typeof (value as Record<string, unknown>).id === 'string'
+   && ((value as Record<string, unknown>).id as string).toLowerCase() === item.id))) {
+  throw new Error('Enter each service either with a priced quantity or with a pending quantity.');
+ }
+ return pending;
 }
 
 function resolvesQuantity(value: unknown, id: string): boolean {

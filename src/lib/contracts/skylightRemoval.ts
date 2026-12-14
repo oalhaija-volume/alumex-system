@@ -3,6 +3,7 @@ import type { AgreementPaymentStage } from './agreement2027Types';
 import type { QuoteLine, QuoteSnapshot } from '../workflow/pricing';
 import type { ContractSnapshot } from '../workflow/types';
 import { hyberedPaymentSchedules } from './hybered';
+import { pendingQuantityItemsForQuote } from '../quotations/pendingQuantities';
 
 function amount(value: number): number {
  if (!Number.isSafeInteger(value) || value < 0) throw new Error('The saved quotation contains an invalid amount.');
@@ -38,6 +39,7 @@ function removalIds(source: QuoteSnapshot, removedIds: string[]): Set<string> {
 
 /** Remove saved scope without applying current catalog prices or changing the measured baseline. */
 export function revisedSkylightQuotation(source: QuoteSnapshot, removedIds: string[], actor: string, createdAt: string): QuoteSnapshot {
+ pendingQuantityItemsForQuote(source);
  if (source.excludedOpeningIds !== undefined && (!Array.isArray(source.excludedOpeningIds)
   || source.excludedOpeningIds.some(id => typeof id !== 'string')
   || new Set(source.excludedOpeningIds).size !== source.excludedOpeningIds.length)) {

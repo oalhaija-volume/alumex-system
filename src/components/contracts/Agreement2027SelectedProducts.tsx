@@ -35,7 +35,8 @@ export function agreement2027ProductCards(products: Agreement2027Product[], maxi
   const headingHeight = Math.max(1, Math.ceil(product.name.length * 12.5 * 1.1 / (width - 12))) * 16 + 6;
   const rates = [...product.rates.map(number), ...(product.pricePending ? ['TBD'] : [])];
   const rateCaption = 'سعر ' + (unitLabels[product.unit] ?? product.unit) + ': ' + rates.join(' / ') + ' دينار عراقي.';
-  const rows = [...product.technicalDescriptions, ...product.details, rateCaption].flatMap(wrap);
+  const pendingQuantityDetails = product.quantityPending ? ['الكمية: TBD ' + (unitLabels[product.unit] ?? product.unit) + '.', 'المبلغ: TBD دينار عراقي.'] : [];
+  const rows = [...product.technicalDescriptions, ...product.details, ...pendingQuantityDetails, rateCaption].flatMap(wrap);
   const maximumRows = Math.max(1, Math.floor((minimumPageHeight - headingHeight - gap) / rowHeight));
   const parts: ProductCard[] = [];
   for (let start = 0; start < rows.length; start += maximumRows) {

@@ -1,7 +1,8 @@
 "use client";
 import type { ContractPaymentStatus } from '@/lib/contracts/paymentReceipt';
 import type { ContractSnapshot } from '@/lib/workflow/types';
-import { hasPendingSkylightPrices } from '@/lib/workflow/pricing';
+import { hasPendingContractValues } from '@/lib/contracts/pendingValues';
+import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
 
 const number = (value: number) => new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(value);
 
@@ -29,7 +30,8 @@ export function ContractPaymentSummary({ contract, payment }: { contract: Contra
  const totalPaid = receipt && Number.isFinite(payment?.totalPaid) && payment!.totalPaid! >= receipt.amount ? payment!.totalPaid! : receipt?.amount ?? null;
  const historical = totalPaid !== null && (totalPaid > contract.quotation.total || !!payment?.effectiveContractNumber && payment.effectiveContractNumber !== contract.number);
  const balance = totalPaid !== null && !historical ? Number((contract.quotation.total - totalPaid).toFixed(2)) : null;
- const pending = hasPendingSkylightPrices(contract.quotation);
+ const pending = hasPendingContractValues(contract.quotation);
+ const pendingQuantities = hasPendingQuantityItems(contract.quotation);
  const hybered = contract.template === 'hybered';
  const signingAmount = hybered ? schedules.reduce((sum, schedule) => sum + (schedule.stages.find(stage => stage.id === 'signing')?.amount ?? 0), 0) : null;
  const total = pending ? contract.quotation.total > 0 ? `${money(contract.quotation.total)} + TBD` : 'TBD' : money(contract.quotation.total);
@@ -38,7 +40,7 @@ export function ContractPaymentSummary({ contract, payment }: { contract: Contra
   <p className="mb-3">رقم العقد: <bdi>{contract.number}</bdi></p>
   <dl className="grid gap-3 sm:grid-cols-2">
    <div><dt className="font-semibold">قيمة العقد الإجمالية</dt><dd><bdi>{total}</bdi></dd></div>
-   <div><dt className="font-semibold">الدفعة المقدمة المتفق عليها والمستحقة عند توقيع العقد</dt><dd data-contract-payment-value="agreed-amount">{pending ? 'TBD — تُحدد الدفعات بعد تسعير جميع السكاي لايت' : schedules.length ? schedules.map(schedule => {
+   <div><dt className="font-semibold">الدفعة المقدمة المتفق عليها والمستحقة عند توقيع العقد</dt><dd data-contract-payment-value="agreed-amount">{pending ? pendingQuantities ? 'TBD — تُحدد الدفعات بعد استكمال جميع الكميات والأسعار' : 'TBD — تُحدد الدفعات بعد تسعير جميع السكاي لايت' : schedules.length ? schedules.map(schedule => {
     const advance = schedule.stages.find(stage => stage.id === 'signing') ?? schedule.stages[0];
     return <p key={schedule.id} data-contract-signing-scope={hybered ? schedule.id : undefined}>{schedule.label && `${schedule.label}: `}{advance ? <><bdi>{number(advance.percent)}%</bdi>{hybered && 'subtotal' in schedule && typeof schedule.subtotal === 'number' && <> من <bdi>{money(schedule.subtotal)}</bdi></>} — <bdi>{money(advance.amount)}</bdi> مستحقة</> : 'حسب شروط العقد'}</p>;
    }) : 'حسب شروط العقد'}</dd></div>

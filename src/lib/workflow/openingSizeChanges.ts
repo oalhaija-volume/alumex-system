@@ -75,7 +75,7 @@ export function applyOpeningSizeChanges(openings:MeasuredOpening[],changes:Openi
 // A size correction changes charge quantities. Keep saved rates for the same
 // selected products; explicit system and motor price edits still take effect.
 export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices:OpeningChoice[],catalog:CatalogItem[],actor:string,additionalItems:AdditionalChoice[]=[],discountPercent:unknown=0,savedSnapshot?:QuoteSnapshot,changes:OpeningSizeChange[]=[],pricingPolicy:QuotationPricingPolicy|undefined=savedSnapshot?.pricingPolicy):QuoteSnapshot {
- const quotation=priceQuotation(openings,choices,catalog,actor,additionalItems,discountPercent,pricingPolicy);
+ const quotation=priceQuotation(openings,choices,catalog,actor,additionalItems,discountPercent,pricingPolicy,savedSnapshot?.pendingQuantityItems);
  if(!savedSnapshot||!changes.length)return preservePendingQuantityItems(savedSnapshot,quotation);
  const affected=new Map(changes.flatMap(change=>[[change.openingId,change.openingId],...(change.splitOpeningId?[[change.splitOpeningId,change.openingId]]:[])] as [string,string][]));
  for(const line of quotation.lines){

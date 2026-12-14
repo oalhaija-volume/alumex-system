@@ -1,7 +1,7 @@
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { OpeningSizeChange } from './openingSizeChanges';
 import type { CatalogSpecificationSelection } from '../quotations/catalogSpecificationSelection';
-import type { PendingQuantityItem } from '../quotations/pendingQuantities';
+import { normalizePendingQuantityItems, pendingQuantityItemsForQuote, preservePendingQuantityItems, type PendingQuantityItem } from '../quotations/pendingQuantities';
 import { referenceCopyNumber, SHARED_REFERENCE_SCHEME } from '../projects/sharedReference';
 import { catalogKind, compatibleAddon, compatibleGlass, isAvailable, isCurtainWall, isCurtainWallArch, isLouver, isPushout, isRollerShutter, isShutterBox, normalizeCatalogItem } from './catalogRules';
 import { alumexSystemLabel, validateAlumexSystemModel, type AlumexSystemModel } from './alumexModels';
@@ -22,11 +22,12 @@ export type QuoteSnapshot = {referenceCopy?:number;pendingQuantityItems?:Pending
 // Reconstructing the subtotal also makes removal and repeated edits non-stacking.
 export function applyQuotationDiscount(snapshot:QuoteSnapshot,discountPercent:unknown=0):QuoteSnapshot {
  if(discountPercent!==0&&discountPercent!==5)throw new Error('Choose either no discount or the 5% quotation discount.');
+ const pendingQuantities=pendingQuantityItemsForQuote(snapshot);
  const charges=[...snapshot.lines.flatMap(line=>[line.system,...(line.glass?[line.glass]:[]),...line.extras]),...(snapshot.additionalItems??[]).flatMap(item=>[item,...(item.extras??[])])];
  const pending=new Set(snapshot.lines.filter(line=>isPendingSkylightCharge(line.system,line.opening)&&line.glass===null&&line.extras.length===0&&line.total===0).map(line=>line.system));
  if(charges.some(charge=>!Number.isSafeInteger(charge.total)||(charge.pricePending!==undefined?!pending.has(charge):charge.total<=0)))throw new Error('Invalid quotation amount.');
  const subtotal=charges.reduce((sum,charge)=>sum+charge.total,0);
- if(!Number.isSafeInteger(subtotal)||subtotal<0||subtotal===0&&pending.size===0)throw new Error('Add a measured opening, facade service or standalone product before quoting.');
+ if(!Number.isSafeInteger(subtotal)||subtotal<0||subtotal===0&&pending.size===0&&pendingQuantities.length===0)throw new Error('Add a measured opening, facade service or standalone product before quoting.');
  const quotation=structuredClone(snapshot);
  delete quotation.discount;
  quotation.total=subtotal;
@@ -382,6 +383,7 @@ export function hasPendingSkylightPrices(snapshot:SkylightPriceSnapshot):boolean
 // saved quantities and the recorded measurements unchanged.
 export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[],actor:string):QuoteSnapshot {
  normalizeQuotationPricingPolicy(snapshot.pricingPolicy);
+ const pendingQuantities=pendingQuantityItemsForQuote(snapshot);
  const catalog=rawCatalog.map(normalizeCatalogItem);
  const quotation=structuredClone(snapshot);
  const refresh=<T extends Charge>(charge:T,opening?:MeasuredOpening):T=>{
@@ -446,7 +448,7 @@ export function repriceQuotation(snapshot:QuoteSnapshot,rawCatalog:CatalogItem[]
   return {...refresh(item),...(item.extras?{extras:item.extras.map(extra=>isCurtainWallArchCharge(extra)?refreshArch(extra,isCurtainWall(item),1,item.extras!):refresh(extra))}:{})};
  });
  quotation.total=quotation.lines.reduce((sum,line)=>sum+line.total,0)+(quotation.additionalItems??[]).reduce((sum,item)=>sum+item.total+(item.extras??[]).reduce((extraSum,extra)=>extraSum+extra.total,0),0);
- if(!Number.isSafeInteger(quotation.total)||quotation.total<0||quotation.total===0&&!hasPendingSkylightPrices(quotation))throw new Error('Add a measured opening, facade service or standalone product before quoting.');
+ if(!Number.isSafeInteger(quotation.total)||quotation.total<0||quotation.total===0&&!hasPendingSkylightPrices(quotation)&&pendingQuantities.length===0)throw new Error('Add a measured opening, facade service or standalone product before quoting.');
  quotation.createdAt=new Date().toISOString();
  quotation.preparedBy=actor;
  return applyQuotationDiscount(quotation,snapshot.discount?.percent??0);
@@ -490,7 +492,8 @@ function priceExtras(extras:ExtraChoice[],allowed:CatalogItem[],catalog:CatalogI
   return shutter?[charge,rollerShutterMotorCharge(product.id,extra.motorPrice,openingQuantity)]:[charge];
  });
 }
-export function priceQuotation(openings:MeasuredOpening[],choices:OpeningChoice[],rawCatalog:CatalogItem[],actor:string,additionalItems:AdditionalChoice[]=[],discountPercent:unknown=0,policy?:QuotationPricingPolicy):QuoteSnapshot {
+export function priceQuotation(openings:MeasuredOpening[],choices:OpeningChoice[],rawCatalog:CatalogItem[],actor:string,additionalItems:AdditionalChoice[]=[],discountPercent:unknown=0,policy?:QuotationPricingPolicy,pendingQuantityItems:readonly PendingQuantityItem[]=[]):QuoteSnapshot {
+ const pendingQuantities=normalizePendingQuantityItems(pendingQuantityItems);
  const pricingPolicy=normalizeQuotationPricingPolicy(policy);
  const catalog=rawCatalog.map(normalizeCatalogItem);
  const measured=quotableOpenings(openings);
@@ -539,6 +542,7 @@ export function priceQuotation(openings:MeasuredOpening[],choices:OpeningChoice[
   return {...base,...(totalArea?{areaInput:'total' as const}:{}),...(glassType!==undefined?{curtainWallGlassType:glassType}:{}),...(catalogKind(product)==='addon'?{projectAddon:true as const}:{}),...(facade&&!totalArea?{measurements:item.measurements!.map(s=>({label:s.label.trim(),width:s.width,height:s.height,quantity:s.quantity}))}:{}),...(extras.length?{extras}:{} )};
  });
  const total=lines.reduce((sum,line)=>sum+line.total,0)+additional.reduce((sum,item)=>sum+item.total+(item.extras?.reduce((s,e)=>s+e.total,0)??0),0);
- if(!Number.isSafeInteger(total)||total<0||total===0&&!hasPendingSkylightPrices({lines}))throw new Error('Add a measured opening, facade service or standalone product before quoting.');
- return applyQuotationDiscount({...(pricingPolicy?{pricingPolicy}:{}),lines,additionalItems:additional,...(openings.some(o=>o.opening_type==='Facade')?{facadeMeasurements:openings.filter(o=>o.opening_type==='Facade')}:{ }),total,currency:'IQD',createdAt:new Date().toISOString(),preparedBy:actor},discountPercent);
+ if(!Number.isSafeInteger(total)||total<0||total===0&&!hasPendingSkylightPrices({lines})&&pendingQuantities.length===0)throw new Error('Add a measured opening, facade service or standalone product before quoting.');
+ const quotation=preservePendingQuantityItems({pendingQuantityItems:pendingQuantities},{...(pricingPolicy?{pricingPolicy}:{}),lines,additionalItems:additional,...(openings.some(o=>o.opening_type==='Facade')?{facadeMeasurements:openings.filter(o=>o.opening_type==='Facade')}:{ }),total,currency:'IQD' as const,createdAt:new Date().toISOString(),preparedBy:actor});
+ return applyQuotationDiscount(quotation,discountPercent);
 }

@@ -7,6 +7,8 @@ import { confirmedContractPayment, receivedPaymentPercent } from './ContractPaym
 import type { AgreementApprovalRole } from '@/lib/contracts/agreement2027Types';
 import { contractDeliverySummary } from '@/lib/contracts/deliveryDuration';
 import { isPendingSkylightCharge, hasPendingSkylightPrices, type Charge } from '@/lib/workflow/pricing';
+import { hasPendingContractValues } from '@/lib/contracts/pendingValues';
+import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
 import { alumexSystemLabel } from '@/lib/workflow/alumexModels';
 import { selectedAgreement2027Products } from '@/lib/contracts/agreement2027Products';
 import { Agreement2027SelectedProducts, selectedSpecificationPages, type SelectedSpecificationPage } from './Agreement2027SelectedProducts';
@@ -86,11 +88,14 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence, paym
  const agreement = contract.agreement2027;
  if (!agreement || (contract.template !== 'residential' && contract.template !== 'commercial' && contract.template !== 'hybered')) return null;
  const kind = contract.template, fields = agreement.fields;
- const pendingPrices = hasPendingSkylightPrices(contract.quotation);
- const contractAmount = pendingPrices ? agreement.total > 0 ? number(agreement.total) + ' + TBD' : 'TBD' : number(agreement.total);
- const pendingNote = 'قيمة العقد مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة. تُحدد القيمة النهائية وجدول الدفعات بعد إكمال التسعير.';
+ const pendingValues = hasPendingContractValues(contract.quotation);
+ const pendingSkylightPrices = hasPendingSkylightPrices(contract.quotation);
+ const pendingQuantities = hasPendingQuantityItems(contract.quotation);
+ const contractAmount = pendingValues ? agreement.total > 0 ? number(agreement.total) + ' + TBD' : 'TBD' : number(agreement.total);
+ const pendingNote = pendingQuantities ? 'قيمة العقد مؤقتة؛ البنود ذات الكميات أو الأسعار المحددة بـ TBD غير مشمولة بالمبلغ المعروف. تُحدد القيمة النهائية وجدول الدفعات بعد استكمال الكميات والأسعار.' : 'قيمة العقد مؤقتة؛ أسعار السكاي لايت المحددة بـ TBD غير مشمولة. تُحدد القيمة النهائية وجدول الدفعات بعد إكمال التسعير.';
  const receipt = confirmedContractPayment(contract, payment);
- const productsOnly = agreement.selectedProductsOnly === true || kind === 'hybered';
+ const savedProductsOnly = agreement.selectedProductsOnly === true || kind === 'hybered';
+ const productsOnly = savedProductsOnly || pendingQuantities;
  const products = productsOnly ? selectedAgreement2027Products(contract.quotation, agreement.openingSpecifications) : [];
  const pages: { sourcePage: number; specification?: SelectedSpecificationPage }[] = productsOnly
   ? [{ sourcePage: 1 }, { sourcePage: 2 }, ...selectedSpecificationPages(products).map(specification => ({ sourcePage: specification.sourcePage, specification })), { sourcePage: 5 }, { sourcePage: 6 }, { sourcePage: 7 }]
@@ -98,7 +103,7 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence, paym
  const duration = contractDeliverySummary(contract.terms);
  const deliveryClause = contract.terms.find(section => /^مدة\s+تنفيذ\s+المشروع/u.test(section.text))?.text ?? '';
  const delivery = deliveryClause.match(/هي\s*\(\s*([0-9٠-٩]+)\s*\)\s*([^،.\n]*?)\s+(?:يوم|أيام|ايام)/u);
- const directPhone = productsOnly ? fields.directPhone : fields.directPhone || contract.client.mobile;
+ const directPhone = savedProductsOnly ? fields.directPhone : fields.directPhone || contract.client.mobile;
  const contacts = [
   directPhone ? 'اتصال: ' + directPhone : '',
   fields.whatsapp ? 'واتساب: ' + fields.whatsapp : '',
@@ -116,9 +121,9 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence, paym
   projectInstructions: fields.specialInstructions, agreedCommitments: fields.agreedCommitments, specialFollowUpNotes: fields.followUpNotes,
   projectManagerName: fields.approvals.projectsManager.name, handoffReceiptDate: date(fields.handoverReceivedDate),
   projectEngineerName: fields.approvals.projectEngineer.name, projectApprovalDate: date(fields.projectApprovalDate),
-  administrativeRecommendations: fields.administrativeNotes, firstPartyName: productsOnly ? fields.clientLegalName : fields.clientLegalName || contract.client.name,
+  administrativeRecommendations: fields.administrativeNotes, firstPartyName: savedProductsOnly ? fields.clientLegalName : fields.clientLegalName || contract.client.name,
   executingEntityName: fields.executingEntity, projectAddress: contract.project.address ?? '', officialContacts: contacts,
-  contractWeekday: weekday, contractAmount, contractAmountWords: pendingPrices ? 'TBD — ' + pendingNote : agreement.amountInWords.replace(/^فقط\s*/, '').replace(/\s*لا غير$/, '').replace(/ديناران عراقيان/u, 'اثنان').replace(/\s*دينار(?:اً|ان)?\s*عراقي(?:اً|ان)?/u, '').replace(/\s*دنانير عراقية/u, ''),
+  contractWeekday: weekday, contractAmount, contractAmountWords: pendingValues ? 'TBD — ' + pendingNote : agreement.amountInWords.replace(/^فقط\s*/, '').replace(/\s*لا غير$/, '').replace(/ديناران عراقيان/u, 'اثنان').replace(/\s*دينار(?:اً|ان)?\s*عراقي(?:اً|ان)?/u, '').replace(/\s*دنانير عراقية/u, ''),
   deliveryWorkingDays: delivery?.[1] ?? '', deliveryWorkingDaysWords: delivery?.[2] ?? '',
   companyRepresentativeName: fields.companyRepresentativeName, companyRepresentativeRole: fields.companyRepresentativeTitle,
  };
@@ -185,10 +190,10 @@ export function SourceAgreement2027Document({ contract, signedAt, evidence, paym
     {page === 1 && renderCoverChecks()}
     {page === 2 && <><section data-agreement-section="payments" data-payment-schedule={kind} className={styles.transcript}>
      <h3>{kind === 'commercial' ? 'المشاريع التجارية' : 'المشاريع السكنية'}</h3><p>{contract.terms[2]?.text}</p>
-     {pendingPrices ? <p data-payment-pending>TBD — {pendingNote}</p> : agreement.paymentSchedule.map(stage => <p key={stage.id} data-payment-stage={stage.id}>{stage.label} {stage.percent}% {number(stage.amount)} د.ع {stage.trigger}</p>)}
+     {pendingValues ? <p data-payment-pending>TBD — {pendingNote}</p> : agreement.paymentSchedule.map(stage => <p key={stage.id} data-payment-stage={stage.id}>{stage.label} {stage.percent}% {number(stage.amount)} د.ع {stage.trigger}</p>)}
     </section>{clauseTranscript(1, 3)}</>}
     {(!productsOnly ? pricesByPage[String(page)] ?? [] : []).map(slot => {
-     const rates = quoted.get(slot.key), text = pendingPrices && slot.key === 'alumex-skylight-cw60' ? 'TBD' : rates?.length ? rates.map(number).join(' / ') : '—';
+     const rates = quoted.get(slot.key), text = pendingSkylightPrices && slot.key === 'alumex-skylight-cw60' ? 'TBD' : rates?.length ? rates.map(number).join(' / ') : '—';
      return <Field key={slot.key} field={{ key: 'rate-' + slot.key, rect: slot.rect }} text={text} />;
     })}
     {page === 3 && (!productsOnly || pageIndex === 2) && <>{clauseTranscript(4, 4)}{!productsOnly && <div className={styles.transcript} aria-label="المواصفات المعتمدة للمشروع">{contract.quotation.lines.map(line => {

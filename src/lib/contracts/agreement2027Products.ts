@@ -1,5 +1,6 @@
 import { alumexSystemLabel, type AlumexSystemModel } from '../workflow/alumexModels';
 import { isPendingSkylightCharge, type Charge, type QuoteSnapshot } from '../workflow/pricing';
+import { pendingQuantityItemsForQuote } from '../quotations/pendingQuantities';
 import { productTechnicalDescription } from './agreement2027Content';
 import type { AgreementOpeningSpecification } from './agreement2027Types';
 
@@ -11,6 +12,7 @@ export type Agreement2027Product = {
  unit: string;
  rates: number[];
  pricePending?: true;
+ quantityPending?: true;
  openingIds: string[];
  technicalDescriptions: string[];
  details: string[];
@@ -75,6 +77,7 @@ export function selectedAgreement2027Products(
  quotation: QuoteSnapshot,
  specifications: readonly AgreementOpeningSpecification[] = [],
 ): Agreement2027Product[] {
+ const pendingQuantities = pendingQuantityItemsForQuote(quotation);
  const products = new Map<string, Agreement2027Product>();
  const savedSpecifications = new Map(specifications.map(specification => [specification.openingId, specification]));
 
@@ -120,6 +123,15 @@ export function selectedAgreement2027Products(
   const sourceKey = agreement2027ProductKey(item.name);
   add(item, item.projectAddon || sourceKey && addonKeys.has(sourceKey) ? 'addon' : 'system');
   for (const extra of item.extras ?? []) add(extra, 'addon');
+ }
+ for (const item of pendingQuantities) {
+  const identity = JSON.stringify([item.id, item.name, '', item.unit]);
+  if (products.has(identity)) throw new Error('Choose each pending-quantity service only once.');
+  const sourceKey = agreement2027ProductKey(item.name);
+  const description = productTechnicalDescription(item.name);
+  products.set(identity, { id: identity, name: item.name, kind: 'system', ...(sourceKey ? { sourceKey } : {}),
+   unit: item.unit, rates: [item.rate], quantityPending: true, openingIds: [],
+   technicalDescriptions: description ? [description] : [], details: [] });
  }
 
  const rank = (product: Agreement2027Product) => {

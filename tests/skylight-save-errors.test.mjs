@@ -29,7 +29,6 @@ const genericArabic = ar.terms['Unable to complete this action. Please try again
 function calculation() {
   const snapshot = defaultSkylightSnapshot();
   snapshot.project = { ...snapshot.project, length: 4, width: 3, screwCount: 0 };
-  snapshot.prices = { ...snapshot.prices, curbConcrete: '0', curbCapping: '0', curbFlashing: '0' };
   snapshot.currency.iqdPerUsd = '1540';
   return snapshot;
 }
@@ -58,7 +57,7 @@ test('incomplete quantities and prices explain what the engineer must complete',
   for (const missing of ['quantity', 'price']) {
     const snapshot = calculation();
     if (missing === 'quantity') delete snapshot.project.screwCount;
-    else delete snapshot.prices.curbConcrete;
+    else delete snapshot.prices.mullion;
     assert.ok(validateSkylightSnapshot(snapshot));
     localizedFailure(() => calculateSnapshotSellingPrice(snapshot),
       'Complete all skylight quantities and prices before updating the quotation.',

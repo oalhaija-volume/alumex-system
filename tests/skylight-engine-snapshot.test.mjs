@@ -15,13 +15,13 @@ function load(url) {
   return exports;
 }
 
-const { validateSkylightSnapshot, calculateSnapshotSellingPrice, SkylightIncompletePricingError } = load(new URL("../src/lib/skylight-engine/snapshot.ts", import.meta.url));
+const { defaultSkylightSnapshot, validateSkylightSnapshot, calculateSnapshotSellingPrice, SkylightIncompletePricingError } = load(new URL("../src/lib/skylight-engine/snapshot.ts", import.meta.url));
 const { defaultSkylightSnapshot: defaultLegacySkylightSnapshot } = load(new URL("../src/lib/skylight-engine/legacy-53/snapshot.ts", import.meta.url));
 const { mullionSection, pressureSection, capSection } = load(new URL("../src/lib/skylight-engine/profile-sections.ts", import.meta.url));
 const { area } = load(new URL("../src/lib/skylight-engine/geometry.ts", import.meta.url));
 
-function fixture() {
-  const snapshot = defaultLegacySkylightSnapshot();
+function fixture(version = "53") {
+  const snapshot = version === "53" ? defaultLegacySkylightSnapshot() : defaultSkylightSnapshot();
   snapshot.project = { ...snapshot.project, length: 4, width: 3, screwCount: 0 };
   snapshot.prices = { ...snapshot.prices, curbConcrete: "0", curbCapping: "0", curbFlashing: "0" };
   snapshot.currency.iqdPerUsd = "1540";
@@ -89,9 +89,9 @@ test("completion rejects missing quantities, missing prices, negative prices and
   const noScrews = fixture();
   delete noScrews.project.screwCount;
   assert.throws(() => calculateSnapshotSellingPrice(noScrews), /Complete all skylight/);
-  const noCurbRate = fixture();
-  delete noCurbRate.prices.curbConcrete;
-  assert.throws(() => calculateSnapshotSellingPrice(noCurbRate), /Complete all skylight/);
+  const noMullionRate = fixture();
+  delete noMullionRate.prices.mullion;
+  assert.throws(() => calculateSnapshotSellingPrice(noMullionRate), /Complete all skylight/);
   const negative = fixture();
   negative.prices.other = "-1";
   assert.throws(() => calculateSnapshotSellingPrice(negative), /nonnegative/);
@@ -101,23 +101,62 @@ test("completion rejects missing quantities, missing prices, negative prices and
   assert.throws(() => calculateSnapshotSellingPrice(huge), /supported range/);
 });
 
-test("incomplete base prices identify the actual fields without assuming a zero price", () => {
-  const snapshot = fixture();
-  for (const id of ["curbConcrete", "curbCapping", "curbFlashing"]) delete snapshot.prices[id];
-  const before = structuredClone(snapshot);
-  assert.deepEqual(validateSkylightSnapshot(snapshot), snapshot);
-  assert.throws(() => calculateSnapshotSellingPrice(snapshot), error => {
-    assert.ok(error instanceof SkylightIncompletePricingError);
-    assert.deepEqual(error.missingInputs.map(({ id, kind }) => ({ id, kind })), [
-      { id: "curbConcrete", kind: "price" },
-      { id: "curbCapping", kind: "price" },
-      { id: "curbFlashing", kind: "price" },
-    ]);
-    assert.ok(error.missingInputs.every(issue => issue.label && /[\u0600-\u06ff]/.test(issue.labelAr)));
-    return true;
+for (const [version, expectedPrice] of [["53", 4_344_063], ["78", 4_575_063]]) {
+  for (const price of [undefined, "", "   "]) {
+    test(`engine ${version} excludes unentered base prices ${JSON.stringify(price)} without changing snapshot values`, () => {
+      for (const material of ["concrete", "steel", "aluminium", ...(version === "78" ? ["other"] : [])]) {
+        const snapshot = fixture(version);
+        snapshot.project.curb = { height: 20, width: 15, material };
+        for (const id of ["curbConcrete", "curbFrame", "curbCapping", "curbFlashing"]) {
+          if (price === undefined) delete snapshot.prices[id];
+          else snapshot.prices[id] = price;
+        }
+        const before = structuredClone(snapshot);
+        assert.deepEqual(validateSkylightSnapshot(snapshot), before);
+        const result = calculateSnapshotSellingPrice(snapshot);
+        assert.equal(result.sellingPriceIqd, expectedPrice, material);
+        assert.deepEqual(result.snapshot.prices, before.prices);
+        assert.deepEqual(snapshot, before);
+      }
+    });
+  }
+
+  test(`engine ${version} includes each entered optional base cost`, () => {
+    for (const id of ["curbConcrete", "curbFrame", "curbCapping", "curbFlashing"]) {
+      const snapshot = fixture(version);
+      if (id === "curbFrame") snapshot.project.curb = { height: 20, width: 15, material: "steel" };
+      snapshot.prices[id] = "5";
+      const before = structuredClone(snapshot);
+      const result = calculateSnapshotSellingPrice(snapshot);
+      assert.ok(result.sellingPriceIqd > expectedPrice, `${id} must contribute to the selling price`);
+      if (id === "curbFlashing") assert.equal(result.sellingPriceIqd, expectedPrice + 117_040);
+      assert.equal(result.snapshot.prices[id], "5");
+      assert.deepEqual(snapshot, before);
+    }
   });
-  assert.deepEqual(snapshot, before);
-});
+
+  test(`engine ${version} still rejects invalid optional base prices`, () => {
+    for (const id of ["curbConcrete", "curbFrame", "curbCapping", "curbFlashing"]) {
+      for (const price of ["-1", "not-a-price", "Infinity"]) {
+        const snapshot = fixture(version);
+        snapshot.prices[id] = price;
+        assert.throws(() => calculateSnapshotSellingPrice(snapshot), /nonnegative/);
+      }
+    }
+  });
+
+  test(`engine ${version} still identifies a missing core unit price when base prices are blank`, () => {
+    const snapshot = fixture(version);
+    snapshot.prices.mullion = "";
+    for (const id of ["curbConcrete", "curbCapping", "curbFlashing"]) snapshot.prices[id] = "";
+    assert.throws(() => calculateSnapshotSellingPrice(snapshot), error => {
+      assert.ok(error instanceof SkylightIncompletePricingError);
+      assert.deepEqual(error.missingInputs.map(({ id, kind }) => ({ id, kind })), [{ id: "mullion", kind: "price" }]);
+      assert.ok(error.missingInputs.every(issue => issue.label && /[\u0600-\u06ff]/.test(issue.labelAr)));
+      return true;
+    });
+  });
+}
 
 test("completion distinguishes missing screw quantities from missing unit prices", () => {
   const snapshot = fixture();

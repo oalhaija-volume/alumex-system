@@ -46,11 +46,16 @@ test.beforeAll(async () => {
 });
 
 type Submitted = { action: 'save' | 'complete'; projectId: string; openingId: string; calculationRevision: number; quotationRevision: number; snapshot: SkylightDesignSnapshot };
-async function mount(page: Page, locale: 'en' | 'ar', failure: 0 | 500 | 409 = 0) {
+async function mount(page: Page, locale: 'en' | 'ar', failure: 0 | 500 | 409 = 0, readyToComplete = false) {
   const terms = (locale === 'en' ? en : ar).terms as Record<string, string>;
   const term = (key: string) => terms[key] ?? key;
   const snapshot = defaultSkylightSnapshot();
   snapshot.project = { ...snapshot.project, length: 4, width: 3 };
+  if (readyToComplete) {
+    snapshot.project.screwCount = 0;
+    snapshot.currency.iqdPerUsd = '1540';
+    for (const id of unfinishedBasePrices) snapshot.prices[id] = '';
+  }
   let job: SkylightCalculation = { id: '33333333-3333-4333-8333-333333333333', project_id: projectId, opening_id: openingId,
     opening_snapshot: { id: openingId, width: 400, height: 300, quantity: 1, floor: 'Roof', room: 'Atrium', opening_type: 'Skylight' },
     status: 'draft', revision: 2, request_cycle: 1, source_workflow_revision: 7, assigned_to: engineerId, requested_by: engineerId,
@@ -81,12 +86,16 @@ async function mount(page: Page, locale: 'en' | 'ar', failure: 0 | 500 | 409 = 0
         expect(body.calculationRevision).toBe(job.revision); expect(body.quotationRevision).toBe(7);
         if (failure) return route.fulfill({ status: failure, json: { error: failure === 409 ? 'The project or calculation changed. Reload before continuing.' : 'Unable to save skylight calculation.' } });
         if (body.action === 'complete') {
-          try { calculateSnapshotSellingPrice(body.snapshot); }
+          let trusted: ReturnType<typeof calculateSnapshotSellingPrice>;
+          try { trusted = calculateSnapshotSellingPrice(body.snapshot); }
           catch (error) {
             const missingInputs = error instanceof SkylightIncompletePricingError ? error.missingInputs : undefined;
             return route.fulfill({ status: 400, json: { error: (error as Error).message, missingInputs } });
           }
-          throw new Error('The unfinished fixture must not complete a final selling price.');
+          job = { ...job, status: 'completed', revision: job.revision + 1, snapshot: body.snapshot as unknown as Json,
+            selling_price_iqd: trusted.sellingPriceIqd, engine_version: trusted.engineVersion,
+            completed_by: engineerId, completed_at: '2026-12-14T09:00:00Z' };
+          return route.fulfill({ json: { calculation: job, quotationRevision: 7, sellingPriceIqd: trusted.sellingPriceIqd } });
         }
         expect(body.action).toBe('save');
         expect(body.snapshot.currency.iqdPerUsd).toBe('');
@@ -100,10 +109,11 @@ async function mount(page: Page, locale: 'en' | 'ar', failure: 0 | 500 | 409 = 0
         project: { id: projectId, name: 'Synthetic unfinished skylight', number: 'PRJ-202612-0001', address: 'Synthetic site', branch: 'Karkh' },
         client: { name: 'Synthetic customer', mobile: '07000000000' }, items: [{ calculationId: job.id, calculationRevision: job.revision,
           requestCycle: 1, opening: { id: openingId, width: 400, height: 300, quantity: 1, floor: 'Roof', room: 'Atrium', opening_type: 'Skylight' },
-          status: job.status, unitPriceIqd: null, totalIqd: null, completedAt: null }], pricedTotalIqd: 0, hasPendingPrices: true,
+          status: job.status, unitPriceIqd: job.selling_price_iqd, totalIqd: job.selling_price_iqd, completedAt: job.completed_at }],
+        pricedTotalIqd: job.selling_price_iqd ?? 0, hasPendingPrices: job.status !== 'completed',
       } });
       const context: SkylightCalculationContext = { calculation: job, projectLabel: 'Synthetic unfinished skylight', quotationRevision: 7,
-        canCalculate: true, canViewQuotation: false, readOnly: false,
+        canCalculate: true, canViewQuotation: false, readOnly: job.status === 'completed',
         opening: { id: openingId, width: 400, height: 300, quantity: 1, floor: 'Roof', room: 'Atrium', opening_type: 'Skylight', opening_direction: null } };
       return route.fulfill({ json: context });
     }
@@ -172,15 +182,40 @@ for (const locale of ['en', 'ar'] as const) {
     }
   });
 
-  test(`${locale}: final completion still requires the missing prices before the separate TBD action`, async ({ page }) => {
+  test(`${locale}: final completion still requires the screw count before the separate TBD action`, async ({ page }) => {
     const f = await mount(page, locale);
     await page.getByRole('button', { name: f.term('Complete skylight quotation'), exact: true }).click();
-    await expect(page.locator('#skylight-issue-price-curbConcrete')).toBeVisible();
+    await expect(page.locator('#skylight-issue-quantity-screws')).toBeVisible();
+    for (const id of unfinishedBasePrices) await expect(page.locator(`#skylight-issue-price-${id}`)).toHaveCount(0);
     await expect(page).toHaveURL(origin + calculatorPath);
     expect(f.posts[0].action).toBe('complete'); expect(f.job().selling_price_iqd).toBeNull();
     await page.getByRole('button', { name: f.term(actionKey), exact: true }).click();
     await expect(page).toHaveURL(origin + quotationPath);
     expect(f.posts.map(post => post.action)).toEqual(['complete', 'save']);
+    expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
+  });
+
+  test(`${locale}: an engineer completes and prints a priced quotation with all three base prices blank`, async ({ page }, info) => {
+    const f = await mount(page, locale, 0, true);
+    for (const id of unfinishedBasePrices) await expect(page.getByTestId(`price-${id}`)).toHaveValue('');
+    await expect(page.getByTestId('skylight-selling-iqd')).toHaveText('IQD 4,575,063');
+    await page.getByRole('button', { name: f.term('Complete skylight quotation'), exact: true }).click();
+    await expect(page.getByRole('status').filter({ hasText: f.term('Skylight quotation saved. The sales quotation remains unchanged.') })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    expect(f.posts).toHaveLength(1);
+    expect(f.posts[0].action).toBe('complete');
+    expect(f.job().status).toBe('completed');
+    expect(f.job().selling_price_iqd).toBe(4_575_063);
+    for (const id of unfinishedBasePrices) expect(f.posts[0].snapshot.prices[id]).toBe('');
+    await page.getByRole('link', { name: f.term('View skylight quotation'), exact: true }).click();
+    await expect(page).toHaveURL(origin + quotationPath);
+    const quotation = page.getByTestId('skylight-quotation');
+    await expect(quotation).toBeVisible();
+    await expect(quotation.locator(`[data-skylight-opening="${openingId}"]`)).not.toContainText('TBD');
+    await page.getByRole('button', { name: f.term('Print skylight quotation'), exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { skylightTbdPrintCalls: number }).skylightTbdPrintCalls)).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('optional-base-prices-quotation.png'), fullPage: true });
     expect(f.errors).toEqual([]); expect(f.unexpected).toEqual([]);
   });
 }

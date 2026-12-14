@@ -120,17 +120,18 @@ function fixture({ role = 'Project Engineer', assigned = engineerId, authError =
   return { tables, calls, validationCalls, reads, post, get, canonicalSnapshot, load };
 }
 
-test('missing base prices return corrective fields while the same real design remains saveable as a draft', async () => {
+test('a missing core price returns its corrective field while the same design remains saveable as a draft', async () => {
   const x = fixture({ realEngine: true });
   const snapshot = snapshotEngine.defaultSkylightSnapshot();
   snapshot.project.screwCount = 1;
   snapshot.currency.iqdPerUsd = '1700';
+  delete snapshot.prices.mullion;
   const before = structuredClone(snapshot);
   const complete = await x.post({ snapshot });
   assert.equal(complete.status, 400);
   assert.equal(complete.body.error, 'Complete all skylight quantities and prices before updating the quotation.');
   assert.deepEqual(complete.body.missingInputs.map(({ id, kind }) => ({ id, kind })), [
-    { id: 'curbConcrete', kind: 'price' }, { id: 'curbCapping', kind: 'price' }, { id: 'curbFlashing', kind: 'price' },
+    { id: 'mullion', kind: 'price' },
   ]);
   assert.equal(x.calls.some(call => call.name === 'complete_skylight_calculation'), false);
   const saved = await x.post({ action: 'save', snapshot });
@@ -141,6 +142,50 @@ test('missing base prices return corrective fields while the same real design re
 });
 
 for (const [version, expectedPrice] of [['53', 4_344_063], ['78', 4_575_063]]) {
+  for (const price of [undefined, '', '   ']) {
+    test(`engine ${version} completes with optional base prices ${JSON.stringify(price)} and preserves the draft values`, async () => {
+      const x = fixture({ realEngine: true });
+      const snapshot = realSnapshot(version);
+      for (const id of ['curbConcrete', 'curbFrame', 'curbCapping', 'curbFlashing']) {
+        if (price === undefined) delete snapshot.prices[id];
+        else snapshot.prices[id] = price;
+      }
+      const before = structuredClone(snapshot);
+      const response = await x.post({ snapshot, sellingPriceIqd: 1 });
+      assert.equal(response.status, 200);
+      assert.equal(response.body.sellingPriceIqd, expectedPrice);
+      assert.equal(response.body.calculation.status, 'completed');
+      const write = x.calls.find(call => call.name === 'complete_skylight_calculation');
+      assert.equal(write.args.p_selling_price_iqd, expectedPrice);
+      assert.equal(write.args.p_engine_version, version);
+      assert.deepEqual(write.args.p_snapshot.prices, before.prices);
+      assert.deepEqual(snapshot, before);
+    });
+  }
+
+  test(`engine ${version} includes an entered base flashing price in its trusted completion total`, async () => {
+    const x = fixture({ realEngine: true });
+    const snapshot = realSnapshot(version);
+    snapshot.prices.curbFlashing = '5';
+    const response = await x.post({ snapshot });
+    assert.equal(response.status, 200);
+    // A 15.2 m outer perimeter × USD 5 × IQD 1,540 adds IQD 117,040.
+    assert.equal(response.body.sellingPriceIqd, expectedPrice + 117_040);
+    const write = x.calls.find(call => call.name === 'complete_skylight_calculation');
+    assert.equal(write.args.p_selling_price_iqd, expectedPrice + 117_040);
+    assert.equal(write.args.p_snapshot.prices.curbFlashing, '5');
+  });
+
+  test(`engine ${version} still rejects negative optional base prices before writing`, async () => {
+    const x = fixture({ realEngine: true });
+    const snapshot = realSnapshot(version);
+    snapshot.prices.curbCapping = '-1';
+    const response = await x.post({ snapshot });
+    assert.equal(response.status, 400);
+    assert.match(response.body.error, /nonnegative/);
+    assert.equal(x.calls.some(call => call.name === 'complete_skylight_calculation'), false);
+  });
+
   test(`real engine ${version} forwards its own trusted unit price and version to the completion transaction`, async () => {
     const x = fixture({ realEngine: true });
     const snapshot = realSnapshot(version);

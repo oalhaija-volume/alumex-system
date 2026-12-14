@@ -1,5 +1,6 @@
 import {orderQuantity,type Quantity} from './skylight';
 import {convertUsdToIqd,type CurrencyPreferences,type IqdConversion} from './currency';
+import {isOptionalBasePrice} from './optional-prices';
 export type Prices=Record<string,string>;
 export type GlassPricePreset='standard'|'laminated'|'custom';
 export const glassPriceRows=['glassRoof','glassSides','glassFacades'] as const;
@@ -19,7 +20,7 @@ export type QuoteLine={id:string;label:string;unit:Quantity['unit'];quantity:num
 export type Quote={currency:'USD';conversion?:IqdConversion;lines:QuoteLine[];total:number;complete:boolean;unpriced:string[]};
 const cents=(n:number)=>Math.round((n+Number.EPSILON*Math.max(1,Math.abs(n)))*100);
 export function quoteQuantities(rows:Quantity[],prices:Prices,waste:number,currency?:CurrencyPreferences):Quote{
- const lines=rows.map(r=>{const raw=prices[r.id],parsed=raw===undefined||raw.trim()===''?NaN:Number(raw),rate=Number.isFinite(parsed)&&parsed>=0&&parsed<=1e12?parsed:null,quantity=r.unit==='USD'?1:orderQuantity(r,waste),amount=quantity===0?0:rate===null||quantity===null?null:cents(quantity*rate)/100;return{id:r.id,label:r.label,unit:r.unit,quantity,rate,amount};});
+ const lines=rows.map(r=>{const raw=prices[r.id],parsed=raw===undefined||raw.trim()===''?(isOptionalBasePrice(r.id)?0:NaN):Number(raw),rate=Number.isFinite(parsed)&&parsed>=0&&parsed<=1e12?parsed:null,quantity=r.unit==='USD'?1:orderQuantity(r,waste),amount=quantity===0?0:rate===null||quantity===null?null:cents(quantity*rate)/100;return{id:r.id,label:r.label,unit:r.unit,quantity,rate,amount};});
  const unpriced=lines.filter(r=>r.amount===null).map(r=>r.id),total=lines.reduce((sum,r)=>sum+(r.amount===null?0:cents(r.amount)),0)/100;
  return{currency:'USD',lines,total,complete:unpriced.length===0,unpriced,...(currency?.currency==='IQD'?{conversion:convertUsdToIqd(total,currency.iqdPerUsd)}:{})};
 }

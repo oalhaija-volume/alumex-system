@@ -227,9 +227,11 @@ test('a revision conflict retains the design and blocks further saves until relo
   expect(fixture.unexpected).toEqual([]);
 });
 
-test('Arabic engineer can find missing base prices, preserve an unfinished draft and complete it after correction', async ({ page }) => {
+test('Arabic engineer saves and completes a priced quotation while all three base prices remain blank', async ({ page }) => {
   const snapshot = completedInputs();
-  for (const id of ['curbConcrete', 'curbCapping', 'curbFlashing']) snapshot.prices[id] = '';
+  snapshot.project = { ...snapshot.project, length: 4, width: 3 };
+  const baseInputs = ['curbConcrete', 'curbCapping', 'curbFlashing'];
+  for (const id of baseInputs) snapshot.prices[id] = '';
   const job = calculation();
   job.snapshot = snapshot as unknown as Json;
   const current = projectContext(job);
@@ -237,59 +239,60 @@ test('Arabic engineer can find missing base prices, preserve an unfinished draft
   await page.goto(linkedPath);
   const studio = page.getByTestId('skylight-studio');
   await expect(studio).toBeVisible();
-  await studio.getByTestId('skylight-length').fill('4.5');
   const save = studio.getByRole('button', { name: 'حفظ مسودة الحساب', exact: true });
   const complete = studio.getByRole('button', { name: translateTerm('ar', completeLabel), exact: true });
-  await complete.click();
-  const issues = studio.getByRole('list', { name: 'بيانات الحساب الناقصة', exact: true });
-  await expect(issues).toBeVisible();
-  await expect(issues.getByRole('button')).toHaveCount(3);
-  const baseInputs = [
-    ['curbConcrete', 'حجم القاعدة الخرسانية'],
-    ['curbCapping', 'مساحة أعلى القاعدة للعزل والتغطية'],
-    ['curbFlashing', 'محيط القاعدة الخارجي للفلاشينغ'],
-  ] as const;
-  for (const [id, label] of baseInputs) {
-    await issues.getByRole('button', { name: `أدخل سعر الوحدة للبند: ${label}.`, exact: true }).click();
-    await expect(studio.getByTestId(`price-${id}`)).toBeFocused();
-    await expect(studio.getByTestId(`price-${id}`)).toHaveAttribute('aria-invalid', 'true');
+  for (const id of baseInputs) {
     await expect(studio.getByTestId(`price-${id}`)).toHaveValue('');
+    await expect(studio.getByTestId(`price-${id}`)).not.toHaveAttribute('aria-invalid', 'true');
   }
-  await expect(studio).not.toContainText('تعذر إكمال هذا الإجراء. حاول مجدداً أو تواصل مع مسؤول النظام.');
-  await expect(save).toBeEnabled();
-  await expect(studio.getByTestId('skylight-length')).toHaveValue('4.5');
-  await page.screenshot({ path: test.info().outputPath('skylight-arabic-missing-base-prices.png'), fullPage: true });
-
-  // Editing clears the old validation response while retaining all entered data.
-  await studio.getByTestId('price-other').fill('77.25');
-  await expect(issues).toHaveCount(0);
-  await expect(page.locator('#skylight-project-context').getByRole('alert')).toHaveCount(0);
+  await expect(studio.getByTestId('skylight-selling-iqd')).toHaveText('IQD 4,575,063');
   await save.click();
   await expect(page.getByRole('status').filter({ hasText: 'تم حفظ مسودة حساب السكايلايت. يبقى سعره في عرض السعر TBD.' })).toBeVisible();
   expect(current.calculation?.revision).toBe(3);
   const saved = current.calculation?.snapshot as unknown as SkylightDesignSnapshot;
-  expect(saved.project.length).toBe(4.5);
-  expect(saved.prices.other).toBe('77.25');
-  for (const [id] of baseInputs) expect(saved.prices[id]).toBe('');
-
-  await complete.click();
-  await expect(issues).toBeVisible();
-  await issues.getByRole('button', { name: 'أدخل سعر الوحدة للبند: حجم القاعدة الخرسانية.', exact: true }).click();
-  await studio.getByTestId('price-curbConcrete').fill('0');
-  await expect(issues).toHaveCount(0);
-  await expect(page.locator('#skylight-project-context').getByRole('alert')).toHaveCount(0);
-  await studio.getByTestId('price-curbCapping').fill('0');
-  await studio.getByTestId('price-curbFlashing').fill('0');
+  expect(saved.project.length).toBe(4);
+  for (const id of baseInputs) expect(saved.prices[id]).toBe('');
+  await page.reload();
+  for (const id of baseInputs) await expect(studio.getByTestId(`price-${id}`)).toHaveValue('');
   await complete.click();
   await expect(page.getByRole('status').filter({ hasText: translateTerm('ar', completionNotice) })).toBeVisible();
-  expect(fixture.posts.map(post => post.action)).toEqual(['complete', 'save', 'complete', 'complete']);
-  expect(fixture.posts.map(post => post.calculationRevision)).toEqual([2, 2, 3, 3]);
+  await expect(page.locator('#skylight-project-context').getByRole('alert')).toHaveCount(0);
+  expect(fixture.posts.map(post => post.action)).toEqual(['save', 'complete']);
+  expect(fixture.posts.map(post => post.calculationRevision)).toEqual([2, 3]);
   expect(current.calculation?.status).toBe('completed');
   expect(current.quotationRevision).toBe(7);
-  expect(fixture.result.sellingPriceIqd).toBeGreaterThan(0);
+  expect(fixture.result.sellingPriceIqd).toBe(4_575_063);
+  for (const id of baseInputs) expect(fixture.posts[1].snapshot.prices[id]).toBe('');
+  await page.screenshot({ path: test.info().outputPath('skylight-arabic-optional-base-prices.png'), fullPage: true });
   expect(fixture.pageErrors).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Arabic completion still identifies a missing core price and focuses its input for correction', async ({ page }) => {
+  const snapshot = completedInputs();
+  snapshot.prices.mullion = '';
+  for (const id of ['curbConcrete', 'curbCapping', 'curbFlashing']) delete snapshot.prices[id];
+  const current = projectContext({ ...calculation(), snapshot: snapshot as unknown as Json });
+  const fixture = await isolate(page, () => current, { locale: 'ar' });
+  await page.goto(linkedPath);
+  const studio = page.getByTestId('skylight-studio');
+  const complete = studio.getByRole('button', { name: translateTerm('ar', completeLabel), exact: true });
+  await complete.click();
+  const issues = studio.getByRole('list', { name: 'بيانات الحساب الناقصة', exact: true });
+  await expect(issues.getByRole('button')).toHaveCount(1);
+  await expect(studio.locator('#skylight-issue-price-mullion')).toBeVisible();
+  await issues.getByRole('button').click();
+  await expect(studio.getByTestId('price-mullion')).toBeFocused();
+  await expect(studio.getByTestId('price-mullion')).toHaveAttribute('aria-invalid', 'true');
+  await studio.getByTestId('price-mullion').fill('38.30');
+  await expect(issues).toHaveCount(0);
+  await complete.click();
+  await expect(page.getByRole('status').filter({ hasText: translateTerm('ar', completionNotice) })).toBeVisible();
+  expect(current.calculation?.status).toBe('completed');
+  expect(fixture.posts.map(post => post.action)).toEqual(['complete', 'complete']);
+  expect(fixture.pageErrors).toEqual([]);
+  expect(fixture.unexpected).toEqual([]);
 });
 
 test('legacy manually priced skylights without a calculation render read-only', async ({ page }) => {

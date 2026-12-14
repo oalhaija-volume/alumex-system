@@ -124,15 +124,23 @@ test('a stale revision blocks another TBD submission and preserves the working s
   assert.deepEqual(x.snapshotRef.current, before);
 });
 
-test('final completion remains strict and does not use the new draft-navigation path', async context => {
-  const x = fixture();
-  context.mock.method(globalThis, 'fetch', x.fetch);
-  await click(x.button('Complete skylight quotation'));
-  assert.equal(x.posts[0].action, 'complete');
-  assert.match(x.state[3], /Complete all skylight quantities and prices/);
-  assert(x.state[4].some(issue => issue.id === 'curbConcrete' && issue.kind === 'price'));
-  assert.deepEqual(x.navigation, []);
-  assert.equal(x.state[0].calculation.status, 'draft');
+test('final completion still requires core quantities and prices while blank base prices remain optional', async context => {
+  for (const missing of ['quantity', 'price']) {
+    const x = fixture();
+    if (missing === 'price') {
+      x.snapshot.project.screwCount = 0;
+      delete x.snapshot.prices.mullion;
+    }
+    context.mock.method(globalThis, 'fetch', x.fetch);
+    await click(x.button('Complete skylight quotation'));
+    assert.equal(x.posts[0].action, 'complete');
+    assert.match(x.state[3], /Complete all skylight quantities and prices/);
+    assert.deepEqual(x.state[4].map(({ id, kind }) => ({ id, kind })), missing === 'quantity'
+      ? [{ id: 'screws', kind: 'quantity' }]
+      : [{ id: 'mullion', kind: 'price' }]);
+    assert.deepEqual(x.navigation, []);
+    assert.equal(x.state[0].calculation.status, 'draft');
+  }
 });
 
 test('existing draft save stays on the calculator and does not complete or navigate', async context => {

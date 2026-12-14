@@ -6,6 +6,7 @@ import type { QuoteLine,QuoteSnapshot,Charge } from '@/lib/workflow/pricing';
 import { acceptedSkylightQuotationCharge,hasPendingSkylightPrices,discountedSystemRate,measuredOpeningArea,billableOpeningArea,openingSellingBand,isAlumexSqmSystem,alumexSystemLabel,isLouver } from '@/lib/workflow/pricing';
 import { quotationItemGroups } from '@/lib/quotations/itemGroups';
 import { quotationItemAreaSummary } from '@/lib/quotations/itemAreaSummary';
+import { normalizePendingQuantityItems } from '@/lib/quotations/pendingQuantities';
 import { useI18n } from '@/components/i18n/I18nProvider';
 import { OpeningAreaBadge,OpeningSellingLegend } from './OpeningAreaIndicator';
 
@@ -66,9 +67,11 @@ export function OpeningSchedule({quote,showAreaColors=false,showOpeningAreaTotal
  const hasSkylights=quote.lines.some(line=>line.opening.opening_type==='Skylight');
  const pendingPrice=(line:QuoteLine)=>hasPendingSkylightPrice(line)&&!acceptedSkylightQuotationCharge(quote,line.opening);
  const hasPendingPrices=hasPendingSkylightPrices(quote);
+ const pendingQuantityItems=normalizePendingQuantityItems(quote.pendingQuantityItems);
+ const hasPendingQuantities=pendingQuantityItems.length>0;
  const hasAcceptedSkylightPrices=quote.lines.some(line=>hasPendingSkylightPrice(line)&&!!acceptedSkylightQuotationCharge(quote,line.opening));
  const displayTotal=(amount:number,pending:boolean)=>pending?(amount>0?`${formatMoney(amount)} + TBD`:'TBD'):formatMoney(amount);
- const showTotalArea=totalArea>0||!hasSkylights;
+ const showTotalArea=totalArea>0||!hasSkylights&&!hasPendingQuantities;
  const openingNumbers=new Map(groups.flatMap(group=>group.lines).map((line,index)=>[line.opening.id,index+1]));
  return <section className="document-schedule">{!!quote.lines.length&&<div className="document-section-heading"><h3>{term('Opening schedule')}{locale==='en'&&<span lang="ar">جدول الفتحات</span>}</h3><p>{billable?<>{term('{count} openings',{count:formatNumber(totalOpenings)})}{showTotalArea&&<> · {term('Billable area: {area} m²',{area:formatNumber(displayOpeningArea,4)})}</>}</>:term('{count} openings · {area} m² measured',{count:formatNumber(totalOpenings),area:formatNumber(displayOpeningArea,2)})}</p></div>}
  {showAreaColors&&quote.lines.some(line=>isAlumexSqmSystem(line.system))&&<OpeningSellingLegend discountPercent={colorDiscountPercent}/>}
@@ -117,6 +120,18 @@ export function OpeningSchedule({quote,showAreaColors=false,showOpeningAreaTotal
  </section>)}
  <div className="document-group-subtotal" data-group-subtotal={group.key}><span>{term('{group} subtotal',{group:term(group.label)})}</span><div className="document-summary-values">{group.key!=='curtain wall'&&<ScheduleMeasures area={summaryArea(group)} openingCount={group.openingCount} areaBasis={displayBasis} showArea={group.key!=='skylight'||!billable}/>}<strong><bdi>{group.lines.length>0&&!group.additionalItems.length&&group.lines.every(line=>hasPendingSkylightPrice(line)&&!!acceptedSkylightQuotationCharge(quote,line.opening))?term('See signed skylight quotation'):displayTotal(group.subtotal,group.lines.some(pendingPrice))}</bdi></strong></div></div>
  </section>)}
+ {hasPendingQuantities&&<section className="document-opening" data-pending-quantity-services>
+  <div className="document-section-heading"><h3>{term('Project products and services')}</h3></div>
+  <table><caption className="sr-only">{term('Project products and services')}</caption><thead><tr><th>{term('Product / service')}</th><th>{term('Basis')}</th><th>{term('Rate · IQD')}</th><th>{term('Amount · IQD')}</th></tr></thead><tbody>
+   {pendingQuantityItems.map(item=><tr key={item.id} data-quantity-pending="true" data-service-id={item.id}>
+    <th scope="row" dir="auto">{term(item.name)}</th>
+    <td><bdi dir="ltr">TBD</bdi> {term('m²')}</td>
+    <td>{formatNumber(item.rate)}</td>
+    <td><bdi dir="ltr">TBD</bdi></td>
+   </tr>)}
+  </tbody></table>
+  <p className="document-note">{term('Services with TBD quantities are not included in the total.')}</p>
+ </section>}
  {!!quote.facadeMeasurements?.length&&<section className="document-opening">
   <div className="document-section-heading"><h3>{term('Recorded facade dimensions')}</h3></div>
   <table><caption className="sr-only">{term('Recorded facade dimensions')}</caption><thead><tr>{['Facade','Width (cm)','Length (cm)'].map(label=><th key={label}>{term(label)}</th>)}</tr></thead><tbody>{quote.facadeMeasurements.map(o=><tr key={o.id}><th scope="row">{term('Facade {number}',{number:String(o.facade_number)})}</th><td>{formatNumber(o.width)}</td><td>{formatNumber(o.height)}</td></tr>)}</tbody></table>
@@ -134,7 +149,7 @@ export function OpeningSchedule({quote,showAreaColors=false,showOpeningAreaTotal
     <div className="flex items-baseline justify-between gap-4"><dt>{term('Discount (5%)')}</dt><dd className="font-semibold"><bdi>{formatMoney(-quote.discount.amount)}</bdi></dd></div>
    </>}
   </dl>}
-  <div className="document-total"><div><span>{term('Grand total')}</span><p>{term('All amounts in Iraqi dinars')}</p></div><div className="document-summary-values"><ScheduleMeasures area={totalArea} openingCount={totalOpenings} areaBasis={displayBasis} showArea={showTotalArea}/><strong>{displayTotal(quote.total,hasPendingPrices)}</strong></div></div>
+  <div className="document-total"><div><span>{term('Grand total')}</span><p>{term('All amounts in Iraqi dinars')}</p></div><div className="document-summary-values"><ScheduleMeasures area={totalArea} openingCount={totalOpenings} areaBasis={displayBasis} showArea={showTotalArea}/><strong>{displayTotal(quote.total,hasPendingPrices||hasPendingQuantities)}</strong></div></div>
  </div></section>;
 }
 export function DocumentFooter({reference}:{reference:string}){const {term}=useI18n();return <footer className="document-footer"><strong>{term('ALUMEX EXPERTS')}</strong><bdi dir="ltr">{reference}</bdi></footer>;}

@@ -209,6 +209,7 @@ export async function POST(request:Request,context:Context){
   if(action==='approve' && body.confirmed!==true)throw new Error('Confirm that the client approved this quotation.');
   if(action==='contract'){
    if(!flow||flow.stage!=='approved'||flow.signed_at||project.sales_status!=='quotation_approved')throw new Error('Generate the contract from a client-approved quotation first.');
+   if(flow.quotation.pendingQuantityItems?.length)throw new Error('Enter the TBD service quantities before generating a contract.');
    const kind=body.template;
    if(kind!=='residential'&&kind!=='commercial')throw new Error('Choose the residential or commercial contract template.');
    const {normalizeContractDeliveryDays}=await import('@/lib/contracts/deliveryDuration');

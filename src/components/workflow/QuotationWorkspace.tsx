@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { applyQuotationDiscount,hasPendingSkylightPrices,quotationAdditionalChoices,recordedFacadeAreas,defaultSystem,systemOptions,glassOptions,addonOptions,quotableOpenings,isQuotationSystemRateEditable,isRollerShutterMotor,supportsOpeningSubframe,isSubframe,openingSubframeCharge,OPENING_SUBFRAME_RATE,QUOTATION_DISCOUNTS_ENABLED,type CatalogItem,type MeasuredOpening,type OpeningChoice,type AdditionalChoice,type QuoteSnapshot } from '@/lib/workflow/pricing';
 import { otherSystemsQuotation, separateSkylightSalesQuotation } from '@/lib/skylight-workflow/salesQuotation';
+import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
 import { StandaloneItems } from './StandaloneItems';
 import { CurtainWallGlassTypeField } from './CurtainWallGlassTypeField';
 import { AlumexSystemModelField } from './AlumexSystemModelField';
@@ -46,7 +47,7 @@ const pricePreviewConflicts=new Set(['Catalog prices changed. Preview the update
 
 function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;projectId:string;reload:(error?:string)=>Promise<void>;clearActionError:()=>void}) {
  const { locale,term,formatMoney,formatNumber,formatDateTime,errorMessage } = useI18n();
- const quotationTotal=(quote:QuoteSnapshot)=>quote.skylightsPricedSeparately?formatMoney(quote.total):hasPendingSkylightPrices(quote)?quote.total>0?`${formatMoney(quote.total)} + TBD`:'TBD':formatMoney(quote.total);
+ const quotationTotal=(quote:QuoteSnapshot)=>hasPendingQuantityItems(quote)||!quote.skylightsPricedSeparately&&hasPendingSkylightPrices(quote)?quote.total>0?`${formatMoney(quote.total)} + TBD`:'TBD':formatMoney(quote.total);
  const rateLabel=(p:CatalogItem,rate=p.unit_price)=>rate>0?`${formatMoney(rate)} / ${term(p.unit)}`:term('Price required');
  const {flow}=data;
  const revisionResource=useResource<{documentRevisions:ContractDocumentRevision[]}>(`/api/projects/${projectId}/contract-revisions`);
@@ -428,6 +429,7 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
    <div id={`quotation-save-${projectId}`} tabIndex={-1} role="region" aria-label={term('Save quotation')} className={`${card} scroll-mt-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700`}>
     <div className="flex flex-wrap justify-between gap-3"><div><p className="text-sm font-semibold">{flow?term("Revised total"):term("Quotation total")}</p>{flow&&<p className="mt-1 text-xs text-slate-500">{term("Currently saved:")} {quotationTotal(flow.quotation)}</p>}</div><p className="text-xl font-semibold" aria-label={term("Draft total")}>{draftQuotation?quotationTotal(draftQuotation):term("Complete selections")}</p></div>
     {draftQuotation&&hasPendingSkylightPrices(draftQuotation)&&<p className="mt-3 text-sm text-slate-600">{term('Skylight prices marked TBD are not included in the total.')}</p>}
+    {draftQuotation&&hasPendingQuantityItems(draftQuotation)&&<p className="mt-3 text-sm text-slate-600">{term('Services with TBD quantities are not included in the total.')}</p>}
     {pricingError&&<p role="status" className="mt-3 text-sm text-amber-800">{errorMessage(pricingError)}</p>}
     {unreviewedCatalogProducts.length>0&&<p role="status" className="mt-3 text-sm text-amber-800">{locale==='ar'?'اختر ورقة الكتالوج المناسبة لكل منتج، أو حدد عدم توفر ورقة مطابقة، قبل حفظ عرض السعر.':'Choose the matching catalog sheet for each product, or mark that no matching sheet is available, before saving.'}</p>}
     {hasUnappliedGroupRates&&<p role="status" className="mt-3 text-sm text-amber-800">{term('Apply the group prices or clear those fields before saving.')}</p>}
@@ -501,8 +503,9 @@ function QuoteEditor({data,projectId,reload,clearActionError}:{data:QuoteData;pr
       {deliveryDaysTouched&&invalidDeliveryDays&&<p id={`contract-delivery-error-${projectId}`} role="alert" className="text-sm text-red-700">{term('Enter a positive whole number of delivery days.')}</p>}
      </div>}
      {hasPendingSkylightPrices(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('The engineer prepares a separate skylight quotation. Skylight prices stay TBD in this quotation.')}</p>}
-     {template&&!hasPendingSkylightPrices(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template}/>}
-     <button disabled={busy||!!pricePreview||discountChanged||!template||invalidDeliveryDays} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
+     {hasPendingQuantityItems(flow.quotation)&&<p role="status" className="text-sm leading-6 text-amber-800">{term('Enter the TBD service quantities before generating a contract.')}</p>}
+     {template&&!hasPendingSkylightPrices(flow.quotation)&&!hasPendingQuantityItems(flow.quotation)&&<ContractPaymentPreview total={flow.quotation.total} kind={template}/>}
+     <button disabled={busy||!!pricePreview||discountChanged||!template||invalidDeliveryDays||hasPendingQuantityItems(flow.quotation)} onClick={()=>void act('contract')} className={button}>{term('Generate contract')}</button>
     </section>}
     {!editing&&!busy&&!pricePreview&&!discountChanged&&flow.contract&&<Link href={`/contract/${projectId}`} className={button}>{term("Open contract →")}</Link>}
    </div>

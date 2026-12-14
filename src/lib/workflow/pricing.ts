@@ -1,6 +1,7 @@
 import type { ProjectBranch, ProjectGovernorate } from '@/lib/intake/projectBranch';
 import type { OpeningSizeChange } from './openingSizeChanges';
 import type { CatalogSpecificationSelection } from '../quotations/catalogSpecificationSelection';
+import type { PendingQuantityItem } from '../quotations/pendingQuantities';
 import { catalogKind, compatibleAddon, compatibleGlass, isAvailable, isCurtainWall, isCurtainWallArch, isLouver, isPushout, isRollerShutter, isShutterBox, normalizeCatalogItem } from './catalogRules';
 import { alumexSystemLabel, validateAlumexSystemModel, type AlumexSystemModel } from './alumexModels';
 export { alumexSystemLabel, isLouver };
@@ -15,7 +16,7 @@ export type Charge = {id:string;name:string;unit:string;rate:number;quantity:num
 export type StandaloneCharge = Charge & {areaInput?:'total';curtainWallGlassType?:CurtainWallGlassType;measurements?:SurfaceMeasurement[];extras?:Charge[];projectAddon?:true};
 export type QuoteLine = {opening:MeasuredOpening;system:Charge;systemModel?:AlumexSystemModel;glass:Charge|null;curtainWallGlassType?:CurtainWallGlassType;extras:Charge[];area:number;total:number};
 export type QuotationPricingPolicy = {curtainWallMinimumRate:number};
-export type QuoteSnapshot = {catalogSpecificationSelections?:CatalogSpecificationSelection[];pricingPolicy?:QuotationPricingPolicy;openingSizeChanges?:OpeningSizeChange[];excludedOpeningIds?:string[];facadeMeasurements?:MeasuredOpening[];branch?:ProjectBranch|null;governorate?:ProjectGovernorate|null;lines:QuoteLine[];additionalItems?:StandaloneCharge[];skylightsPricedSeparately?:boolean;version?:number;discount?:{percent:5;subtotal:number;amount:number};total:number;currency:"IQD";createdAt:string;preparedBy:string};
+export type QuoteSnapshot = {pendingQuantityItems?:PendingQuantityItem[];catalogSpecificationSelections?:CatalogSpecificationSelection[];pricingPolicy?:QuotationPricingPolicy;openingSizeChanges?:OpeningSizeChange[];excludedOpeningIds?:string[];facadeMeasurements?:MeasuredOpening[];branch?:ProjectBranch|null;governorate?:ProjectGovernorate|null;lines:QuoteLine[];additionalItems?:StandaloneCharge[];skylightsPricedSeparately?:boolean;version?:number;discount?:{percent:5;subtotal:number;amount:number};total:number;currency:"IQD";createdAt:string;preparedBy:string};
 // Keep charge rates intact and deduct the discount once from the whole quotation.
 // Reconstructing the subtotal also makes removal and repeated edits non-stacking.
 export function applyQuotationDiscount(snapshot:QuoteSnapshot,discountPercent:unknown=0):QuoteSnapshot {
@@ -448,6 +449,7 @@ export function quotationPriceKey(snapshot:QuoteSnapshot) {
  return JSON.stringify({
   lines:snapshot.lines.map(line=>({system:charge(line.system),...(line.systemModel!==undefined?{systemModel:line.systemModel}:{}),glass:line.glass?charge(line.glass):null,...(line.curtainWallGlassType!==undefined?{curtainWallGlassType:line.curtainWallGlassType}:{}),extras:line.extras.map(charge)})),
   additionalItems:(snapshot.additionalItems??[]).map(item=>({...charge(item),...(item.areaInput!==undefined?{areaInput:item.areaInput}:{}),...(item.curtainWallGlassType!==undefined?{curtainWallGlassType:item.curtainWallGlassType}:{}),extras:(item.extras??[]).map(charge)})),
+  ...(snapshot.pendingQuantityItems?.length?{pendingQuantityItems:snapshot.pendingQuantityItems}:{}),
   ...(snapshot.discount?{discount:snapshot.discount}:{}),
  });
 }

@@ -1,4 +1,5 @@
 import { applyQuotationDiscount, isCurtainWallArchCharge, isOpeningSubframeCharge, isRollerShutterMotor, priceQuotation, quotationChargeTotal, type AdditionalChoice, type CatalogItem, type Charge, type MeasuredOpening, type OpeningChoice, type QuoteSnapshot, type QuotationPricingPolicy } from './pricing';
+import { preservePendingQuantityItems } from '../quotations/pendingQuantities';
 
 export type OpeningSizeChange = {
  openingId:string;
@@ -75,7 +76,7 @@ export function applyOpeningSizeChanges(openings:MeasuredOpening[],changes:Openi
 // selected products; explicit system and motor price edits still take effect.
 export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices:OpeningChoice[],catalog:CatalogItem[],actor:string,additionalItems:AdditionalChoice[]=[],discountPercent:unknown=0,savedSnapshot?:QuoteSnapshot,changes:OpeningSizeChange[]=[],pricingPolicy:QuotationPricingPolicy|undefined=savedSnapshot?.pricingPolicy):QuoteSnapshot {
  const quotation=priceQuotation(openings,choices,catalog,actor,additionalItems,discountPercent,pricingPolicy);
- if(!savedSnapshot||!changes.length)return quotation;
+ if(!savedSnapshot||!changes.length)return preservePendingQuantityItems(savedSnapshot,quotation);
  const affected=new Map(changes.flatMap(change=>[[change.openingId,change.openingId],...(change.splitOpeningId?[[change.splitOpeningId,change.openingId]]:[])] as [string,string][]));
  for(const line of quotation.lines){
   const source=affected.get(line.opening.id);
@@ -106,5 +107,5 @@ export function priceQuotationWithSizeChanges(openings:MeasuredOpening[],choices
   }
   line.total=line.system.total+(line.glass?.total??0)+line.extras.reduce((total,charge)=>total+charge.total,0);
  }
- return applyQuotationDiscount(quotation,discountPercent);
+ return applyQuotationDiscount(preservePendingQuantityItems(savedSnapshot,quotation),discountPercent);
 }

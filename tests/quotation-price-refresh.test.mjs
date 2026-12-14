@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {posix} from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 
@@ -12,7 +13,7 @@ function moduleLoader(dependencies={}) {
   new Function('require','exports',code)(name=>{
    if(name in dependencies)return dependencies[name];
    if(name.startsWith('@/'))return load(`src/${name.slice(2)}`);
-   if(name.startsWith('./'))return load(`${path.slice(0,path.lastIndexOf('/'))}/${name.slice(2)}`);
+   if(name.startsWith('.'))return load(posix.normalize(`${path.slice(0,path.lastIndexOf('/'))}/${name}`));
    throw Error(`Unexpected dependency: ${name}`);
   },exports);
   return exports;

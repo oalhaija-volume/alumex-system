@@ -1558,6 +1558,8 @@
     "Skylight total: TBD": "إجمالي السكاي لايت: TBD",
     "Skylights with no price are included in the quotation as TBD.": "تُدرج فتحات السكاي لايت التي لم تُسعّر في عرض السعر مع إظهار TBD.",
     "Skylight prices marked TBD are not included in the total.": "أسعار السكاي لايت المُشار إليها بعبارة TBD غير مشمولة في الإجمالي.",
+    "Services with TBD quantities are not included in the total.": "الخدمات ذات الكميات المُشار إليها بعبارة TBD غير مشمولة في الإجمالي.",
+    "Enter the TBD service quantities before generating a contract.": "أدخل كميات الخدمات المُشار إليها بعبارة TBD قبل إنشاء العقد.",
     "Enter all skylight prices before generating a contract.": "أدخل أسعار جميع فتحات السكاي لايت قبل إنشاء العقد.",
     "Enter the price for one skylight in whole IQD. The total includes the quantity.": "أدخل سعر السكاي لايت الواحد بالدينار العراقي دون كسور. يشمل الإجمالي العدد المسجّل.",
     "Enter a valid skylight unit price greater than zero in whole IQD.": "أدخل سعراً صحيحاً للسكاي لايت الواحد أكبر من صفر بالدينار العراقي دون كسور.",

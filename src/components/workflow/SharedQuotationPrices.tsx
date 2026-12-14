@@ -10,6 +10,7 @@ import { DocumentFooter, DocumentHeader, DocumentParties, DocumentPaper, Opening
 import { QuotationCatalogSpecifications } from '@/components/quotations/QuotationCatalogSpecifications';
 import { api, button, card, field, Notice, Workspace } from './ui';
 import { otherSystemsQuotation } from '@/lib/skylight-workflow/salesQuotation';
+import { hasPendingQuantityItems } from '@/lib/quotations/pendingQuantities';
 
 type SharedQuotationData = {
   offlineQuotation?: { pending: boolean; recordedAt: string; error?: string };
@@ -159,7 +160,7 @@ export function SharedQuotationPrices({ projectId, data, reload, error: resource
           </section>)}
         </div>
         <div className="mt-6 border-t border-slate-200 pt-5">
-          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-slate-600">{term('Currently saved:')}</p><p aria-label={term('Saved quotation total')} className="text-xl font-semibold text-slate-900">{hasPendingSkylightPrices(quotation) ? quotation.total > 0 ? `${formatMoney(quotation.total)} + TBD` : 'TBD' : formatMoney(quotation.total)}</p></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm font-semibold text-slate-600">{term('Currently saved:')}</p><p aria-label={term('Saved quotation total')} className="text-xl font-semibold text-slate-900">{hasPendingSkylightPrices(quotation)||hasPendingQuantityItems(quotation) ? quotation.total > 0 ? `${formatMoney(quotation.total)} + TBD` : 'TBD' : formatMoney(quotation.total)}</p></div>
           {!locked && flow.stage === 'contract' && <label className="mt-5 flex items-start gap-3 rounded-md bg-amber-50 p-4 text-sm leading-6 text-amber-900"><input type="checkbox" disabled={busy} checked={replaceUnsignedContract} onChange={event => setReplaceUnsignedContract(event.target.checked)} className="mt-1" />{term('Replace the unsigned contract. The previous document will be kept in history, and the revised quotation must be approved before a new contract can be generated.')}</label>}
           <button type="submit" disabled={locked || busy || invalidRates || !hasChanges || flow.stage === 'contract' && !replaceUnsignedContract} className={`${button} mt-5 w-full sm:w-auto`}>{term(busy ? 'Saving…' : 'Save revised quotation')}</button>
         </div>

@@ -1558,6 +1558,8 @@
     "Skylight total: TBD": "Skylight total: TBD",
     "Skylights with no price are included in the quotation as TBD.": "Skylights with no price are included in the quotation as TBD.",
     "Skylight prices marked TBD are not included in the total.": "Skylight prices marked TBD are not included in the total.",
+    "Services with TBD quantities are not included in the total.": "Services with TBD quantities are not included in the total.",
+    "Enter the TBD service quantities before generating a contract.": "Enter the TBD service quantities before generating a contract.",
     "Enter all skylight prices before generating a contract.": "Enter all skylight prices before generating a contract.",
     "Enter the price for one skylight in whole IQD. The total includes the quantity.": "Enter the price for one skylight in whole IQD. The total includes the quantity.",
     "Enter a valid skylight unit price greater than zero in whole IQD.": "Enter a valid skylight unit price greater than zero in whole IQD.",

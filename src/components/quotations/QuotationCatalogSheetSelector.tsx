@@ -8,7 +8,15 @@ import catalogSpecifications from '@/data/catalogSpecifications.json';
 import { catalogSpecificationProducts, type CatalogSpecificationSelection } from '@/lib/quotations/catalogSpecificationSelection';
 import type { QuoteSnapshot } from '@/lib/workflow/pricing';
 
-const catalogById = new Map(catalogSpecifications.map(specification => [specification.id, specification]));
+type CatalogText = { en: string; ar: string };
+type CatalogPreview = {
+  id: string;
+  name: CatalogText;
+  sourcePage?: number;
+  sourceLabel?: CatalogText;
+  images: { file: string; alt: CatalogText; width: number; height: number }[];
+};
+const catalogById = new Map<string, CatalogPreview>(catalogSpecifications.map(specification => [specification.id, specification]));
 const noMatchingSheet = 'none';
 
 export function QuotationCatalogSheetSelector({ quote, selections, onChange }: {
@@ -101,7 +109,8 @@ export function QuotationCatalogSheetSelector({ quote, selections, onChange }: {
             />
             <figcaption className="mt-2 max-w-64 text-xs leading-5 text-slate-600 sm:max-w-none">
               <span className="block"><bdi dir="auto">{specification.name[language]}</bdi></span>
-              {arabic ? 'صفحة الكتالوج ' : 'Catalog page '}<bdi>{formatNumber(specification.sourcePage)}</bdi>
+              {specification.sourceLabel ? specification.sourceLabel[language] : specification.sourcePage !== undefined
+                ? <>{arabic ? 'صفحة الكتالوج ' : 'Catalog page '}<bdi>{formatNumber(specification.sourcePage)}</bdi></> : null}
             </figcaption>
           </figure>}
         </div>

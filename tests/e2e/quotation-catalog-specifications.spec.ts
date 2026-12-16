@@ -125,6 +125,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: quotation prints on
   const term = (value: string) => translateTerm(locale, value);
   const sheets = page.locator('[data-catalog-specification]');
   await expect(sheets).toHaveCount(3);
+  await expect(page.locator('[data-catalog-specification="turkish-curtain-wall"]')).toHaveCount(0);
   expect(await sheets.evaluateAll(elements => elements.map(element => element.getAttribute('data-catalog-specification')))).toEqual(['alu-16-pro', 'alu-4500', 'swisspearl']);
   for (const sheet of await sheets.all()) {
     await expect(sheet.locator('.document-header')).toHaveCount(1);
@@ -474,4 +475,111 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: choosing a real cat
   await page.getByRole('button', { name: term('Edit quotation'), exact: true }).click();
   await expect(selector).toHaveValue('none');
   expect(errors).toEqual([]); expect(unexpected).toEqual([]);
+});
+
+
+const turkishCatalog: CatalogItem[] = [
+  { id: 'turkish-curtain', name: 'Turkish Curtain Wall', category: 'facade_service', unit: 'sqm', unit_price: 220000, is_active: true },
+];
+const turkishOpenings: MeasuredOpening[] = [
+  { id: 'turkish-front', floor: 'GF', room: 'Facade', width: 200, height: 300, quantity: 2, opening_type: 'Curtain Wall', opening_direction: null },
+  { id: 'turkish-side', floor: 'F1', room: 'Facade', width: 100, height: 200, quantity: 3, opening_type: 'Curtain Wall', opening_direction: null },
+];
+const turkishCurrent: QuoteSnapshot = {
+  ...priceQuotation(turkishOpenings, turkishOpenings.map(opening => ({ openingId: opening.id, systemId: 'turkish-curtain', extras: [] })), turkishCatalog, actor.id,
+    [{ id: 'turkish-curtain', quantity: 6, measurements: [{ label: 'Turkish facade', width: 2, height: 3, quantity: 1 }] }]),
+  version: 2, createdAt: current.createdAt,
+};
+
+async function expectTurkishSheet(page: Page, locale: 'en' | 'ar') {
+  const sheet = page.locator('[data-catalog-specification="turkish-curtain-wall"]');
+  await expect(sheet).toHaveCount(1);
+  await expect(page.locator('[data-catalog-specification]')).toHaveCount(1);
+  await expect(sheet.getByRole('heading', { name: locale === 'ar' ? 'كيرتن تركي' : 'Turkish Curtain Wall', exact: true })).toBeVisible();
+  await expect(sheet.locator('table tbody tr')).toHaveCount(11);
+  const dimensions = sheet.getByRole('row', { name: new RegExp(locale === 'ar' ? 'أبعاد القطاع' : 'Section dimensions') });
+  for (const value of locale === 'ar' ? ['5 سم', '10 سم', '1.8 ملم'] : ['5 cm', '10 cm', '1.8 mm']) await expect(dimensions).toContainText(value);
+  const glazing = sheet.getByRole('row', { name: new RegExp(locale === 'ar' ? 'نوع الزجاج المستخدم' : 'Glazing') });
+  await expect(glazing).toContainText(locale === 'ar' ? '28 ملم' : '28 mm');
+  await expect(glazing).toContainText(/6.*16.*6/);
+  const optionalOpenings = sheet.getByRole('row', { name: new RegExp(locale === 'ar' ? 'فتحات النوافذ' : 'Window openings') });
+  await expect(optionalOpenings).toContainText('Push-Out');
+  await expect(optionalOpenings).toContainText(locale === 'ar' ? 'إمكانية إضافة' : 'Optional');
+  await expect(sheet.locator('[class*="source"]')).toContainText(locale === 'ar' ? 'ورقة المواصفات الفنية للكيرتن التركي' : 'Turkish curtain-wall technical specification sheet');
+  await expect(sheet.locator('[class*="source"]')).not.toContainText(locale === 'ar' ? 'كتالوج الومكس' : 'Alumex catalog');
+  await expect(sheet.locator('[class*="source"]')).not.toContainText('PDF');
+  const photo = sheet.locator('img[src^="/catalog/specifications/"]');
+  await expect(photo).toHaveCount(1);
+  await expect(photo).toHaveAttribute('src', '/catalog/specifications/turkish-curtain-wall.webp');
+  const images = await waitForDocumentImages(page);
+  expect(images.filter(image => image.src?.startsWith('/catalog/specifications/')).map(image => image.src)).toEqual(['/catalog/specifications/turkish-curtain-wall.webp']);
+  expect(await sheet.locator('img').evaluateAll(elements => elements.map(element => element.getAttribute('src')))).toEqual([
+    '/logos/AlumexLogo.svg', '/catalog/specifications/turkish-curtain-wall.webp',
+  ]);
+  expect(await photo.evaluate(image => {
+    const asset = image as HTMLImageElement;
+    return [asset.naturalWidth, asset.naturalHeight];
+  })).toEqual([326, 296]);
+  return sheet;
+}
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Turkish curtain quotations automatically include one supplied sheet even after a historical no-sheet choice`, async ({ page }, testInfo) => {
+  const term = (value: string) => translateTerm(locale, value);
+  const quote = structuredClone(turkishCurrent);
+  const historical: QuoteSnapshot = { ...structuredClone(quote), version: 1,
+    catalogSpecificationSelections: catalogSpecificationProducts(quote).map(product => ({ productKey: product.productKey, specificationId: null })),
+  };
+  const before = structuredClone({ quote, historical });
+  const revisions: QuotationRevision[] = [{ version: 1, quotation: historical, contract: null, previous_stage: 'quotation', superseded_at: quote.createdAt }];
+  expect(quote.lines.map(line => [line.system.rate, line.system.quantity])).toEqual([[220000, 12], [220000, 6]]);
+  expect(quote.additionalItems?.map(item => [item.rate, item.quantity])).toEqual([[220000, 6]]);
+  expect(quote.total).toBe(5280000);
+  expect(historical.catalogSpecificationSelections).toHaveLength(2);
+  const fixture = await mountQuotation(page, locale, quote, revisions, false, { catalog: turkishCatalog, openings: turkishOpenings });
+  const sheet = await expectTurkishSheet(page, locale);
+  await expect(page.locator('.document-total')).toContainText('5,280,000');
+  await expect(sheet.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R2');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await sheet.screenshot({ path: testInfo.outputPath(`${locale}-turkish-curtain-specification-screen.png`) });
+  await page.getByRole('combobox', { name: term('Quotation version'), exact: true }).selectOption('1');
+  await expectTurkishSheet(page, locale);
+  await expect(page.locator('.document-total')).toContainText('5,280,000');
+  await expect(sheet.locator('.document-header')).toContainText('QT-PRJ-CATALOG-R1');
+  await page.getByRole('combobox', { name: term('Quotation version'), exact: true }).selectOption('current');
+  await expectTurkishSheet(page, locale);
+  await expect(page.locator('.document-total')).toContainText('5,280,000');
+  expect({ quote, historical }).toEqual(before);
+  expect(fixture.savedRequests).toEqual([]);
+  expect(fixture.errors).toEqual([]); expect(fixture.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Turkish curtain supplied specification prints one A4 page with one product photo`, async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop-chromium', 'Print pagination uses A4; mobile layout and history are covered by the workspace test.');
+  test.setTimeout(60000);
+  const quote = structuredClone(turkishCurrent), before = structuredClone(turkishCurrent);
+  const fixture = await mountQuotation(page, locale, quote, [], true);
+  const sheet = await expectTurkishSheet(page, locale);
+  await page.setViewportSize({ width: 794, height: 1123 });
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.getByText('PRIVATE EMPLOYEE TOOL', { exact: true })).toBeHidden();
+  expect(await sheet.evaluate(element => getComputedStyle(element).breakBefore)).toBe('page');
+  const bounds = await sheet.evaluate(element => {
+    const own = element.getBoundingClientRect(), footer = element.querySelector('.document-footer')!.getBoundingClientRect();
+    return { height: own.height, scrollHeight: element.scrollHeight, footerBottom: footer.bottom - own.top };
+  });
+  expect(bounds.height).toBeLessThanOrEqual(269 * 96 / 25.4 + 2);
+  expect(bounds.scrollHeight).toBeLessThanOrEqual(bounds.height + 1);
+  expect(bounds.footerBottom).toBeLessThanOrEqual(bounds.height + 1);
+  await sheet.screenshot({ path: testInfo.outputPath(`${locale}-turkish-curtain-specification-print.png`) });
+  const pdfPath = testInfo.outputPath(`${locale}-turkish-curtain-specification-a4.pdf`);
+  await page.pdf({ path: pdfPath, format: 'A4', printBackground: true });
+  const pdf = await PDFDocument.load(readFileSync(pdfPath));
+  expect(pdf.getPageCount(), 'The supplied Turkish sheet must fit exactly one A4 page without a blank or overflow page.').toBe(1);
+  const pdfPage = pdf.getPage(0);
+  expect(Math.abs(pdfPage.getWidth() - 595.28)).toBeLessThan(1.5);
+  expect(Math.abs(pdfPage.getHeight() - 841.89)).toBeLessThan(1.5);
+  await expect(sheet.locator('img[src^="/catalog/specifications/"]')).toHaveCount(1);
+  expect(quote).toEqual(before);
+  expect(fixture.savedRequests).toEqual([]);
+  expect(fixture.errors).toEqual([]); expect(fixture.unexpected).toEqual([]);
 });

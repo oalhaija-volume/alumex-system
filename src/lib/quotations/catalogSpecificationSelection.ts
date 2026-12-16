@@ -28,6 +28,7 @@ const catalogAliases: ReadonlyArray<readonly [string, readonly string[]]> = [
  ['alu-16-pro', ['ALU 16 Pro', 'ALUMEX 16 Pro', 'ALUMEX A16 Pro']],
  ['alu-4500', ['ALU 4500', 'ALUMEX 4500']],
  ['alu-cw', ['ALU CW', 'ALUMEX CW', 'ALUMEX Curtain Wall']],
+ ['turkish-curtain-wall', ['Turkish Curtain Wall']],
  ['as-15', ['AS 15', 'AS A15', 'Address AS 15', 'Address AS A15', 'The Address AS 15', 'The Address AS A15']],
  ['as-18', ['AS 18', 'AS A18', 'Address AS 18', 'Address AS A18', 'The Address AS 18', 'The Address AS A18']],
  ['ah-650-660-688', [

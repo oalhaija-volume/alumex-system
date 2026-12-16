@@ -14,7 +14,8 @@ type CatalogSpecification = {
   name: CatalogText;
   category: CatalogText;
   summary: CatalogText;
-  sourcePage: number;
+  sourcePage?: number;
+  sourceLabel?: CatalogText;
   images: { file: string; kind: string; alt: CatalogText; width: number; height: number }[];
   specs: { label: CatalogText; value: CatalogText }[];
   features?: CatalogText[];
@@ -105,10 +106,12 @@ export function QuotationCatalogSpecifications({ quote, reference }: {
       </div>
 
       <div className={styles.footer}>
-        <p className={styles.source}>
+        {specification.sourceLabel ? <p className={styles.source}>
+          {language === 'ar' ? 'المصدر: ' : 'Source: '}{text(specification.sourceLabel)}
+        </p> : typeof specification.sourcePage === 'number' && Number.isInteger(specification.sourcePage) && specification.sourcePage > 0 ? <p className={styles.source}>
           {language === 'ar' ? 'المصدر: كتالوج الومكس · صفحة PDF رقم ' : 'Source: Alumex catalog · PDF page '}
           <bdi>{formatNumber(specification.sourcePage)}</bdi>
-        </p>
+        </p> : null}
         <DocumentFooter reference={reference} />
       </div>
     </section>

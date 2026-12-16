@@ -324,6 +324,163 @@
     ]
   },
   {
+    "id": "turkish-curtain-wall",
+    "name": {
+      "en": "Turkish Curtain Wall",
+      "ar": "كيرتن تركي"
+    },
+    "category": {
+      "en": "Curtain wall systems",
+      "ar": "أنظمة واجهات الكيرتن"
+    },
+    "summary": {
+      "en": "Cap and pressure plate curtain wall system for modern building envelopes.",
+      "ar": "نظام كيرتن بكب وبرشر لأغلفة المباني الحديثة."
+    },
+    "sourceLabel": {
+      "en": "Turkish curtain-wall technical specification sheet",
+      "ar": "ورقة المواصفات الفنية للكيرتن التركي"
+    },
+    "images": [
+      {
+        "file": "turkish-curtain-wall.webp",
+        "kind": "application",
+        "alt": {
+          "en": "Turkish curtain wall with optional Push-Out openings",
+          "ar": "كيرتن تركي مع فتحات Push-Out اختيارية"
+        },
+        "width": 326,
+        "height": 296
+      }
+    ],
+    "specs": [
+      {
+        "label": {
+          "en": "Application",
+          "ar": "الاستخدام"
+        },
+        "value": {
+          "en": "Glazed facade (Curtain Wall)",
+          "ar": "واجهة زجاجية (Curtain Wall)"
+        }
+      },
+      {
+        "label": {
+          "en": "Weather resistance",
+          "ar": "مقاومة العوامل الجوية"
+        },
+        "value": {
+          "en": "Resistance to air pressure and water ingress, with an effective thermal barrier between the interior and exterior.",
+          "ar": "مقاومة ضغط الهواء وتسريب الماء، مع توفير حاجز حراري فعال بين داخل وخارج المبنى."
+        }
+      },
+      {
+        "label": {
+          "en": "Daylighting",
+          "ar": "الإضاءة"
+        },
+        "value": {
+          "en": "Allows more natural daylight into interior spaces.",
+          "ar": "يسمح بدخول المزيد من الضوء الطبيعي داخل المساحات."
+        }
+      },
+      {
+        "label": {
+          "en": "Drainage system",
+          "ar": "نظام التصريف"
+        },
+        "value": {
+          "en": "Full internal drainage to handle severe weather conditions.",
+          "ar": "تصريف داخلي كامل للتعامل مع أقسى الظروف المناخية."
+        }
+      },
+      {
+        "label": {
+          "en": "Section dimensions",
+          "ar": "أبعاد القطاع"
+        },
+        "value": {
+          "en": "Width: 5 cm; length: 10 cm; thickness: 1.8 mm",
+          "ar": "عرض: 5 سم؛ طول: 10 سم؛ السماكة: 1.8 ملم"
+        }
+      },
+      {
+        "label": {
+          "en": "Fixing method",
+          "ar": "نوع التثبيت"
+        },
+        "value": {
+          "en": "High-quality silicone from reliable international suppliers for performance and durability.",
+          "ar": "استخدام سيليكون عالي الجودة من موردين دوليين موثوقين لضمان الأداء والمتانة."
+        }
+      },
+      {
+        "label": {
+          "en": "Fasteners",
+          "ar": "البراغي"
+        },
+        "value": {
+          "en": "Concealed after installation and corrosion-resistant.",
+          "ar": "غير ظاهرة بعد التركيب ومقاومة للصدأ."
+        }
+      },
+      {
+        "label": {
+          "en": "Surface protection",
+          "ar": "الحماية السطحية"
+        },
+        "value": {
+          "en": "Aluminum surface covered with a plastic film to protect against scratching during fabrication and installation.",
+          "ar": "سطح الألمنيوم مغطى بطبقة بلاستيكية لحمايته من الخدوش أثناء التصنيع والتركيب."
+        }
+      },
+      {
+        "label": {
+          "en": "Window openings",
+          "ar": "فتحات النوافذ"
+        },
+        "value": {
+          "en": "Optional Push-Out openings according to customer requirements.",
+          "ar": "إمكانية إضافة فتحات Push-Out حسب رغبة العميل."
+        }
+      },
+      {
+        "label": {
+          "en": "Glazing",
+          "ar": "نوع الزجاج المستخدم"
+        },
+        "value": {
+          "en": "28 mm double glazing: 6 mm inner pane + 16 mm cavity + 6 mm outer pane",
+          "ar": "زجاج مزدوج بسماكة 28 ملم: 6 ملم زجاج داخلي + 16 ملم فراغ + 6 ملم زجاج خارجي"
+        }
+      },
+      {
+        "label": {
+          "en": "Color options",
+          "ar": "خيارات الألوان"
+        },
+        "value": {
+          "en": "Multiple colors with thermally cured powder coating.",
+          "ar": "متوفرة بعدة ألوان مع طلاء بودرة حرارية."
+        }
+      }
+    ],
+    "features": [
+      {
+        "en": "Modern glazed facade design with resistance to environmental conditions.",
+        "ar": "تصميم عصري بواجهات زجاجية ومقاومة للعوامل البيئية."
+      },
+      {
+        "en": "Thermal and acoustic insulation.",
+        "ar": "عزل حراري وصوتي."
+      },
+      {
+        "en": "Customizable colors, window openings and dimensions to suit the project.",
+        "ar": "قابل للتخصيص من حيث اللون والنوافذ والأبعاد حسب المشروع."
+      }
+    ]
+  },
+  {
     "id": "as-15",
     "name": {
       "en": "The Address AS 15",

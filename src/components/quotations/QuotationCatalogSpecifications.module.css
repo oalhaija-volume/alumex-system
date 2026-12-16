@@ -88,4 +88,18 @@
   .features ul { font-size: 10px; line-height: 1.7; }
   .footer { padding-top: 16px; }
   .source { font-size: 9px; }
+
+  .page[data-catalog-specification="turkish-curtain-wall"] .details {
+    grid-template-columns: minmax(0, .6fr) minmax(0, 1.4fr);
+    gap: 14px;
+  }
+  .page[data-catalog-specification="turkish-curtain-wall"] .specifications {
+    font-size: 10.25px;
+    line-height: 1.45;
+  }
+  .page[data-catalog-specification="turkish-curtain-wall"] .specifications th { width: 32%; }
+  .page[data-catalog-specification="turkish-curtain-wall"] .specifications th,
+  .page[data-catalog-specification="turkish-curtain-wall"] .specifications td { padding: 4px 6px; }
+  .page[data-catalog-specification="turkish-curtain-wall"] .features { margin-top: 10px; }
+  .page[data-catalog-specification="turkish-curtain-wall"] .features ul { line-height: 1.5; }
 }

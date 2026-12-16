@@ -144,19 +144,23 @@ test('empty quotations produce no appendix pages', () => {
  assert.deepEqual(selectedCatalogSpecifications({ lines: [], additionalItems: [] }), []);
 });
 
-test('every selectable catalog identity has a source page and deployed local images', () => {
+test('every selectable catalog identity has a source reference and deployed local images', () => {
  const catalog = JSON.parse(readFileSync(new URL('../src/data/catalogSpecifications.json', import.meta.url), 'utf8'));
  const names = ['ALU 16 Pro', 'ALU 4500', 'ALU CW', 'AS 15', 'AS 18', 'AH 650', 'ACW 1200',
   'Reynaers CW 50', 'Reynaers CP 130', 'Reynaers ES 50', 'Skylight', 'Beck+Heun Shutters',
   'Swisspearl', 'Frontek', 'Portuguese Limestone', 'Porcelain', 'Saint-Gobain Glass', 'Solar Gard Film',
-  'Alumex Security Entry Doors', 'Alumex External Gates', 'STAC Accessories', 'DOMUS Accessories', 'LAVAAL Accessories'];
+  'Alumex Security Entry Doors', 'Alumex External Gates', 'STAC Accessories', 'DOMUS Accessories', 'LAVAAL Accessories', 'Turkish Curtain Wall'];
  const selected = selectedCatalogSpecifications({ lines: [], additionalItems: names.map(name => charge(name, 1, { projectAddon: true })) });
  assert.equal(selected.length, names.length, 'Each exact supported identity must remain reachable');
  assert.equal(new Set(catalog.map(spec => spec.id)).size, catalog.length, 'Catalog IDs must be unique');
  assert.deepEqual(selected.map(spec => spec.id).sort(), catalog.map(spec => spec.id).sort(), 'Every resolver identity must correspond to exactly one source catalog entry');
  assert.deepEqual([...catalogSpecificationIds].sort(), catalog.map(spec => spec.id).sort());
  for (const spec of catalog) {
-  assert.ok(Number.isInteger(spec.sourcePage) && spec.sourcePage > 0, `${spec.id}: positive source page required`);
+  const sourcePage = Number.isInteger(spec.sourcePage) && spec.sourcePage > 0;
+  const customSource = !!spec.sourceLabel && ['en', 'ar'].every(locale => typeof spec.sourceLabel[locale] === 'string' && spec.sourceLabel[locale].trim());
+  assert.ok(sourcePage || customSource, `${spec.id}: positive source page or bilingual custom source required`);
+  if (spec.sourcePage !== undefined) assert.ok(sourcePage, `${spec.id}: supplied source page must be positive`);
+  if (spec.sourceLabel !== undefined) assert.ok(customSource, `${spec.id}: custom source must be bilingual`);
   assert.ok(spec.images.length > 0, `${spec.id}: source imagery required`);
   for (const image of spec.images) {
    assert.match(image.file, /^[a-z0-9-]+\.webp$/, `${spec.id}: image must be an explicit local asset`);

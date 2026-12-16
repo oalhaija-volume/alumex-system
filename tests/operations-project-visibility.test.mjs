@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
 
@@ -26,7 +27,7 @@ function moduleLoader(dependencies) {
     }).outputText;
     new Function('require', 'exports', source)(name => {
       if (name in dependencies) return dependencies[name];
-      if (name.startsWith('./')) return load(`${path.slice(0, path.lastIndexOf('/'))}/${name.slice(2)}`);
+      if (name.startsWith('.')) return load(posix.normalize(`${path.slice(0, path.lastIndexOf('/'))}/${name}`));
       assert.ok(name.startsWith('@/'), `Unexpected external dependency: ${name}`);
       return load(`src/${name.slice(2)}`);
     }, exports);
@@ -55,7 +56,7 @@ function workflow(projectId, stage, overrides = {}) {
 }
 
 function fixture({ role = 'Operations Manager', projectRows = [], contractRows = [],
-  workflowRows = [], paymentRows = [], ledgerRows = [], revisionRows = [], errors = {} } = {}) {
+  workflowRows = [], paymentRows = [], ledgerRows = [], exceptionRows = [], pendingRows = [], revisionRows = [], errors = {} } = {}) {
   const reads = [];
   const tables = {
     projects: projectRows,
@@ -64,6 +65,8 @@ function fixture({ role = 'Operations Manager', projectRows = [], contractRows =
     contract_document_revisions: revisionRows,
     finance_first_payments: paymentRows,
     finance_project_payments: ledgerRows,
+    finance_first_payment_exceptions: exceptionRows,
+    finance_payment_exception_requests: pendingRows,
     profiles: projectRows.map(row => ({ id: row.created_by, full_name: `Creator ${row.id}` })),
     clients: projectRows.map(row => ({ id: row.client_id, client_name: `Client ${row.id}`, mobile: '07700000000' })),
     openings: projectRows.map(row => ({ id: `opening-${row.id}`, project_id: row.id, width: 100, height: 150 })),
@@ -101,7 +104,7 @@ function fixture({ role = 'Operations Manager', projectRows = [], contractRows =
           const rows = tables[table].filter(row => predicates.every(predicate => predicate(row)));
           const selected = rows.map(row => Object.fromEntries(fields.split(',').map(field => {
             const [name, source = name] = field.trim().split(':');
-            return [name, row[source]];
+            return [name, source.includes('->>') ? source.split('->>').reduce((value, key) => value?.[key], row) : row[source]];
           })));
           reads.push({ table, fields, rows: selected });
           return Promise.resolve({ data: errors[table] ? null : selected, error: errors[table] ?? null }).then(resolve, reject);
@@ -155,7 +158,7 @@ for (const role of ['Operations Manager', 'Project Manager']) test(`${role} dash
   assert.equal(response.body.projects[0].registeredBy, 'Creator operations');
   assert.deepEqual(x.reads.find(read => read.table === 'profiles').rows.map(row => row.id), ['creator-operations']);
   assert.equal(x.reads.some(read => read.table === 'contracts'), false, 'Legacy contract rows cannot bypass Finance');
-  assert.equal(x.reads.find(read => read.table === 'sales_workflows').fields, 'project_id');
+  assert.equal(x.reads.find(read => read.table === 'sales_workflows').fields, 'project_id,contract_number:contract->>number');
   assert.equal(JSON.stringify(response.body).includes('CONFIDENTIAL_CONTRACT'), false);
   assert.ok(response.body.projects.every(row => !('contract' in row) && !('quotation' in row) && !('amount' in row)));
   assert.ok(x.reads.filter(read => read.table === 'finance_first_payments').every(read => read.rows.every(row => row.project_id !== 'archived')));
@@ -169,7 +172,7 @@ test('dashboard skips Finance and creator lookups when no active projects exist'
   }
 });
 
-for (const table of ['finance_first_payments', 'finance_project_payments', 'sales_workflows']) {
+for (const table of ['finance_first_payments', 'finance_project_payments', 'finance_first_payment_exceptions', 'finance_payment_exception_requests', 'sales_workflows']) {
   test(`dashboard fails closed when the ${table} handover lookup fails`, async () => {
     const x = fixture({ projectRows: [project('known')],
       paymentRows: [{ project_id: 'known', amount: 100, confirmed_at: timestamp }],
@@ -300,7 +303,7 @@ for(const receipt of [{amount:0,contract_number:'CT-SAFE'},{amount:100,contract_
  assertProjectIds(await x.get('operations'),[]);assert.ok(!x.reads.some(row=>row.table==='clients'));
 });
 
-for(const table of ['finance_first_payments','finance_project_payments','contract_document_revisions'])test(`operations fails closed if ${table} cannot be verified`,async()=>{
+for(const table of ['finance_first_payments','finance_project_payments','finance_first_payment_exceptions','finance_payment_exception_requests','contract_document_revisions'])test(`operations fails closed if ${table} cannot be verified`,async()=>{
  const x=fixture({projectRows:[project('error')],workflowRows:[workflow('error','operations')],errors:{[table]:{message:'PRIVATE_ERROR'}}});
  const response=await x.get('operations');assert.equal(response.status,503);assert.doesNotMatch(JSON.stringify(response.body),/PRIVATE_ERROR/);
 });
@@ -309,4 +312,36 @@ test('legacy operations projects become visible after Finance records an actual 
  const options={projectRows:[project('legacy-paid')],workflowRows:[workflow('legacy-paid','operations')],ledgerRows:[{project_id:'legacy-paid',contract_number:'CT-SAFE',amount:150,confirmed_at:timestamp}]};
  assertProjectIds(await fixture(options).get('dashboard'),['legacy-paid']);
  const response=await fixture(options).get('operations');assertProjectIds(response,['legacy-paid']);assert.doesNotMatch(JSON.stringify(response.body),/amount|payment|99999/);
+});
+
+for (const role of ['Operations Manager', 'Project Manager']) test(`${role} sees an authorized zero-payment exception in Operations and the dashboard`, async () => {
+  const options = { role, projectRows: [project('excepted')], workflowRows: [workflow('excepted', 'operations')],
+    exceptionRows: [{ project_id: 'excepted', contract_number: privateContract.number, recorded_at: timestamp,
+      note: 'PRIVATE_FINANCE_NOTE', authorized_by_name: 'PRIVATE_AUTHORIZER' }] };
+  for (const endpoint of ['operations', 'dashboard']) {
+    const x = fixture(options), response = await x.get(endpoint);
+    assertProjectIds(response, ['excepted']);
+    assert.doesNotMatch(JSON.stringify(response.body), /PRIVATE_|CONFIDENTIAL_CONTRACT|authorized_by|recorded_at|amount/);
+    assert.equal(x.reads.find(read => read.table === 'finance_first_payment_exceptions').fields, 'project_id,contract_number,recorded_at');
+  }
+});
+
+for (const endpoint of ['operations', 'dashboard']) test(`${endpoint} excludes unmatched, invalid and unreleased exception records`, async () => {
+  const ids = ['matching', 'other-contract', 'foreign-project', 'invalid-date', 'missing-date', 'still-signed', 'pending', 'archived'];
+  const x = fixture({
+    projectRows: ids.map(id => project(id, id === 'archived' ? { archived_at: timestamp } : {})),
+    workflowRows: ids.map(id => workflow(id, id === 'still-signed' ? 'signed' : 'operations')),
+    exceptionRows: ids.map(id => ({ project_id: id === 'foreign-project' ? 'foreign' : id,
+      contract_number: id === 'other-contract' ? 'OTHER-CONTRACT' : privateContract.number,
+      recorded_at: id === 'invalid-date' ? 'invalid' : id === 'missing-date' ? null : timestamp })),
+    pendingRows: [{ project_id: 'pending', status: 'pending' }],
+  });
+  assertProjectIds(await x.get(endpoint), ['matching']);
+});
+
+for (const endpoint of ['operations', 'dashboard']) test(`${endpoint} does not release a pending approval through an old receipt`, async () => {
+  const x = fixture({ projectRows: [project('pending')], workflowRows: [workflow('pending', 'operations')],
+    paymentRows: [{ project_id: 'pending', contract_number: privateContract.number, amount: 100, confirmed_at: timestamp }],
+    pendingRows: [{ project_id: 'pending', status: 'pending' }] });
+  assertProjectIds(await x.get(endpoint), []);
 });

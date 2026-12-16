@@ -103,6 +103,14 @@ export async function requireExceptionApprovalsReady(admin: Admin): Promise<void
   throw new FinanceLoadError('The Finance exception approval database update is required.', 503);
 }
 
+export async function requireDirectFinanceExceptionsReady(admin: Admin): Promise<void> {
+  try {
+    const readiness = await admin.rpc('finance_direct_exceptions_ready', {});
+    if (!readiness.error && readiness.data === true) return;
+  } catch { /* An unavailable release check must not enable an exception. */ }
+  throw new FinanceLoadError('The Finance exception database update is required.', 503);
+}
+
 function databaseFailure(error: DatabaseError | null, message: string): void {
   if (error) throw new FinanceLoadError(missingDatabaseObject(error) ? 'The Finance database update is required.' : message, missingDatabaseObject(error) ? 503 : 500);
 }

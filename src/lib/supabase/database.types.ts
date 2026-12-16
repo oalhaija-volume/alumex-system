@@ -1600,6 +1600,11 @@ export type Database = {
       finalize_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string; p_bytes: number }; Returns: Json };
       fail_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string }; Returns: undefined };
       finance_exception_approvals_ready: { Args: Record<string, never>; Returns: boolean };
+      finance_direct_exceptions_ready: { Args: Record<string, never>; Returns: boolean };
+      record_finance_payment_exception: {
+        Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null; p_amount: number | string | null };
+        Returns: Json;
+      };
       request_finance_payment_exception: {
         Args: { p_project: string; p_revision: number; p_authorized_by: string; p_actor: string; p_note: string | null; p_amount: number | string | null };
         Returns: Json;

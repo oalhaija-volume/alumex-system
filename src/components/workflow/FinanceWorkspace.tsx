@@ -146,17 +146,17 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
     if (submitting.current) return;
     setError('');
     const value = exception ? financeExceptionPaymentAmount(amount) : financePaymentAmount(amount);
-    const invalid = !value || Number(value) <= 0 ? 'Enter a payment amount greater than zero with no more than two decimal places.'
+    const invalid = value === null ? exception ? 'Enter a valid amount received, or leave it blank when no payment was received.' : 'Enter a payment amount greater than zero with no more than two decimal places.'
       : Number(value) > 0 && (project.contractTotal === null || Number(value) > project.contractTotal) ? 'The first payment cannot exceed the signed contract value.' : '';
     if (invalid) { setAmountError(invalid); amountInput.current?.focus(); return; }
     setAmountError('');
     if (exception) {
       if (!approvers.some(approver => approver.id === authorizedBy)) {
-        setApproverError('Choose the person who must approve this payment exception.'); approverInput.current?.focus(); return;
+        setApproverError('Choose the person who authorized this payment exception.'); approverInput.current?.focus(); return;
       }
       setApproverError('');
     }
-    if (!consent) { setError(exception ? 'Confirm the amount received and the selected exception approver.' : 'Confirm that the first payment has actually been received.'); errorSummary.current?.focus(); return; }
+    if (!consent) { setError(exception ? 'Confirm that the selected person authorized this payment exception.' : 'Confirm that the first payment has actually been received.'); errorSummary.current?.focus(); return; }
     submitting.current = true; setBusy(true);
     try {
       const result = await api<({ ok: true } & FinanceConfirmation)>('/api/finance', {
@@ -171,8 +171,8 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
   }
 
   return <section className="rounded-lg border border-blue-200 bg-blue-50/50 p-5 sm:p-6" aria-label={term('Confirm first payment')}>
-    <h3 className="text-lg font-semibold text-slate-950">{term(exception ? 'Request payment exception' : 'Confirm first payment')}</h3>
-    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{term('Enter the amount actually received. A payment exception must be approved by the selected person before this project can move to Operations.')}</p>
+    <h3 className="text-lg font-semibold text-slate-950">{term(exception ? 'Record payment exception' : 'Confirm first payment')}</h3>
+    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{term('Enter any amount actually received, including more than 50% or full payment. An authorized exception sends this project to Operations even if no payment was received.')}</p>
     <form onSubmit={event => void confirm(event)} className="mt-5 max-w-xl" noValidate>
       <div ref={errorSummary} tabIndex={-1} className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
         <Notice error={error}/>
@@ -181,37 +181,37 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
         <input type="checkbox" name="exception" checked={exception} disabled={busy} aria-describedby={exception ? `finance-exception-hint-${project.id}` : undefined} onChange={event => { setException(event.target.checked); setConsent(false); setAmountError(''); setApproverError(''); setError(''); }} className="h-5 w-5 shrink-0 accent-blue-700"/>
         <span>{term('Exception')}</span>
       </label>
-      {exception && <p id={`finance-exception-hint-${project.id}`} className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">{term('Submit the exception to the selected person for approval. This project stays in Finance while the request is pending.')}</p>}
+      {exception && <p id={`finance-exception-hint-${project.id}`} className="mb-4 rounded-md border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950">{term('Record an authorized payment exception and send this project to Operations. Enter any amount actually received; the remaining payment stays due.')}</p>}
       <label htmlFor={`finance-amount-${project.id}`} className="block text-sm font-medium text-slate-800">{term('First payment amount')} · <bdi>{project.currency}</bdi></label>
       <input ref={amountInput} id={`finance-amount-${project.id}`} name="amount" type="text" inputMode="decimal" autoComplete="off"
-        required maxLength={18} dir="ltr" value={amount} disabled={busy} placeholder="0.00"
+        required={!exception} maxLength={18} dir="ltr" value={amount} disabled={busy} placeholder="0.00"
         aria-invalid={!!amountError} aria-describedby={`finance-amount-hint-${project.id}${amountError ? ` finance-amount-error-${project.id}` : ''}`}
-        onChange={event => { setAmount(event.target.value); setAmountError(''); setError(''); if (exception) setConsent(false); }} className={`${field} max-w-sm tabular-nums disabled:bg-slate-100`}/>
-      <p id={`finance-amount-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term(exception ? 'An actual first payment is required before Operations handoff.' : 'Use digits and a decimal point, for example 250000 or 250000.50.')}</p>
+        onChange={event => { setAmount(event.target.value); setAmountError(''); setError(''); setConsent(false); }} className={`${field} max-w-sm tabular-nums disabled:bg-slate-100`}/>
+      <p id={`finance-amount-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term(exception ? 'Enter the amount actually received. Leave blank or enter zero if no payment was received.' : 'Use digits and a decimal point, for example 250000 or 250000.50.')}</p>
       {amountError && <p id={`finance-amount-error-${project.id}`} role="alert" className="mt-2 text-sm font-medium text-red-800">{errorMessage(amountError)}</p>}
       {exception && <div className="mt-5">
         <label htmlFor={`finance-authorizer-${project.id}`} className="block text-sm font-medium text-slate-800">{term('Exception from')} · {term('Required')}</label>
         <select ref={approverInput} id={`finance-authorizer-${project.id}`} name="authorizedBy" value={authorizedBy} disabled={busy} required
           aria-invalid={!!approverError} aria-describedby={`finance-authorizer-hint-${project.id}${approverError ? ` finance-authorizer-error-${project.id}` : ''}`} className={`${field} disabled:bg-slate-100`}
           onChange={event => { setAuthorizedBy(event.target.value); setConsent(false); setApproverError(''); setError(''); }}>
-          <option value="">{term('Choose an exception approver')}</option>
+          <option value="">{term('Choose who authorized the exception')}</option>
           {approvers.map(approver => <option key={approver.id} value={approver.id}>{approver.name} · {term(approver.role)}</option>)}
         </select>
-        <p id={`finance-authorizer-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Choose the Sales Director, CFO or Company Owner who must review and approve the exception.')}</p>
+        <p id={`finance-authorizer-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Choose the Sales Director, CFO or Company Owner who authorized the exception.')}</p>
         {approverError && <p id={`finance-authorizer-error-${project.id}`} role="alert" className="mt-2 text-sm font-medium text-red-800">{errorMessage(approverError)}</p>}
         {!approvers.length && <p className="mt-3 text-sm leading-6 text-amber-950">{term('No eligible authorizer is available. Ask Admin to review the leadership accounts.')}</p>}
         {authorizedBy && <div className="mt-5">
           <label htmlFor={`finance-exception-note-${project.id}`} className="block text-sm font-medium text-slate-800">{term('Exception note')} · {term('Optional')}</label>
           <textarea id={`finance-exception-note-${project.id}`} name="note" value={note} onChange={event => setNote(event.target.value)} maxLength={2000} rows={3} disabled={busy} dir="auto" aria-describedby={`finance-exception-note-hint-${project.id}`} className={`${field} resize-y disabled:bg-slate-100`}/>
-          <p id={`finance-exception-note-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Explain why the payment exception is needed. Maximum 2,000 characters.')}</p>
+          <p id={`finance-exception-note-hint-${project.id}`} className="mt-2 text-xs leading-5 text-slate-600">{term('Add any details about the authorized payment exception. Maximum 2,000 characters.')}</p>
         </div>}
       </div>}
       <label className="mt-5 flex min-h-12 cursor-pointer items-start gap-3 rounded-md py-2 text-sm leading-6 text-slate-800">
         <input type="checkbox" name="received" checked={consent} disabled={busy} onChange={event => { setConsent(event.target.checked); setError(''); }} className="mt-1 h-5 w-5 shrink-0 accent-blue-700"/>
-        <span>{term(exception ? 'I confirm the amount actually received and want to request approval from the selected person.' : 'I confirm that the first payment entered above has actually been received.')}</span>
+        <span>{term(exception ? 'I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.' : 'I confirm that the first payment entered above has actually been received.')}</span>
       </label>
-      <button type="submit" disabled={busy || !consent || (exception && !approvers.length)} className={`${button} mt-4 w-full sm:w-auto`}>{term(exception ? busy ? 'Submitting exception…' : 'Submit exception for approval' : busy ? 'Confirming payment…' : 'Confirm payment & send to Operations')}</button>
-      <p className="mt-3 text-xs leading-5 text-slate-600">{term(exception ? 'The approver receives your request in Exceptions. Saving this request does not send the project to Operations.' : 'A confirmed first payment cannot be edited or recorded twice.')}</p>
+      <button type="submit" disabled={busy || !consent || (exception && !approvers.length)} className={`${button} mt-4 w-full sm:w-auto`}>{term(exception ? busy ? 'Saving exception…' : 'Save exception & send to Operations' : busy ? 'Confirming payment…' : 'Confirm payment & send to Operations')}</button>
+      <p className="mt-3 text-xs leading-5 text-slate-600">{term(exception ? 'Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.' : 'A confirmed first payment cannot be edited or recorded twice.')}</p>
     </form>
   </section>;
 }

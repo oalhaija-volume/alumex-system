@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { financeExceptionPaymentAmount, financePaymentAmount, type FinanceExceptionRequestRow, type FinanceReceiptRow } from '@/lib/finance/types';
-import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, hasPendingFinanceException, loadFinanceProject, loadFinanceQueue, publicFinanceRequest, publicFinanceReceipt, requireExceptionApprovalsReady } from '@/lib/finance/server';
+import { financeExceptionPaymentAmount, financePaymentAmount, type FinancePaymentExceptionRow, type FinanceReceiptRow } from '@/lib/finance/types';
+import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, hasPendingFinanceException, loadFinanceProject, loadFinanceQueue, publicFinanceException, publicFinanceReceipt, requireDirectFinanceExceptionsReady } from '@/lib/finance/server';
 
 export async function GET(request: Request) {
   const access = await financeAccess();
@@ -46,14 +46,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Enter the first payment amount and confirm that it was received.' }, { status: 400, headers });
   }
   if (exception && exceptionAmount === null) return NextResponse.json({ error: 'Enter a valid amount received, or leave it blank when no payment was received.' }, { status: 400, headers });
-  if (exception && exceptionAmount === '0') return NextResponse.json({ error: 'An actual first payment is required before Operations handoff.' }, { status: 400, headers });
   if (exception && (typeof body.authorizedBy !== 'string' || !financeUuid.test(body.authorizedBy)
     || (body.note != null && typeof body.note !== 'string')
     || typeof body.note === 'string' && [...body.note].length > 2000)) {
     return NextResponse.json({ error: 'Choose who authorized the exception and enter a note of no more than 2000 characters.' }, { status: 400, headers });
   }
-  // The database locks and rechecks this state. Pending requests never become
-  // receipts or Operations releases merely because an accountant saved them.
+  // The database locks and rechecks the contract, branch and release records.
   let mutationAttempted = false;
   try {
     const context = await financeProject(access.admin, access.actor, body.projectId);
@@ -61,9 +59,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'A payment exception is awaiting the selected approver. The project cannot move to Operations before their decision.' }, { status: 409, headers });
     }
     if (exception) {
-      await requireExceptionApprovalsReady(access.admin);
+      await requireDirectFinanceExceptionsReady(access.admin);
       mutationAttempted = true;
-      const result = await access.admin.rpc('request_finance_payment_exception', {
+      const result = await access.admin.rpc('record_finance_payment_exception', {
         p_project: body.projectId, p_revision: body.revision as number, p_authorized_by: body.authorizedBy as string,
         p_actor: access.actor.id, p_note: typeof body.note === 'string' ? body.note.trim() || null : null,
         p_amount: exceptionAmount === '0' ? null : exceptionAmount,
@@ -72,15 +70,20 @@ export async function POST(request: Request) {
         const failure = financeFailure(result.error, true);
         return NextResponse.json({ error: failure.error }, { status: failure.status, headers });
       }
-      const raw = result.data as unknown as FinanceExceptionRequestRow;
-      const saved = publicFinanceRequest(raw, new Map([[access.actor.id, access.actor.name]]), context);
-      if (saved.status !== 'pending' || saved.projectId !== body.projectId || saved.authorizedBy !== body.authorizedBy
-        || saved.recordedBy !== access.actor.id || saved.revision !== body.revision || saved.amount !== Number(exceptionAmount)
-        || saved.contractNumber !== context.contract_number || saved.contractTotal !== Number(context.contract_total)
-        || saved.currency !== context.contract_currency) {
-        throw new Error('Invalid exception request result.');
+      const raw = result.data as unknown as FinancePaymentExceptionRow & { workflow_revision: number; receipt: FinanceReceiptRow | null };
+      const names = new Map([[access.actor.id, access.actor.name]]);
+      const saved = publicFinanceException(raw, names);
+      const receipt = raw.receipt ? publicFinanceReceipt(raw.receipt, names) : null;
+      if (saved.projectId !== body.projectId || saved.authorizedBy !== body.authorizedBy
+        || saved.recordedBy !== access.actor.id || saved.revision !== body.revision || raw.workflow_revision !== Number(body.revision) + 1
+        || saved.contractNumber !== context.contract_number
+        || (Number(exceptionAmount) > 0 ? !receipt || receipt.amount !== Number(exceptionAmount) : receipt !== null)
+        || receipt && (receipt.projectId !== saved.projectId || receipt.contractNumber !== saved.contractNumber
+          || receipt.currency !== context.contract_currency || receipt.confirmedBy !== saved.recordedBy
+          || receipt.confirmedAt !== saved.recordedAt || receipt.revision !== saved.revision)) {
+        throw new Error('Invalid exception release result.');
       }
-      return NextResponse.json({ ok: true, request: saved }, { headers });
+      return NextResponse.json({ ok: true, exception: saved, receipt }, { headers });
     }
     mutationAttempted = true;
     const result = await access.admin.rpc('confirm_finance_first_payment', {
@@ -91,11 +94,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: failure.error }, { status: failure.status, headers });
     }
     const receipt = publicFinanceReceipt(result.data as unknown as FinanceReceiptRow, new Map([[access.actor.id, access.actor.name]]));
+    if (receipt.projectId !== body.projectId || receipt.amount !== Number(amount) || receipt.confirmedBy !== access.actor.id
+      || receipt.revision !== body.revision || receipt.contractNumber !== context.contract_number || receipt.currency !== context.contract_currency) {
+      throw new Error('Invalid payment confirmation result.');
+    }
     return NextResponse.json({ ok: true, receipt }, { headers });
   } catch (error) {
     if (error instanceof FinanceLoadError && !mutationAttempted) return NextResponse.json({ error: error.message }, { status: error.status, headers });
     // Do not suggest retrying a possibly committed payment confirmation.
-    return NextResponse.json({ error: exception ? 'Exception request could not be verified. Refresh Finance to check the saved request before trying again.'
+    return NextResponse.json({ error: exception ? 'Exception recording could not be verified. Refresh Finance to check the saved record before trying again.'
       : 'Payment confirmation could not be verified. Refresh Finance to check the saved receipt before trying again.' }, { status: 500, headers });
   }
 }

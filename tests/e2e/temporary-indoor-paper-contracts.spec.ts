@@ -78,7 +78,7 @@ for(const locale of['en','ar']as const)for(const kind of['original','revision']a
  await scope.getByRole('textbox',{name:x.term('Client signer’s full name'),exact:true}).fill('Paper client signer');await expect(save).toBeDisabled();
  await scope.getByRole('checkbox',{name:x.term('I confirm the client has signed the complete printed contract shown above.'),exact:true}).check();await expect(save).toBeEnabled();
  await page.screenshot({path:testInfo.outputPath(`${locale}-${kind}-paper-ready.png`),fullPage:true});await save.click();await expect(save).toHaveCount(0);expect(x.posts).toHaveLength(1);
- if(kind==='original'){expect(x.flow.stage).toBe('signed');await expect(page.getByRole('button',{name:x.term('Print for client signature'),exact:true})).toHaveCount(0);await expect(page.getByText(x.term('Signed contract saved. Finance must confirm the first payment before this project moves to Operations.'),{exact:true})).toBeVisible();}else expect(x.flow).toEqual(x.before);
+ if(kind==='original'){expect(x.flow.stage).toBe('signed');await expect(page.getByRole('button',{name:x.term('Print for client signature'),exact:true})).toHaveCount(0);await expect(page.getByText(x.term('Signed contract saved. Finance must confirm a payment or record an authorized exception before this project moves to Operations.'),{exact:true})).toBeVisible();}else expect(x.flow).toEqual(x.before);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await expect(paper).toContainText('Paper client signer');expect(x.errors).toEqual([]);expect(x.unexpected).toEqual([]);
 });
 

@@ -167,7 +167,7 @@ for (const locale of ['en', 'ar'] as const) for (const allTbd of [false, true]) 
     const originalContract = structuredClone(flow.contract);
     await saveSignature.click();
     await expect(page.getByRole('heading', { name: term('Complete signing'), exact: true })).toHaveCount(0);
-    await expect(page.getByText(term('Signed contract saved. Finance must confirm the first payment before this project moves to Operations.'), { exact: true })).toBeVisible();
+    await expect(page.getByText(term('Signed contract saved. Finance must confirm a payment or record an authorized exception before this project moves to Operations.'), { exact: true })).toBeVisible();
     expect(posts).toHaveLength(2); expect(flow.stage).toBe('signed'); expect(flow.revision).toBe(5);
     expect(flow.signed_at).toBe('2026-12-08T09:00:00Z');
     expect(flow.evidence?.method).toBe(paperSigning ? 'hard_copy' : 'digital'); expect(flow.evidence?.signer).toBe(signer);

@@ -30,15 +30,17 @@ export async function GET() {
   let projects = (data ?? []).filter(project => canAccessProjectRow(actor, project));
   if (['Operations Manager', 'Project Manager'].includes(auth.role) && projects.length) {
     // This service-role query bypasses RLS. Operations only receives signed
-    // work released by Finance after an actual positive first payment.
+    // work released by Finance through a payment or authorized exception.
     const projectIds = projects.map(project => project.id);
-    const [receipts, ledger, workflows] = await Promise.all([
+    const [receipts, ledger, exceptions, pending, workflows] = await Promise.all([
       admin.from('finance_first_payments').select('project_id,amount,confirmed_at').in('project_id', projectIds),
       admin.from('finance_project_payments').select('project_id,amount,confirmed_at').in('project_id', projectIds),
-      admin.from('sales_workflows').select('project_id').in('project_id', projectIds)
+      admin.from('finance_first_payment_exceptions').select('project_id,contract_number,recorded_at').in('project_id', projectIds),
+      admin.from('finance_payment_exception_requests').select('project_id').in('project_id', projectIds).eq('status', 'pending'),
+      admin.from('sales_workflows').select('project_id,contract_number:contract->>number').in('project_id', projectIds)
         .eq('stage', 'operations').not('signed_at', 'is', null).not('contract', 'is', null).neq('contract', 'null'),
     ]);
-    if (receipts.error || ledger.error || workflows.error) {
+    if (receipts.error || ledger.error || exceptions.error || pending.error || workflows.error) {
       return NextResponse.json({ error: 'Unable to verify Finance project handovers.' }, { status: 500 });
     }
     const paidProjectIds = new Set([...(receipts.data ?? []),...(ledger.data ?? [])].filter(receipt => {
@@ -47,7 +49,11 @@ export async function GET() {
         && Number.isFinite(Date.parse(receipt.confirmed_at));
     }).map(receipt => receipt.project_id));
     const releasedProjectIds = new Set((workflows.data ?? []).map(workflow => workflow.project_id));
-    projects = projects.filter(project => paidProjectIds.has(project.id) && releasedProjectIds.has(project.id));
+    const exceptedProjectIds = new Set((exceptions.data ?? []).filter(exception => Number.isFinite(Date.parse(exception.recorded_at))
+      && (workflows.data ?? []).some(workflow => workflow.project_id === exception.project_id && workflow.contract_number === exception.contract_number)).map(exception => exception.project_id));
+    const pendingProjectIds = new Set((pending.data ?? []).map(request => request.project_id));
+    projects = projects.filter(project => (paidProjectIds.has(project.id) || exceptedProjectIds.has(project.id))
+      && releasedProjectIds.has(project.id) && !pendingProjectIds.has(project.id));
   }
   const creatorIds = [...new Set(projects.map(project => project.created_by).filter((id): id is string => !!id))];
   const creators = creatorIds.length ? await admin.from('profiles').select('id,full_name,username').in('id', creatorIds) : { data: [], error: null };

@@ -27,7 +27,7 @@ function fixture({ role = 'Operations Manager', receipt = null, receiptError = n
 for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager']) test(`${role} cannot bypass Finance through the old Operations accept endpoint`, async () => {
   const x = fixture({ role }); const response = await x.post();
   assert.equal(response.status, 409); assert.match((await response.json()).error, /Finance must confirm/);
-  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests', 'finance_first_payments']);
+  assert.deepEqual(x.calls, []); assert.deepEqual(x.reads, ['projects', 'finance_payment_exception_requests', 'finance_first_payments', 'finance_first_payment_exceptions']);
 });
 
 for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager']) test(`${role} cannot bypass a pending exception even when an old payment or release exists`, async () => {
@@ -48,14 +48,29 @@ test('an existing receipt is rechecked by the guarded workflow transaction witho
   assert.deepEqual(x.calls, [{ name: 'advance_sales_flow', args: { p_project: projectId, p_action: 'accept', p_revision: 4, p_payload: {}, p_actor: 'operator' } }]);
 });
 
-test('an authorized unpaid exception cannot replace an actual Finance payment', async () => {
- const x = fixture({ exception: { project_id: projectId, note: 'PRIVATE_FINANCE_NOTE' } }); const response = await x.post();
- assert.equal(response.status, 409); assert.match((await response.json()).error, /actual first payment/); assert.deepEqual(x.calls, []);
+test('an authorized unpaid exception is rechecked by the guarded workflow transaction', async () => {
+ const x = fixture({ exception: { project_id: projectId, contract_number: 'CT-SAFE', recorded_at: '2026-12-16T10:00:00Z', note: 'PRIVATE_FINANCE_NOTE' } }); const response = await x.post();
+ assert.equal(response.status, 200); assert.deepEqual(await response.json(), { ok: true });
+ assert.deepEqual(x.calls, [{ name: 'advance_sales_flow', args: { p_project: projectId, p_action: 'accept', p_revision: 4, p_payload: {}, p_actor: 'operator' } }]);
 });
 
 test('an unavailable exception record cannot authorize Operations', async () => {
  const x = fixture({ exceptionError: { code: 'PGRST205', message: 'PRIVATE_DATABASE_ERROR' } }); const response = await x.post();
- assert.equal(response.status, 409); assert.deepEqual(x.calls, []); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+ assert.equal(response.status, 503); assert.deepEqual(x.calls, []); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+});
+
+for (const exception of [{ project_id: projectId },
+ { project_id: 'foreign', contract_number: 'CT-SAFE', recorded_at: '2026-12-16T10:00:00Z' },
+ { project_id: projectId, contract_number: '', recorded_at: '2026-12-16T10:00:00Z' },
+ { project_id: projectId, contract_number: 'CT-SAFE', recorded_at: 'invalid' }]) test('a malformed or foreign exception cannot authorize Operations', async () => {
+ const x = fixture({ exception }), response = await x.post();
+ assert.equal(response.status, 409); assert.deepEqual(x.calls, []);
+});
+
+test('a stale exception release is refused by the guarded workflow transaction', async () => {
+ const x = fixture({ exception: { project_id: projectId, contract_number: 'OLD-CONTRACT', recorded_at: '2026-12-16T10:00:00Z' }, rpcError: { code: '40001', message: 'PRIVATE_DATABASE_ERROR' } });
+ const response = await x.post(); assert.equal(response.status, 409);
+ assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
 });
 
 for (const code of ['42P01', 'PGRST205', '42501']) test(`receipt lookup failure ${code} cannot start Operations`, async () => {

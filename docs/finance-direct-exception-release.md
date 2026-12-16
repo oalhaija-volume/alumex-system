@@ -1,0 +1,57 @@
+# Finance payment and exception release
+
+Finance can record any positive amount actually received up to the remaining
+signed contract balance, including amounts above the scheduled 50% installment.
+The existing first-payment and later-payment SQL routines already support this;
+the installment schedule does not cap actual receipts.
+
+An authorized exception recorded by Finance moves the signed project directly
+to Operations. Its amount may be empty or zero. Only a positive actual amount
+creates an immutable payment receipt and payment-ledger entry. The exception
+retains the selected active authorizer, Finance recorder, note, contract number
+and workflow revision. Existing pending approval requests still require their
+selected recipient's decision.
+
+## Database release order
+
+Apply `supabase/migrations/20261216010000_finance_direct_exception_release.sql`
+to this repository's Alumex database before releasing the updated application.
+It depends on the existing Finance migrations through
+`20261207090000_finance_payment_readiness.sql` and the contract document revision
+table. Do not edit or reapply earlier migration files to install this change.
+
+The additive migration creates the service-role-only
+`record_finance_payment_exception(uuid,integer,uuid,uuid,text,numeric)` RPC and
+`finance_direct_exceptions_ready()` readiness check. The recording RPC returns
+the exception row together with `workflow_revision` and `receipt` (a receipt row
+or JSON null) in one atomic result. It preserves branch, role, signed-contract,
+revision, immutable-history, audit and pending-request protections. It accepts
+the latest signed amendment total while retaining the original contract number.
+
+Check `select public.finance_direct_exceptions_ready();` after applying the
+migration. The updated API refuses exception recording until this returns true.
+
+The repository runner `scripts/apply-finance-direct-exception-migration.mjs`
+performs a rollback rehearsal by default. Apply with
+`node scripts/apply-finance-direct-exception-migration.mjs --apply --sha=<reviewed SQL SHA-256>`
+after reviewing the exact migration. The runner validates the Alumex target,
+checks exact function sources and private grants, verifies all existing
+public/auth/storage data with before-and-after digests, rolls back its synthetic
+fixture, and checks Finance readiness. It always rehearses before applying and
+writes its verification report under `artifacts/finance-direct-exception-migration-*`.
+Environment configuration remains unchanged.
+
+## Verification
+
+Run `node --test tests/finance-direct-exception-database.test.mjs`. It uses the
+existing optional repository-local PGlite tool and real Finance SQL routines,
+triggers and grants in a disposable database. The SQL fixture
+`tests/database/finance-direct-exception-release.sql` can also run in a disposable
+Supabase database after migration; its synthetic records are rolled back.
+
+Coverage includes 75% and full first payments, zero and partial exceptions,
+later payments above 50%, remaining-balance enforcement, replay protection,
+branch and role restrictions, invalid amounts, authorizer validation, legacy
+pending approvals, contract identity and readiness when the immutable ledger
+trigger is disabled. A signed-amendment case also verifies the current total
+without changing the original contract or receipt identity.

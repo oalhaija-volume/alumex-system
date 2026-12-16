@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import type { AppRole } from '../../src/lib/auth/roles';
-import type { FinanceExceptionApprover, FinanceExceptionRequest, FinancePayment, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt } from '../../src/lib/finance/types';
+import type { FinanceExceptionApprover, FinancePaymentException, FinancePayment, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt } from '../../src/lib/finance/types';
 
 // No Browser connector is available. Render the real Finance page and shell in
 // a local fixture; every write updates only the fixture and external requests
@@ -34,7 +34,7 @@ function detail(summary: FinanceProjectSummary, role: AppRole, approvers: Financ
   return { actor: { id: actorId, role, name: 'Fixture Finance employee' }, project: summary, receipt: summary.receipt,
     exception: summary.exception, exceptionRequest: summary.exceptionRequest ?? null, approvers,
     signedEvidence: { method: 'digital', signer: 'Saved client signer' }, signedCopyAvailable: false, canConfirm: summary.status === 'awaiting_payment',
-    payments, canPrint: payments.length > 0, canRecordPayment: summary.status === 'received' && (summary.balance?.remainingAmount ?? 0) > 0,
+    payments, canPrint: payments.length > 0, canRecordPayment: ['received', 'payment_deferred'].includes(summary.status) && (summary.balance?.remainingAmount ?? 0) > 0,
     contract: { number: summary.contractNumber, createdAt: timestamp, branch: 'Karkh', template: 'residential',
       client: { name: 'Saved signed client', mobile: '07700000151', client_type: 'individual' },
       project: { name: 'Saved signed project', number: summary.project_number, address: 'Baghdad', branch: 'Karkh' },
@@ -115,23 +115,27 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
         if (body.exception === true) {
           const authorizer = approvers.find(approver => approver.id === body.authorizedBy);
           assert.ok(authorizer, 'Only the named eligible approvers can authorize an exception.');
-          const exceptionRequest: FinanceExceptionRequest = { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', projectId,
-            projectNumber: pending.project_number, projectName: pending.project_name, clientName: pending.clientName, branch: pending.branch,
-            contractNumber: pending.contractNumber, contractTotal: pending.contractTotal!, amount: Number(body.amount ?? 0), currency: 'IQD',
+          const exception: FinancePaymentException = { projectId,
             authorizedBy: authorizer.id, authorizedByName: authorizer.name, authorizedByRole: authorizer.role, recordedBy: actorId,
             recordedByName: 'Fixture Finance employee', recordedAt: '2026-12-05T10:00:00Z', revision: pending.revision,
-            note: body.note === null ? null : String(body.note), status: 'pending', decidedBy: null, decidedAt: null, decisionNote: null };
-          assert.ok(exceptionRequest.amount >= 0 && exceptionRequest.amount <= pending.contractTotal!);
+            note: body.note === null ? null : String(body.note), contractNumber: pending.contractNumber };
+          const amount = Number(body.amount ?? 0);
+          assert.ok(amount >= 0 && amount <= pending.contractTotal!);
           assert.equal(pending.acceptedAt, null); assert.equal(pending.exceptionRequest?.status === 'pending', false);
-          pending.status = 'exception_pending'; pending.exceptionRequest = exceptionRequest;
-          return route.fulfill({ json: { ok: true, request: exceptionRequest } });
+          const receipt: FinanceReceipt | null = amount > 0 ? { projectId, amount, currency: 'IQD', confirmedAt: exception.recordedAt,
+            confirmedBy: actorId, confirmedByName: 'Fixture Finance employee', contractNumber: pending.contractNumber, revision: pending.revision } : null;
+          pending.status = receipt ? 'received' : 'payment_deferred'; pending.exception = exception; pending.receipt = receipt;
+          pending.acceptedAt = exception.recordedAt; pending.revision += 1;
+          if (receipt) payments.push({ ...receipt, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', note: exception.note, firstPayment: true });
+          pending.balance!.totalPaid = amount; pending.balance!.remainingAmount = Math.round((pending.contractTotal! - amount) * 100) / 100;
+          return route.fulfill({ json: { ok: true, exception, receipt } });
         }
         assert.equal(typeof body.amount, 'string');
         const receipt: FinanceReceipt = { projectId, amount: Number(body.amount), currency: 'IQD', confirmedAt: '2026-12-03T10:00:00Z',
-          confirmedBy: actorId, confirmedByName: 'Fixture Finance employee', contractNumber: pending.contractNumber, revision: pending.revision + 1 };
-        pending.status = 'received'; pending.receipt = receipt; pending.acceptedAt = receipt.confirmedAt; pending.revision = receipt.revision;
+          confirmedBy: actorId, confirmedByName: 'Fixture Finance employee', contractNumber: pending.contractNumber, revision: pending.revision };
+        pending.status = 'received'; pending.receipt = receipt; pending.acceptedAt = receipt.confirmedAt; pending.revision += 1;
         payments.push({ ...receipt, id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', note: null, firstPayment: true });
-        pending.balance!.totalPaid = receipt.amount; pending.balance!.remainingAmount = pending.contractTotal! - receipt.amount;
+        pending.balance!.totalPaid = receipt.amount; pending.balance!.remainingAmount = Math.round((pending.contractTotal! - receipt.amount) * 100) / 100;
         return route.fulfill({ json: { ok: true, receipt } });
       }
       assert.equal(request.method(), 'GET');
@@ -227,6 +231,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: payment rejects zer
   const input = page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) });
   for (const amount of ['0', '-10', '9.999', '9000001']) {
     await input.fill(amount);
+    await page.getByRole('checkbox', { name: state.term('I confirm that the first payment entered above has actually been received.'), exact: true }).check();
     await page.getByRole('button', { name: state.term('Confirm payment & send to Operations'), exact: true }).click();
     await expect(input).toHaveAttribute('aria-invalid', 'true');
     await expect(input).toBeFocused(); await expect(page.getByRole('alert')).toBeVisible();
@@ -272,7 +277,24 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: denied refresh remo
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: an Exception requests approval, saves its note and keeps the project in Finance`, async ({ page, context }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) for (const enteredAmount of ['4500000.01', '6000000', '9000000']) test(`${locale}: Finance saves a first payment above 50% (${enteredAmount}) and releases the project`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Accountant' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  await page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) }).fill(enteredAmount);
+  await page.getByRole('checkbox', { name: state.term('I confirm that the first payment entered above has actually been received.'), exact: true }).check();
+  await page.getByRole('button', { name: state.term('Confirm payment & send to Operations'), exact: true }).click();
+  const receipt = page.getByRole('region', { name: state.term('First payment receipt'), exact: true });
+  await expect(receipt).toBeVisible();
+  expect(state.actions).toEqual([{ projectId, revision: 8, amount: enteredAmount, confirmed: true }]);
+  expect(state.pending.receipt?.amount).toBe(Number(enteredAmount)); expect(state.pending.acceptedAt).not.toBeNull();
+  expect(state.pending.status).toBe('received'); expect(state.pending.balance!.totalPaid).toBe(Number(enteredAmount));
+  expect(state.pending.balance!.remainingAmount).toBe(Math.round((9000000 - Number(enteredAmount)) * 100) / 100);
+  await page.reload(); await expect(receipt).toBeVisible();
+  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toHaveCount(enteredAmount === '9000000' ? 0 : 1);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: an Exception records its authorizer and note and immediately moves an unpaid project to Operations`, async ({ page, context }, testInfo) => {
   if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 375, height: 950 });
   const state = await mount(page, context, locale, { role: 'Accountant' });
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
@@ -282,13 +304,12 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: an Exception reques
   await receivedConsent.check();
   const exceptionCheckbox = page.getByRole('checkbox', { name: state.term('Exception'), exact: true });
   await exceptionCheckbox.check();
-  await expect(amount).toBeVisible(); await expect(amount).toHaveAttribute('required', '');
-  const consent = page.getByRole('checkbox', { name: state.term('I confirm the amount actually received and want to request approval from the selected person.'), exact: true });
-  const save = page.getByRole('button', { name: state.term('Submit exception for approval'), exact: true });
+  await expect(amount).toBeVisible(); await expect(amount).not.toHaveAttribute('required');
+  const consent = page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true });
+  const save = page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true });
   await expect(consent).not.toBeChecked(); await expect(save).toBeDisabled();
   const authorizer = page.locator('select[name="authorizedBy"]');
-  await expect(authorizer).toHaveAttribute('required', '');
-  await expect(authorizer).toHaveValue('');
+  await expect(authorizer).toHaveAttribute('required', ''); await expect(authorizer).toHaveValue('');
   for (const approver of exceptionApprovers) await expect(authorizer.getByRole('option', { name: `${approver.name} · ${state.term(approver.role)}`, exact: true })).toHaveCount(1);
   await consent.check(); await save.click();
   await expect(authorizer).toHaveAttribute('aria-invalid', 'true'); await expect(authorizer).toBeFocused();
@@ -298,75 +319,81 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: an Exception reques
   const note = page.getByRole('textbox', { name: new RegExp(state.term('Exception note')) });
   await expect(note).toHaveAttribute('maxlength', '2000');
   await note.fill('  Approved for urgent installation.\nFirst payment follows next week.  ');
-  await consent.check();
-  await authorizer.selectOption(exceptionApprovers[2].id);
+  await consent.check(); await authorizer.selectOption(exceptionApprovers[2].id);
   await expect(consent).not.toBeChecked(); await expect(save).toBeDisabled();
   await authorizer.selectOption(exceptionApprovers[1].id);
   await exceptionCheckbox.uncheck();
   await expect(amount).toHaveValue('1250000'); await expect(receivedConsent).not.toBeChecked();
   await exceptionCheckbox.check(); await expect(consent).not.toBeChecked();
-  await amount.fill('1250000');
-  await consent.check();
+  await amount.fill(''); await consent.check();
   await page.getByRole('region', { name: state.term('Confirm first payment'), exact: true }).screenshot({ path: testInfo.outputPath(`${locale}-payment-exception-form.png`) });
   await save.click();
-  const record = page.getByRole('region', { name: state.term('Exception awaiting approval'), exact: true });
+  const record = page.getByRole('region', { name: state.term('Payment exception record'), exact: true });
   await expect(record).toBeVisible();
   await expect(record).toContainText('Fixture CFO'); await expect(record).toContainText(state.term('CFO'));
   await expect(record).toContainText('Fixture Finance employee');
-  await expect(record).toContainText(state.term('Exception from')); await expect(record).toContainText(state.term('Submitted by')); await expect(record).toContainText(state.term('Submitted on'));
+  await expect(record).toContainText(state.term('Authorized by')); await expect(record).toContainText(state.term('Recorded by')); await expect(record).toContainText(state.term('Recorded on'));
   await expect(record.locator('time')).toHaveAttribute('datetime', '2026-12-05T10:00:00Z');
-  await expect(record).toContainText('Approved for urgent installation.\nFirst payment follows next week.');
+  await expect(record).toContainText('Approved for urgent installation.'); await expect(record).toContainText('First payment follows next week.');
+  await expect(record).toContainText(state.term('The project has been sent to Operations with its first payment deferred. No payment is recorded as received.'));
   await expect(page.getByRole('region', { name: state.term('First payment receipt'), exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: state.term('First payment confirmed'), exact: true })).toHaveCount(0);
-  expect(state.pending.receipt).toBeNull(); expect(state.pending.exception).toBeNull(); expect(state.pending.acceptedAt).toBeNull(); expect(state.pending.status).toBe('exception_pending');
+  await expect(page.getByRole('region', { name: state.term('Exception awaiting approval'), exact: true })).toHaveCount(0);
+  expect(state.pending.receipt).toBeNull(); expect(state.pending.exception?.authorizedBy).toBe(exceptionApprovers[1].id);
+  expect(state.pending.acceptedAt).toBe('2026-12-05T10:00:00Z'); expect(state.pending.status).toBe('payment_deferred');
+  expect(state.pending.balance!.totalPaid).toBe(0); expect(state.pending.balance!.remainingAmount).toBe(9000000);
   expect(state.actions).toEqual([{ projectId, revision: 8, exception: true, authorizedBy: exceptionApprovers[1].id,
-    note: 'Approved for urgent installation.\nFirst payment follows next week.', amount: '1250000', confirmed: true }]);
+    note: 'Approved for urgent installation.\nFirst payment follows next week.', confirmed: true }]);
   const summary = page.getByRole('region', { name: state.term('Finance queue summary'), exact: true });
-  const deferredSummary = summary.getByRole('button', { name: new RegExp(state.term('Exception awaiting approval')) });
-  await expect(deferredSummary).toHaveText(`${state.term('Exception awaiting approval')}1`);
+  const deferredSummary = summary.getByRole('button', { name: new RegExp(state.term('Payment deferred by exception')) });
+  await expect(deferredSummary).toHaveText(`${state.term('Payment deferred by exception')}1`);
   await expect(summary.getByRole('button', { name: new RegExp(state.term('First payment received')) })).toHaveText(`${state.term('First payment received')}0`);
+  await expect(summary.getByRole('button', { name: new RegExp(state.term('Exception awaiting approval')) })).toHaveText(`${state.term('Exception awaiting approval')}0`);
   await deferredSummary.click();
-  await expect(page.getByRole('combobox', { name: state.term('Payment status'), exact: true })).toHaveValue('exception_pending');
+  await expect(page.getByRole('combobox', { name: state.term('Payment status'), exact: true })).toHaveValue('payment_deferred');
   await expect(page.locator('[data-finance-project]')).toHaveCount(1);
-  await expect(page.locator(`[data-finance-project="${projectId}"]`)).toContainText(state.term('Exception awaiting approval'));
+  await expect(page.locator(`[data-finance-project="${projectId}"]`)).toContainText(state.term('Payment deferred · Sent to Operations'));
   await page.reload(); await expect(record).toBeVisible();
   await expect(record).toContainText('Fixture CFO'); await expect(record).toContainText('First payment follows next week.');
   await expect(page.getByRole('checkbox', { name: state.term('Exception'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toBeVisible();
   expect(state.actions).toHaveLength(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`${locale}-payment-deferred.png`), fullPage: true });
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception authorizer is required, its note is optional and unavailable approvers cannot release a project`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception authorizer is required and unavailable authorizers cannot release a project`, async ({ page, context }) => {
   const state = await mount(page, context, locale, { approvers: [] });
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
   await expect(page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) })).toBeVisible();
   await expect(page.getByText(state.term('No eligible authorizer is available. Ask Admin to review the leadership accounts.'), { exact: true })).toBeVisible();
-  await page.getByRole('checkbox', { name: state.term('I confirm the amount actually received and want to request approval from the selected person.'), exact: true }).check();
-  await expect(page.getByRole('button', { name: state.term('Submit exception for approval'), exact: true })).toBeDisabled();
+  await page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true }).check();
+  await expect(page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true })).toBeDisabled();
   expect(state.actions).toEqual([]); expect(state.pending.status).toBe('awaiting_payment');
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) for (const enteredAmount of ['', '0', '0.00']) test(`${locale}: Exception cannot request approval with unpaid amount ${JSON.stringify(enteredAmount)}`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) for (const enteredAmount of ['', '0', '0.00']) test(`${locale}: Exception saves unpaid amount ${JSON.stringify(enteredAmount)} without inventing a receipt`, async ({ page, context }) => {
   const state = await mount(page, context, locale);
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
   await page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) }).fill(enteredAmount);
   await page.locator('select[name="authorizedBy"]').selectOption(exceptionApprovers[0].id);
   await expect(page.getByRole('textbox', { name: new RegExp(state.term('Exception note')) })).toHaveValue('');
-  await page.getByRole('checkbox', { name: state.term('I confirm the amount actually received and want to request approval from the selected person.'), exact: true }).check();
-  await page.getByRole('button', { name: state.term('Submit exception for approval'), exact: true }).click();
+  await page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true }).check();
+  await page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true }).click();
+  await expect(page.getByRole('region', { name: state.term('Payment exception record'), exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: state.term('Exception awaiting approval'), exact: true })).toHaveCount(0);
-  await expect(page.getByRole('alert')).toBeVisible();
-  expect(state.actions).toEqual([]);
-  expect(state.pending.receipt).toBeNull(); expect(state.pending.exception).toBeNull(); expect(state.pending.exceptionRequest).toBeUndefined(); expect(state.pending.acceptedAt).toBeNull();
+  await expect(page.getByRole('region', { name: state.term('First payment receipt'), exact: true })).toHaveCount(0);
+  expect(state.actions).toEqual([{ projectId, revision: 8, exception: true, authorizedBy: exceptionApprovers[0].id, note: null, confirmed: true }]);
+  expect(state.pending.receipt).toBeNull(); expect(state.pending.exception?.authorizedBy).toBe(exceptionApprovers[0].id);
+  expect(state.pending.exception?.note).toBeNull(); expect(state.pending.exceptionRequest).toBeUndefined();
+  expect(state.pending.acceptedAt).not.toBeNull(); expect(state.pending.status).toBe('payment_deferred');
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: a rejected Exception keeps the authorizer and note without releasing the project`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: a failed Exception save preserves the authorizer and note without releasing the project`, async ({ page, context }) => {
   const state = await mount(page, context, locale, { reject: true });
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
@@ -375,60 +402,54 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: a rejected Exceptio
   await authorizer.selectOption(exceptionApprovers[2].id);
   const note = page.getByRole('textbox', { name: new RegExp(state.term('Exception note')) });
   await note.fill('Owner approved deferred first payment.');
-  await page.getByRole('checkbox', { name: state.term('I confirm the amount actually received and want to request approval from the selected person.'), exact: true }).check();
-  await page.getByRole('button', { name: state.term('Submit exception for approval'), exact: true }).click();
+  await page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true }).check();
+  await page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true }).click();
   await expect(page.getByRole('alert')).toBeVisible();
-  await expect(authorizer).toHaveValue(exceptionApprovers[2].id);
-  await expect(note).toHaveValue('Owner approved deferred first payment.');
+  await expect(authorizer).toHaveValue(exceptionApprovers[2].id); await expect(note).toHaveValue('Owner approved deferred first payment.');
   await expect(page.getByRole('region', { name: state.term('Payment exception record'), exact: true })).toHaveCount(0);
   expect(state.pending.status).toBe('awaiting_payment'); expect(state.pending.acceptedAt).toBeNull();
-  expect(state.pending.exception).toBeNull(); expect(state.pending.receipt).toBeNull();
-  expect(state.actions).toHaveLength(1);
+  expect(state.pending.exception).toBeNull(); expect(state.pending.receipt).toBeNull(); expect(state.actions).toHaveLength(1);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception submits an actual payment below 50% for review alongside the approver and note`, async ({ page, context }, testInfo) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception records an actual partial payment alongside its authorizer and note`, async ({ page, context }, testInfo) => {
   if (testInfo.project.name === 'mobile-chromium') await page.setViewportSize({ width: 375, height: 950 });
   const state = await mount(page, context, locale, { role: 'Accountant' });
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
   const amount = page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) });
-  await expect(amount).toBeVisible(); await expect(amount).toHaveAttribute('required', '');
-  await amount.fill('1250000');
-  await page.locator('select[name="authorizedBy"]').selectOption(exceptionApprovers[1].id);
-  await page.getByRole('textbox', { name: new RegExp(state.term('Exception note')) }).fill('  CFO approved the reduced first payment.\nBalance remains due.  ');
-  const consent = page.getByRole('checkbox', { name: state.term('I confirm the amount actually received and want to request approval from the selected person.'), exact: true });
-  const save = page.getByRole('button', { name: state.term('Submit exception for approval'), exact: true });
+  await expect(amount).toBeVisible(); await expect(amount).not.toHaveAttribute('required');
+  await amount.fill('1250000'); await page.locator('select[name="authorizedBy"]').selectOption(exceptionApprovers[1].id);
+  const note = 'CFO approved the reduced first payment.\nBalance remains due.';
+  await page.getByRole('textbox', { name: new RegExp(state.term('Exception note')) }).fill(`  ${note}  `);
+  const consent = page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true });
+  const save = page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true });
   await consent.check(); await amount.fill('1250000.50');
-  await expect(consent).not.toBeChecked(); await expect(save).toBeDisabled();
-  await consent.check();
+  await expect(consent).not.toBeChecked(); await expect(save).toBeDisabled(); await consent.check();
   await page.getByRole('region', { name: state.term('Confirm first payment'), exact: true }).screenshot({ path: testInfo.outputPath(`${locale}-exception-with-amount-form.png`) });
   await save.click();
   const receipt = page.getByRole('region', { name: state.term('First payment receipt'), exact: true });
-  const exception = page.getByRole('region', { name: state.term('Exception awaiting approval'), exact: true });
-  await expect(receipt).toHaveCount(0); await expect(exception).toBeVisible();
-  await expect(exception).toContainText(/1[,٬]250[,٬]000[.٫]5/);
-  await expect(exception).toContainText('Fixture CFO');
-  await expect(exception).toContainText('Fixture Finance employee');
-  await expect(exception).toContainText('CFO approved the reduced first payment.\nBalance remains due.');
-  await expect(exception).toContainText(state.term('This project stays in Finance until the selected person approves the exception.'));
-  await expect(exception).not.toContainText(state.term('The project has been sent to Operations with its first payment deferred. No payment is recorded as received.'));
-  expect(state.actions).toEqual([{ projectId, revision: 8, exception: true, authorizedBy: exceptionApprovers[1].id,
-    note: 'CFO approved the reduced first payment.\nBalance remains due.', amount: '1250000.50', confirmed: true }]);
-  expect(state.pending.receipt).toBeNull(); expect(state.pending.exception).toBeNull(); expect(state.pending.exceptionRequest?.amount).toBe(1250000.50); expect(state.pending.exceptionRequest?.authorizedBy).toBe(exceptionApprovers[1].id);
-  expect(state.pending.status).toBe('exception_pending'); expect(state.pending.acceptedAt).toBeNull();
+  const exception = page.getByRole('region', { name: state.term('Payment exception record'), exact: true });
+  await expect(receipt).toBeVisible(); await expect(receipt).toContainText(/1[,٬]250[,٬]000[.٫]5/); await expect(exception).toBeVisible();
+  await expect(exception).toContainText('Fixture CFO'); await expect(exception).toContainText('Fixture Finance employee');
+  await expect(exception).toContainText(note);
+  await expect(exception).toContainText(state.term('The actual first payment is recorded above. This project was sent to Operations with the authorized payment exception below.'));
+  await expect(page.getByRole('region', { name: state.term('Exception awaiting approval'), exact: true })).toHaveCount(0);
+  expect(state.actions).toEqual([{ projectId, revision: 8, exception: true, authorizedBy: exceptionApprovers[1].id, note, amount: '1250000.50', confirmed: true }]);
+  expect(state.pending.receipt?.amount).toBe(1250000.50); expect(state.pending.exception?.authorizedBy).toBe(exceptionApprovers[1].id);
+  expect(state.pending.status).toBe('received'); expect(state.pending.acceptedAt).not.toBeNull();
+  expect(state.pending.balance!.remainingAmount).toBe(7749999.5);
   const summary = page.getByRole('region', { name: state.term('Finance queue summary'), exact: true });
-  const receivedSummary = summary.getByRole('button', { name: new RegExp(state.term('Exception awaiting approval')) });
-  await expect(receivedSummary).toHaveText(`${state.term('Exception awaiting approval')}1`);
-  await expect(summary.getByRole('button', { name: new RegExp(state.term('First payment received')) })).toHaveText(`${state.term('First payment received')}0`);
+  const receivedSummary = summary.getByRole('button', { name: new RegExp(state.term('First payment received')) });
+  await expect(receivedSummary).toHaveText(`${state.term('First payment received')}1`);
+  await expect(summary.getByRole('button', { name: new RegExp(state.term('Exception awaiting approval')) })).toHaveText(`${state.term('Exception awaiting approval')}0`);
   await expect(summary.getByRole('button', { name: new RegExp(state.term('Payment deferred by exception')) })).toHaveText(`${state.term('Payment deferred by exception')}0`);
   await receivedSummary.click();
-  await expect(page.locator(`[data-finance-project="${projectId}"]`)).toContainText(state.term('Exception awaiting approval'));
-  await page.reload(); await expect(receipt).toHaveCount(0); await expect(exception).toBeVisible();
-  await expect(exception).toContainText(/1[,٬]250[,٬]000[.٫]5/); await expect(exception).toContainText('CFO approved the reduced first payment.');
+  await expect(page.locator(`[data-finance-project="${projectId}"]`)).toContainText(state.term('Payment received · Sent to Operations'));
+  await page.reload(); await expect(receipt).toBeVisible(); await expect(exception).toBeVisible();
+  await expect(exception).toContainText('CFO approved the reduced first payment.');
   await expect(page.getByRole('checkbox', { name: state.term('Exception'), exact: true })).toHaveCount(0);
-  expect(state.actions).toHaveLength(1);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(state.actions).toHaveLength(1); expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath(`${locale}-exception-with-receipt.png`), fullPage: true });
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
@@ -439,10 +460,10 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception blocks in
   await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
   await page.locator('select[name="authorizedBy"]').selectOption(exceptionApprovers[0].id);
   const amount = page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) });
-  const consent = page.getByRole('checkbox', { name: state.term('I confirm the amount actually received and want to request approval from the selected person.'), exact: true });
+  const consent = page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true });
   for (const value of ['-10', '1.234', '9000001', 'abc', '0.000', '1e3']) {
     await amount.fill(value); await consent.check();
-    await page.getByRole('button', { name: state.term('Submit exception for approval'), exact: true }).click();
+    await page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true }).click();
     await expect(amount).toHaveAttribute('aria-invalid', 'true'); await expect(amount).toBeFocused();
     await expect(page.getByRole('alert')).toBeVisible(); expect(state.actions).toEqual([]);
   }

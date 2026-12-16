@@ -31,6 +31,43 @@ export type FinanceBalance = {
   installmentCount: number;
 };
 
+export type FinanceOperationsCompletion = {
+  projectId: string;
+  contractNumber: string;
+  completedBy: string;
+  completedByName: string | null;
+  completedAt: string;
+  revision: number;
+};
+export type FinanceOperationsCompletionRow = {
+  project_id: string;
+  contract_number: string;
+  completed_by: string;
+  completed_at: string;
+  source_workflow_revision: number;
+};
+export type FinanceFinalPaymentConfirmation = {
+  projectId: string;
+  contractNumber: string;
+  confirmedBy: string;
+  confirmedByName: string | null;
+  confirmedAt: string;
+  revision: number;
+  contractTotal: number;
+  totalPaid: number;
+  currency: string;
+};
+export type FinanceFinalPaymentConfirmationRow = {
+  project_id: string;
+  contract_number: string;
+  confirmed_by: string;
+  confirmed_at: string;
+  source_workflow_revision: number;
+  contract_total: number | string;
+  total_paid: number | string;
+  currency: string;
+};
+
 export const financeExceptionAuthorizerRoles = ['Sales Director', 'CFO', 'Company Owner'] as const;
 export type FinanceExceptionAuthorizerRole = typeof financeExceptionAuthorizerRoles[number];
 export type FinanceExceptionApprover = { id: string; name: string; role: FinanceExceptionAuthorizerRole };
@@ -119,11 +156,13 @@ export type FinanceProjectSummary = {
   revision: number;
   signedAt: string;
   acceptedAt: string | null;
-  status: 'awaiting_payment' | 'exception_pending' | 'received' | 'payment_deferred' | 'already_in_operations';
+  status: 'awaiting_payment' | 'exception_pending' | 'received' | 'payment_deferred' | 'already_in_operations' | 'awaiting_final_payment' | 'final_payment_confirmed';
   receipt: FinanceReceipt | null;
   exception: FinancePaymentException | null;
   exceptionRequest?: FinanceExceptionRequest | null;
   balance?: FinanceBalance;
+  finalReview?: FinanceOperationsCompletion | null;
+  finalConfirmation?: FinanceFinalPaymentConfirmation | null;
 };
 
 export type FinanceQueueData = {
@@ -147,6 +186,9 @@ export type FinanceProjectData = {
   canRecordPayment?: boolean;
   canPrint?: boolean;
   documentRevision?: number | null;
+  finalReview?: FinanceOperationsCompletion | null;
+  finalConfirmation?: FinanceFinalPaymentConfirmation | null;
+  canConfirmFinalPayment?: boolean;
 };
 
 export type FinanceReceiptRow = {

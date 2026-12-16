@@ -13,7 +13,7 @@ export async function GET() {
   // stay in the sales workspace behind its own role and project checks.
   const admin = createAdminClient();
   let query = admin.from('projects')
-    .select('id,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,project_name,project_number,structure_readiness,sales_status,status,created_at,project_date,created_by,measurement_assignment_id,assigned_outdoor_sales_id,updated_at,measurement_delayed,client_cancelled_at')
+    .select('id,branch,measurement_branch,measurement_exception_employee_id,measurement_exception_assignment_id,measurement_exception_reason,archived_at,governorate,governorate_office,project_name,project_number,structure_readiness,sales_status,status,workflow_status,created_at,project_date,created_by,measurement_assignment_id,assigned_outdoor_sales_id,updated_at,measurement_delayed,client_cancelled_at')
     .is('archived_at', null).order('updated_at', { ascending: false });
   if (auth.role === 'Outdoor Sales') {
     query = query.or(outdoorProjectFilter({id:auth.user.id,role:auth.role,outdoorTeamMemberIds:auth.outdoorTeamMemberIds}));
@@ -32,15 +32,16 @@ export async function GET() {
     // This service-role query bypasses RLS. Operations only receives signed
     // work released by Finance through a payment or authorized exception.
     const projectIds = projects.map(project => project.id);
-    const [receipts, ledger, exceptions, pending, workflows] = await Promise.all([
+    const [receipts, ledger, exceptions, pending, completions, workflows] = await Promise.all([
       admin.from('finance_first_payments').select('project_id,amount,confirmed_at').in('project_id', projectIds),
       admin.from('finance_project_payments').select('project_id,amount,confirmed_at').in('project_id', projectIds),
       admin.from('finance_first_payment_exceptions').select('project_id,contract_number,recorded_at').in('project_id', projectIds),
       admin.from('finance_payment_exception_requests').select('project_id').in('project_id', projectIds).eq('status', 'pending'),
+      admin.from('operations_project_completions').select('project_id').in('project_id', projectIds),
       admin.from('sales_workflows').select('project_id,contract_number:contract->>number').in('project_id', projectIds)
         .eq('stage', 'operations').not('signed_at', 'is', null).not('contract', 'is', null).neq('contract', 'null'),
     ]);
-    if (receipts.error || ledger.error || exceptions.error || pending.error || workflows.error) {
+    if (receipts.error || ledger.error || exceptions.error || pending.error || completions.error || workflows.error) {
       return NextResponse.json({ error: 'Unable to verify Finance project handovers.' }, { status: 500 });
     }
     const paidProjectIds = new Set([...(receipts.data ?? []),...(ledger.data ?? [])].filter(receipt => {
@@ -52,8 +53,9 @@ export async function GET() {
     const exceptedProjectIds = new Set((exceptions.data ?? []).filter(exception => Number.isFinite(Date.parse(exception.recorded_at))
       && (workflows.data ?? []).some(workflow => workflow.project_id === exception.project_id && workflow.contract_number === exception.contract_number)).map(exception => exception.project_id));
     const pendingProjectIds = new Set((pending.data ?? []).map(request => request.project_id));
+    const completedProjectIds = new Set((completions.data ?? []).map(completion => completion.project_id));
     projects = projects.filter(project => (paidProjectIds.has(project.id) || exceptedProjectIds.has(project.id))
-      && releasedProjectIds.has(project.id) && !pendingProjectIds.has(project.id));
+      && releasedProjectIds.has(project.id) && !pendingProjectIds.has(project.id) && !completedProjectIds.has(project.id));
   }
   const creatorIds = [...new Set(projects.map(project => project.created_by).filter((id): id is string => !!id))];
   const creators = creatorIds.length ? await admin.from('profiles').select('id,full_name,username').in('id', creatorIds) : { data: [], error: null };

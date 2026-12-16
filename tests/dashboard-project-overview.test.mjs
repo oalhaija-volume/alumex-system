@@ -192,3 +192,31 @@ test('Branch Manager overview links retain existing branch boundaries', () => {
   assert.equal(branches.canAccessProjectRow({ ...actor, branch: 'Najaf' }, { branch: 'Governorates', governorate: 'النجف' }), true);
   assert.equal(branches.canAccessProjectRow({ ...actor, branch: null }, { branch: 'Rasafa' }), false);
 });
+
+for (const locale of ['en', 'ar']) for (const role of ['Admin', 'Sales Director', 'Indoor Sales']) test(`${locale}: ${role} sees completed Operations work in Finance and delivery stages`, () => {
+  const rows = ['final_payment_requested', 'final_payment_received'].map((workflow_status, index) => ({
+    ...projects[5], id: projects[index].id, project_name: `Returned project ${index + 1}`, workflow_status,
+  }));
+  const { dependencies, data, term } = dashboardDependencies(role, locale, rows);
+  const { LeadershipDashboard } = load('../src/components/workflow/LeadershipDashboard.tsx', dependencies);
+  const markup = renderToStaticMarkup(React.createElement(LeadershipDashboard, { data, error: '', now: Date.parse(timestamp) + 86400000 }));
+  const articles = [...markup.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)].map(match => match[0]);
+  assert.equal(articles.length, 2);
+  assert.ok(articles[0].includes(term('Awaiting final payment')));
+  assert.ok(articles[1].includes(term('Ready for delivery')));
+  for (const article of articles) {
+    assert.equal(article.includes(term('Operations started')), false);
+    assert.equal(article.includes('href="/operations"'), false);
+    assert.equal(article.includes(term('Follow-up date not set')), false);
+  }
+  const destination = role === 'Admin' ? `/finance?projectId=${rows[0].id}` : `/contract/${rows[0].id}`;
+  assert.ok(articles[0].includes(`href="${destination}" title=`));
+  assert.ok(articles[0].includes(term(role === 'Admin' ? 'Review final payment' : 'Open contract')));
+  assert.ok(articles[1].includes(`href="/contract/${rows[1].id}" title=`));
+  const stageSection = markup.match(/<section aria-label="[^\"]*" class="mt-5">([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(stageSection);
+  for (const label of ['Awaiting final payment', 'Ready for delivery']) {
+    const stageButton = [...stageSection.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g)].map(match => match[0]).find(button => button.includes(term(label)));
+    assert.match(stageButton ?? '', />1<\/span>/, `${label} keeps its own stage count`);
+  }
+});

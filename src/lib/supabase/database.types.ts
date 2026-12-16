@@ -95,6 +95,16 @@ export type Database = {
         | "document";
     };
     Tables: {
+      operations_project_completions: {
+        Row: { project_id: string; contract_number: string; completed_by: string; completed_at: string; source_workflow_revision: number };
+        Insert: never;
+        Update: never;
+      };
+      finance_final_payment_confirmations: {
+        Row: { project_id: string; contract_number: string; confirmed_by: string; confirmed_at: string; source_workflow_revision: number; contract_total: number; total_paid: number; currency: string };
+        Insert: never;
+        Update: never;
+      };
       finance_payment_exception_requests: {
         Row: {
           id: string; project_id: string; assigned_to: string; assigned_to_name: string; assigned_to_role: string;
@@ -374,6 +384,7 @@ export type Database = {
             | "outdoor_sales"
             | "sales_management"
             | "operations"
+            | "finance"
             | "sales"
             | "unassigned";
           sales_status: string;
@@ -1594,6 +1605,9 @@ export type Database = {
       };
     };
     Functions: {
+      operations_final_payment_ready: { Args: Record<string, never>; Returns: boolean };
+      complete_operations_project: { Args: { p_project: string; p_revision: number; p_actor: string }; Returns: Json };
+      confirm_finance_final_payment: { Args: { p_project: string; p_revision: number; p_actor: string }; Returns: Json };
       list_project_pdfs: { Args: { p_project: string; p_actor: string }; Returns: Json };
       reserve_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string; p_name: string; p_bytes: number }; Returns: Json };
       get_project_pdf: { Args: { p_project: string; p_document: string; p_actor: string; p_write: boolean }; Returns: Json };

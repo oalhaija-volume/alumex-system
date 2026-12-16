@@ -52,7 +52,7 @@ project.contract = {
   openings:project.openings,specifications:project.handoff.specifications,additionalItems:[{name:'Added door',quantity:1,unit:'item'}],openingSpecifications:[],
 };
 
-async function mount(page: Page, context: BrowserContext, request: APIRequestContext, locale: 'en' | 'ar', canViewDocuments = true) {
+async function mount(page: Page, context: BrowserContext, request: APIRequestContext, locale: 'en' | 'ar', canViewDocuments = true, options: { canComplete?: boolean; completionError?: boolean } = {}) {
   const terms: Record<string, string> = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8')).terms;
   const term = (value: string) => terms[value] ?? value;
   const login = await request.get('/login');
@@ -60,6 +60,10 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
   const styles = [...(await login.text()).matchAll(/<link[^>]*rel="stylesheet"[^>]*>/g)].map(match => match[0]).join('');
   const html = `<!doctype html><html lang="${locale}" dir="${locale === 'ar' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${styles}<title>Operations documents QA</title></head><body><div id="root"></div><script src="/qa/operations-documents.bundle.js"></script></body></html>`;
   const errors: string[] = [], unexpected: string[] = [];
+  const currentProject = structuredClone(project);
+  if (options.canComplete !== undefined) currentProject.handoff.stage = 'operations';
+  const completions: Record<string, unknown>[] = [];
+  let completed = false;
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await context.addInitScript(value => {
@@ -71,7 +75,16 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
     if (url.hostname !== 'localhost') { unexpected.push(`${req.method()} ${url.hostname}`); return route.abort('blockedbyclient'); }
     if ((url.pathname === '/operations' || url.pathname === `/operations/${projectId}`) && req.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: html });
     if (url.pathname === '/qa/operations-documents.bundle.js') return route.fulfill({ contentType: 'text/javascript', body: readFileSync(resolve(output, 'operations-documents.bundle.js')) });
-    if (url.pathname === '/api/operations' && req.method() === 'GET') return route.fulfill({ json: { projects: [project], canAccept: true } });
+    if (url.pathname === '/api/operations' && req.method() === 'GET') return route.fulfill({ json: { projects: completed ? [] : [currentProject], canAccept: true, canComplete: options.canComplete ?? false } });
+    if (url.pathname === '/api/operations' && req.method() === 'PATCH') {
+      const body = req.postDataJSON() as Record<string, unknown>;
+      expect(options.canComplete).toBe(true);
+      expect(body).toEqual({ action: 'complete', projectId, revision: 1, confirmed: true });
+      completions.push(body);
+      if (options.completionError) return route.fulfill({ status: 500, json: { error: 'Project completion could not be verified. Refresh Operations before trying again.' } });
+      expect(completed).toBe(false); completed = true;
+      return route.fulfill({ json: { ok: true, completion: { projectId, completedBy: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', completedAt: '2026-12-16T14:00:00Z', revision: 2 } } });
+    }
     if ([`/operations/${projectId}`, `/quotation/${projectId}`].includes(url.pathname) && req.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: `<h1>Document destination ${url.pathname}</h1>` });
     if (url.pathname.startsWith('/api/') || !['GET', 'HEAD', 'OPTIONS'].includes(req.method())) {
       unexpected.push(`${req.method()} ${url.pathname}`);
@@ -82,7 +95,7 @@ async function mount(page: Page, context: BrowserContext, request: APIRequestCon
   const path = `/operations?documents=${canViewDocuments ? '1' : '0'}`;
   await page.goto(path);
   await expect(page.getByRole('heading', { name: project.project_name, exact: true })).toBeVisible();
-  return { term, errors, unexpected, path };
+  return { term, errors, unexpected, path, completions };
 }
 
 for (const locale of ['en', 'ar'] as const) test(`${locale}: operations opens the technical contract with no quotation link`, async ({ page, context, request }) => {
@@ -126,4 +139,75 @@ test('operations managers retain work details without commercial links', async (
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(fixture.errors).toEqual([]);
   expect(fixture.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Completed sends work directly from the Operations card to Finance`, async ({ page, context, request }) => {
+  const fixture = await mount(page, context, request, locale, true, { canComplete: true });
+  const complete = page.getByRole('button', { name: fixture.term('Completed'), exact: true });
+  await expect(complete).toBeDisabled();
+  await page.getByRole('checkbox', { name: fixture.term('I confirm that all project work is completed and ready for Finance to confirm the final payment.'), exact: true }).check();
+  await expect(complete).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await complete.evaluate(node => { (node as HTMLButtonElement).click(); (node as HTMLButtonElement).click(); });
+  await expect(page.getByRole('status')).toHaveText(fixture.term('Project completed and sent to Finance for final payment confirmation.'));
+  await expect(page.getByText(fixture.term('No active Operations projects.'), { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: project.project_name, exact: true })).toHaveCount(0);
+  expect(fixture.completions).toHaveLength(1);
+  expect(fixture.errors).toEqual([]); expect(fixture.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Completed sends finished work to Finance after deliberate confirmation`, async ({ page, context, request }) => {
+  const fixture = await mount(page, context, request, locale, true, { canComplete: true });
+  await page.getByRole('link', { name: fixture.term('View signed contract →'), exact: true }).click();
+  const complete = page.getByRole('button', { name: fixture.term('Completed'), exact: true });
+  await expect(complete).toBeDisabled();
+  await expect(page.getByText(fixture.term('Mark this project as completed and send it to Finance for final payment confirmation.'), { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: fixture.term('I confirm that all project work is completed and ready for Finance to confirm the final payment.'), exact: true }).check();
+  await expect(complete).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath(`${locale}-operations-completion-ready.png`), fullPage: true });
+  await complete.evaluate(node => { (node as HTMLButtonElement).click(); (node as HTMLButtonElement).click(); });
+  await expect(page.getByRole('status')).toHaveText(fixture.term('Project completed and sent to Finance for final payment confirmation.'));
+  await expect(complete).toHaveCount(0);
+  expect(fixture.completions).toHaveLength(1);
+  await expect(page.locator('input[inputmode="decimal"]')).toHaveCount(0);
+  await page.getByRole('link', { name: fixture.term('Back to operations'), exact: true }).click();
+  await expect(page.getByText(fixture.term('No active Operations projects.'), { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: project.project_name, exact: true })).toHaveCount(0);
+  expect(fixture.errors).toEqual([]); expect(fixture.unexpected).toEqual([]);
+});
+
+test('a view-only Operations project does not offer completion', async ({ page, context, request }) => {
+  const fixture = await mount(page, context, request, 'en', true, { canComplete: false });
+  await expect(page.getByRole('button', { name: fixture.term('Completed'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await page.getByRole('link', { name: fixture.term('View signed contract →'), exact: true }).click();
+  await expect(page.getByText('CT-OPERATIONS-SAFE', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: fixture.term('Completed'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  expect(fixture.completions).toEqual([]); expect(fixture.errors).toEqual([]); expect(fixture.unexpected).toEqual([]);
+});
+
+test('a failed completion from the Operations card retains the project and clears confirmation', async ({ page, context, request }) => {
+  const fixture = await mount(page, context, request, 'en', true, { canComplete: true, completionError: true });
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: fixture.term('Completed'), exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText(fixture.term('Project completion could not be verified. Refresh Operations before trying again.'));
+  await expect(page.getByRole('button', { name: fixture.term('Completed'), exact: true })).toBeDisabled();
+  await expect(page.getByRole('checkbox')).not.toBeChecked();
+  await expect(page.getByRole('heading', { name: project.project_name, exact: true })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+  expect(fixture.completions).toHaveLength(1); expect(fixture.unexpected).toEqual([]);
+});
+
+test('an unverified completion keeps the project visible and requires checking saved state', async ({ page, context, request }) => {
+  const fixture = await mount(page, context, request, 'en', true, { canComplete: true, completionError: true });
+  await page.getByRole('link', { name: fixture.term('View signed contract →'), exact: true }).click();
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: fixture.term('Completed'), exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText(fixture.term('Project completion could not be verified. Refresh Operations before trying again.'));
+  await expect(page.getByRole('button', { name: fixture.term('Completed'), exact: true })).toBeDisabled();
+  await expect(page.getByText('CT-OPERATIONS-SAFE', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status')).toHaveCount(0);
+  expect(fixture.completions).toHaveLength(1); expect(fixture.unexpected).toEqual([]);
 });

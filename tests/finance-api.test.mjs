@@ -37,6 +37,18 @@ function requestRow(id = projectId, patch = {}) {
     contract_fingerprint: 'PRIVATE_CONTRACT_FINGERPRINT',
     status: 'pending', decided_by: null, decided_at: null, decision_note: null, ...patch };
 }
+function completionRow(id = projectId, patch = {}) {
+  return { project_id: id, contract_number: `CT-${id}`, completed_by: otherId,
+    completed_at: '2026-12-16T10:00:00Z', source_workflow_revision: 5, ...patch };
+}
+function finalConfirmationRow(id = projectId, patch = {}) {
+  return { project_id: id, contract_number: `CT-${id}`, confirmed_by: actorId,
+    confirmed_at: '2026-12-16T11:00:00Z', source_workflow_revision: 6,
+    contract_total: '1000000', total_paid: '1000000', currency: 'IQD', ...patch };
+}
+function completedWorkflow(id = projectId, patch = {}) {
+  return workflow(id, { stage: 'operations', revision: 6, accepted_at: signedAt, ...patch });
+}
 const fieldValue = (row, expression) => {
   if (expression.includes('->')) return expression.replaceAll('->>', '->').split('->').reduce((value, key) => value?.[key], row);
   return expression.split('.').reduce((value, key) => value?.[key], row);
@@ -57,11 +69,11 @@ function projection(row, columns) {
   }));
 }
 
-function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, readinessError = false, readinessThrows = false, exceptionReady = true, exceptionReadinessThrows = false,
-  authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], requests = [], profiles, authorizerDesignations = [], errorAt,
-  rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, payments, revisions = [], resultReceipt = receipt(), resultPayment, resultException = exceptionRelease() } = {}) {
+function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, readinessError = false, readinessThrows = false, exceptionReady = true, exceptionReadinessThrows = false, finalReady = true, finalReadinessThrows = false,
+  authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], requests = [], completions = [], finalConfirmations = [], profiles, authorizerDesignations = [], errorAt,
+  rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, payments, revisions = [], resultReceipt = receipt(), resultPayment, resultException = exceptionRelease(), resultFinalConfirmation = { ...finalConfirmationRow(), workflow_revision: 7 } } = {}) {
   const reads = [], rpc = [], downloads = [], authCalls = [];
-  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_project_payments: payments ?? receipts.map((row, index) => ({ ...row, id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, '0')}`, note: null, first_payment: true })), contract_document_revisions: revisions, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations,
+  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_project_payments: payments ?? receipts.map((row, index) => ({ ...row, id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, '0')}`, note: null, first_payment: true })), contract_document_revisions: revisions, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations, operations_project_completions: completions, finance_final_payment_confirmations: finalConfirmations,
     profiles: profiles ?? [{ id: actorId, full_name: 'Finance confirmer', username: 'finance', role, is_active: true, status: 'Active' }] };
   const admin = {
     from(table) {
@@ -100,8 +112,12 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
         if (exceptionReadinessThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
         return { data: exceptionReady, error: null };
       }
+      if (name === 'operations_final_payment_ready') {
+        if (finalReadinessThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
+        return { data: finalReady, error: null };
+      }
       if (rpcThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
-      return { data: rpcError ? null : name === 'record_finance_payment_exception' ? resultException : name === 'record_finance_project_payment' ? resultPayment : resultReceipt, error: rpcError ?? null };
+      return { data: rpcError ? null : name === 'confirm_finance_final_payment' ? resultFinalConfirmation : name === 'record_finance_payment_exception' ? resultException : name === 'record_finance_project_payment' ? resultPayment : resultReceipt, error: rpcError ?? null };
     },
     storage: { from(bucket) {
       assert.equal(bucket, 'signed-contracts-private');
@@ -122,6 +138,7 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
   const route = load('app/api/finance/route');
   const paymentRoute = load('app/api/finance/payments/route');
   return { reads, rpc, downloads, authCalls, tables, load, get: (query = '') => route.GET(new Request(`http://localhost:3003/api/finance${query}`)),
+    finalize: body => load('app/api/finance/final-payment/route').POST(new Request('http://localhost:3003/api/finance/final-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     pay: body => paymentRoute.POST(new Request('http://localhost:3003/api/finance/payments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     post: body => route.POST(new Request('http://localhost:3003/api/finance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })) };
 }
@@ -607,4 +624,181 @@ for (const patch of [{ amount: '0' }, { amount: '1.234' }, { confirmed: false },
  const x = fixture();
  assert.equal((await x.pay({ projectId, revision: 4, paymentId: otherId, amount: '100', confirmed: true, ...patch })).status, 400);
  assert.deepEqual(x.rpc, []); assert.deepEqual(x.reads, []);
+});
+
+
+for (const paid of ['250000.50', '1000000']) test(`Operations completion returns a ${paid === '1000000' ? 'fully' : 'partially'} paid project to Finance final review while retaining its payments`, async () => {
+ const first = receipt(projectId, { amount: paid });
+ const x = fixture({ flows: [completedWorkflow()], receipts: [first], completions: [completionRow()] });
+ const row = (await (await x.get()).json()).projects[0];
+ assert.equal(row.status, 'awaiting_final_payment'); assert.equal(row.receipt.amount, Number(paid));
+ assert.equal(row.finalReview.projectId, projectId); assert.equal(row.finalReview.completedAt, completionRow().completed_at);
+ assert.equal(row.finalConfirmation, null); assert.equal(row.balance.totalPaid, Number(paid));
+ const response = await x.get(`?projectId=${projectId}`), data = await response.json();
+ assert.equal(response.status, 200); assert.equal(data.finalReview.completedBy, otherId);
+ assert.equal(data.canConfirm, false); assert.equal(data.canRecordPayment, Number(paid) < 1000000);
+ assert.equal(data.canConfirmFinalPayment, paid === '1000000'); assert.equal(data.payments.length, 1);
+ assert.equal(x.tables.finance_project_payments.length, 1); assert.deepEqual(x.tables.finance_final_payment_confirmations, []);
+});
+
+test('a deferred zero-payment exception returns to Finance final review with its original authorization and no invented receipt', async () => {
+ const x = fixture({ flows: [completedWorkflow()], exceptions: [exceptionRow()], completions: [completionRow()] });
+ const response = await x.get(`?projectId=${projectId}`), data = await response.json();
+ assert.equal(response.status, 200); assert.equal(data.project.status, 'awaiting_final_payment');
+ assert.equal(data.receipt, null); assert.equal(data.exception.authorizedBy, authorizerId);
+ assert.equal(data.project.balance.remainingAmount, 1000000); assert.equal(data.project.balance.totalPaid, 0);
+ assert.equal(data.canConfirmFinalPayment, false); assert.equal(data.canRecordPayment, true);
+ assert.deepEqual(data.payments, []); assert.deepEqual(x.tables.finance_first_payments, []);
+});
+
+test('a fully paid active Operations project needs completion before final Finance review becomes available', async () => {
+ const x = fixture({ flows: [completedWorkflow()], receipts: [receipt(projectId, { amount: '1000000' })] });
+ const data = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(data.project.status, 'received'); assert.equal(data.finalReview, null);
+ assert.equal(data.finalConfirmation, null); assert.equal(data.canConfirmFinalPayment, false);
+});
+
+test('final Finance confirmation supersedes the old first-payment queue status without adding a payment', async () => {
+ const saved = finalConfirmationRow();
+ const x = fixture({ flows: [completedWorkflow(projectId, { revision: 7 })], completions: [completionRow()],
+  finalConfirmations: [saved], receipts: [receipt(projectId, { amount: '1000000' })] });
+ const queue = await (await x.get()).json(); assert.equal(queue.projects[0].status, 'final_payment_confirmed');
+ const data = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(data.finalConfirmation.confirmedBy, actorId); assert.equal(data.finalConfirmation.totalPaid, 1000000);
+ assert.equal(data.finalConfirmation.contractTotal, 1000000); assert.equal(data.finalConfirmation.currency, 'IQD');
+ assert.equal(data.canConfirmFinalPayment, false); assert.equal(data.canRecordPayment, false);
+ assert.equal(data.payments.length, 1); assert.equal(data.project.balance.totalPaid, 1000000);
+});
+
+test('pending exception approval retains its pending status when an Operations completion exists', async () => {
+ const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], requests: [requestRow()], receipts: [receipt(projectId, { amount: '1000000' })] });
+ const data = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(data.project.status, 'exception_pending'); assert.equal(data.canConfirmFinalPayment, false); assert.equal(data.canRecordPayment, false);
+});
+
+test('unsigned additional charges prevent final Finance confirmation even when the current contract is fully paid', async () => {
+ const flow = completedWorkflow();
+ const pending = { project_id: projectId, document_revision: 1, status: 'approved', revision_reason: 'scope_addition', superseded_at: null,
+  signed_at: null, contract: { ...flow.contract, number: `CT-${projectId}-R1`, quotation: quote(1200000) } };
+ const x = fixture({ flows: [flow], receipts: [receipt(projectId, { amount: '1000000' })], completions: [completionRow()], revisions: [pending] });
+ const data = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(data.project.balance.remainingAmount, 0); assert.equal(data.project.balance.pendingAddedCost, 200000);
+ assert.equal(data.canConfirmFinalPayment, false);
+});
+
+for (const role of ['Admin', 'Finance Manager', 'CFO', 'Finance / Accountant', 'Accountant']) test(`${role} explicitly confirms a settled completed project without creating another receipt`, async () => {
+ const x = fixture({ role, branch: 'Rasafa', flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })] });
+ const before = structuredClone(x.tables);
+ const response = await x.finalize({ projectId, revision: 6, confirmed: true });
+ const data = await response.json(); assert.equal(response.status, 200);
+ assert.equal(data.finalConfirmation.projectId, projectId); assert.equal(data.finalConfirmation.confirmedBy, actorId);
+ assert.equal(data.finalConfirmation.totalPaid, 1000000); assert.equal(data.receipt, undefined); assert.equal(data.payment, undefined);
+ assert.deepEqual(x.rpc.filter(call => call.name === 'confirm_finance_final_payment'), [{ name: 'confirm_finance_final_payment', args: { p_project: projectId, p_revision: 6, p_actor: actorId } }]);
+ assert.ok(!x.rpc.some(call => ['confirm_finance_first_payment', 'record_finance_project_payment'].includes(call.name)));
+ assert.deepEqual(x.tables, before, 'Final review fabricated a payment or mutated immutable receipt history in application code.');
+});
+
+for (const role of ['Indoor Sales', 'Outdoor Sales', 'Operations Manager', 'Project Manager', 'Branch Manager', 'Sales Director', 'Company Owner']) test(`${role} cannot confirm Finance final payment`, async () => {
+ const x = fixture({ role });
+ assert.equal((await x.finalize({ projectId, revision: 6, confirmed: true })).status, 403);
+ assert.deepEqual(x.reads, []); assert.deepEqual(x.rpc, []);
+});
+
+test('Accountant cannot inspect or finalize another office completion and final-payment proof', async () => {
+ const x = fixture({ role: 'Accountant', branch: 'Karkh', flows: [completedWorkflow()], completions: [completionRow()], finalConfirmations: [finalConfirmationRow()] });
+ assert.equal((await x.get(`?projectId=${projectId}`)).status, 404);
+ assert.equal((await x.finalize({ projectId, revision: 6, confirmed: true })).status, 404);
+ assert.ok(x.rpc.every(call => call.name === 'accountant_branch_access_ready'));
+ assert.ok(x.reads.every(read => read.table === 'sales_workflows'));
+});
+
+for (const patch of [{ projectId: 'invalid' }, { revision: 0 }, { revision: '6' }, { revision: 1.5 }, { confirmed: false }, { confirmed: 'true' }, { actor: 'forged' }, { amount: '1000000' }, { contractTotal: 1 }]) test(`malformed final Finance confirmation ${JSON.stringify(patch)} cannot reach the database`, async () => {
+ const x = fixture(); assert.equal((await x.finalize({ projectId, revision: 6, confirmed: true, ...patch })).status, 400);
+ assert.deepEqual(x.reads, []); assert.deepEqual(x.rpc, []);
+});
+
+for (const options of [{ finalReady: false }, { finalReadinessThrows: true }]) test('unavailable final-review database safeguards fail closed', async () => {
+ const x = fixture({ ...options, flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })] });
+ assert.equal((await x.finalize({ projectId, revision: 6, confirmed: true })).status, 503);
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_final_payment'));
+});
+
+for (const [code, status] of [['40001', 409], ['23505', 409], ['42501', 403], ['22023', 400], ['P0002', 404], ['PGRST202', 503], ['XX000', 500]]) test(`final-review failure ${code} is sanitized and mapped to ${status}`, async () => {
+ const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })], rpcError: { code, message: 'PRIVATE_DATABASE_ERROR' } });
+ const response = await x.finalize({ projectId, revision: 6, confirmed: true });
+ assert.equal(response.status, status); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+});
+
+test('final-review results must match the project, contract, workflow revision, authenticated confirmer and settled balance', async () => {
+ const valid = { ...finalConfirmationRow(), workflow_revision: 7 };
+ for (const resultFinalConfirmation of [null, { ...valid, project_id: otherId }, { ...valid, contract_number: 'OTHER-CONTRACT' },
+  { ...valid, confirmed_by: otherId }, { ...valid, source_workflow_revision: 5 }, { ...valid, workflow_revision: 6 },
+  { ...valid, contract_total: '900000' }, { ...valid, total_paid: '900000' }, { ...valid, currency: 'USD' }, { ...valid, confirmed_at: 'invalid' }]) {
+  const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })], resultFinalConfirmation });
+  const response = await x.finalize({ projectId, revision: 6, confirmed: true });
+  assert.equal(response.status, 500); assert.match((await response.json()).error, /Refresh Finance/i);
+ }
+});
+
+for (const [reason, options, revision, status] of [
+ ['remaining balance', { completions: [completionRow()], receipts: [receipt()] }, 6, 400],
+ ['missing completion', { receipts: [receipt(projectId, { amount: '1000000' })] }, 6, 409],
+ ['pending exception', { completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })], requests: [requestRow()] }, 6, 409],
+ ['stale workflow', { completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })] }, 5, 409],
+ ['already confirmed', { completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })], finalConfirmations: [finalConfirmationRow()], flows: [completedWorkflow(projectId, { revision: 7 })] }, 7, 409],
+]) test(`Finance cannot close final review with ${reason}`, async () => {
+ const x = fixture({ flows: [completedWorkflow()], ...options });
+ const response = await x.finalize({ projectId, revision, confirmed: true });
+ assert.equal(response.status, status); assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_final_payment'));
+});
+
+test('Finance final review cannot bypass an unsigned charge after full payment', async () => {
+ const flow = completedWorkflow();
+ const x = fixture({ flows: [flow], receipts: [receipt(projectId, { amount: '1000000' })], completions: [completionRow()], revisions: [
+  { project_id: projectId, document_revision: 1, status: 'pending_approval', revision_reason: 'scope_addition', superseded_at: null,
+   signed_at: null, contract: { ...flow.contract, number: `CT-${projectId}-R1`, quotation: quote(1100000) } },
+ ] });
+ assert.equal((await x.finalize({ projectId, revision: 6, confirmed: true })).status, 409);
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_final_payment'));
+});
+
+test('Finance records a payment above 50% toward a returned project without prematurely confirming its final review', async () => {
+ const payment = { ...receipt(projectId, { amount: '600000', source_workflow_revision: 6 }), id: otherId, first_payment: false, note: 'Final balance installment' };
+ const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt()], resultPayment: payment });
+ const response = await x.pay({ projectId, revision: 6, paymentId: otherId, amount: '600000', note: payment.note, confirmed: true });
+ assert.equal(response.status, 200); assert.equal((await response.json()).payment.amount, 600000);
+ assert.ok(x.rpc.some(call => call.name === 'record_finance_project_payment'));
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_final_payment'));
+ assert.deepEqual(x.tables.finance_final_payment_confirmations, []);
+});
+
+for (const table of ['operations_project_completions', 'finance_final_payment_confirmations']) test(`Finance fails closed if ${table} cannot be verified`, async () => {
+ const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt(projectId, { amount: '1000000' })], errorAt: table });
+ const response = await x.get(`?projectId=${projectId}`);
+ assert.equal(response.status, 500); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+});
+
+for (const completion of [completionRow(projectId, { contract_number: 'OTHER-CONTRACT' }), completionRow(projectId, { completed_at: 'invalid' }),
+ completionRow(projectId, { source_workflow_revision: 6 }), completionRow(projectId, { completed_by: 'invalid' })]) test('invalid or stale Operations completion proof cannot enable Finance final review', async () => {
+ const x = fixture({ flows: [completedWorkflow()], completions: [completion], receipts: [receipt(projectId, { amount: '1000000' })] });
+ assert.equal((await x.get(`?projectId=${projectId}`)).status, 500);
+ assert.equal((await x.finalize({ projectId, revision: 6, confirmed: true })).status, 500);
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_final_payment'));
+});
+
+test('final Finance review uses the latest signed amendment total and preserves the original completion contract identity', async () => {
+ const flow = completedWorkflow(), first = receipt(projectId, { amount: '1000000' });
+ const addition = { project_id: projectId, document_revision: 1, status: 'signed', revision_reason: 'scope_addition', superseded_at: null,
+  signed_at: '2026-12-10T10:00:00Z', contract: { ...flow.contract, number: `CT-${projectId}-R1`, quotation: quote(1200000) } };
+ const x = fixture({ flows: [flow], completions: [completionRow()], receipts: [first], revisions: [addition], payments: [
+  { ...first, id: actorId, first_payment: true, note: null },
+  { ...receipt(projectId, { amount: '200000', source_workflow_revision: 6 }), id: otherId, first_payment: false, note: 'Signed addition paid' },
+ ], resultFinalConfirmation: { ...finalConfirmationRow(projectId, { contract_total: '1200000', total_paid: '1200000' }), workflow_revision: 7 } });
+ const detailResponse = await x.get(`?projectId=${projectId}`), detail = await detailResponse.json();
+ assert.equal(detailResponse.status, 200); assert.equal(detail.contract.number, `CT-${projectId}-R1`);
+ assert.equal(detail.project.contractTotal, 1200000); assert.equal(detail.finalReview.contractNumber, `CT-${projectId}`);
+ assert.equal(detail.canConfirmFinalPayment, true);
+ const response = await x.finalize({ projectId, revision: 6, confirmed: true }), result = await response.json();
+ assert.equal(response.status, 200); assert.equal(result.finalConfirmation.contractNumber, `CT-${projectId}`);
+ assert.equal(result.finalConfirmation.totalPaid, 1200000); assert.equal(x.tables.finance_project_payments.length, 2);
 });

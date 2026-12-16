@@ -56,7 +56,7 @@ function workflow(projectId, stage, overrides = {}) {
 }
 
 function fixture({ role = 'Operations Manager', projectRows = [], contractRows = [],
-  workflowRows = [], paymentRows = [], ledgerRows = [], exceptionRows = [], pendingRows = [], revisionRows = [], errors = {} } = {}) {
+  workflowRows = [], paymentRows = [], ledgerRows = [], exceptionRows = [], pendingRows = [], completionRows = [], revisionRows = [], errors = {} } = {}) {
   const reads = [];
   const tables = {
     projects: projectRows,
@@ -67,6 +67,7 @@ function fixture({ role = 'Operations Manager', projectRows = [], contractRows =
     finance_project_payments: ledgerRows,
     finance_first_payment_exceptions: exceptionRows,
     finance_payment_exception_requests: pendingRows,
+    operations_project_completions: completionRows,
     profiles: projectRows.map(row => ({ id: row.created_by, full_name: `Creator ${row.id}` })),
     clients: projectRows.map(row => ({ id: row.client_id, client_name: `Client ${row.id}`, mobile: '07700000000' })),
     openings: projectRows.map(row => ({ id: `opening-${row.id}`, project_id: row.id, width: 100, height: 150 })),
@@ -172,7 +173,7 @@ test('dashboard skips Finance and creator lookups when no active projects exist'
   }
 });
 
-for (const table of ['finance_first_payments', 'finance_project_payments', 'finance_first_payment_exceptions', 'finance_payment_exception_requests', 'sales_workflows']) {
+for (const table of ['finance_first_payments', 'finance_project_payments', 'finance_first_payment_exceptions', 'finance_payment_exception_requests', 'operations_project_completions', 'sales_workflows']) {
   test(`dashboard fails closed when the ${table} handover lookup fails`, async () => {
     const x = fixture({ projectRows: [project('known')],
       paymentRows: [{ project_id: 'known', amount: 100, confirmed_at: timestamp }],
@@ -303,7 +304,7 @@ for(const receipt of [{amount:0,contract_number:'CT-SAFE'},{amount:100,contract_
  assertProjectIds(await x.get('operations'),[]);assert.ok(!x.reads.some(row=>row.table==='clients'));
 });
 
-for(const table of ['finance_first_payments','finance_project_payments','finance_first_payment_exceptions','finance_payment_exception_requests','contract_document_revisions'])test(`operations fails closed if ${table} cannot be verified`,async()=>{
+for(const table of ['finance_first_payments','finance_project_payments','finance_first_payment_exceptions','finance_payment_exception_requests','operations_project_completions','contract_document_revisions'])test(`operations fails closed if ${table} cannot be verified`,async()=>{
  const x=fixture({projectRows:[project('error')],workflowRows:[workflow('error','operations')],errors:{[table]:{message:'PRIVATE_ERROR'}}});
  const response=await x.get('operations');assert.equal(response.status,503);assert.doesNotMatch(JSON.stringify(response.body),/PRIVATE_ERROR/);
 });
@@ -344,4 +345,24 @@ for (const endpoint of ['operations', 'dashboard']) test(`${endpoint} does not r
     paymentRows: [{ project_id: 'pending', contract_number: privateContract.number, amount: 100, confirmed_at: timestamp }],
     pendingRows: [{ project_id: 'pending', status: 'pending' }] });
   assertProjectIds(await x.get(endpoint), []);
+});
+
+for (const endpoint of ['operations', 'dashboard']) test(`${endpoint} removes completed work from active Operations without loading Finance details`, async () => {
+  const ids = ['active', 'completed'];
+  const x = fixture({ projectRows: ids.map(id => project(id)), workflowRows: ids.map(id => workflow(id, 'operations')),
+    paymentRows: ids.map(id => ({ project_id: id, contract_number: privateContract.number, amount: 100, confirmed_at: timestamp })),
+    completionRows: [{ project_id: 'completed', contract_number: privateContract.number, completed_at: timestamp,
+      amount: 998877, private: 'PRIVATE_COMPLETION' }] });
+  const response = await x.get(endpoint);
+  assertProjectIds(response, ['active']);
+  assert.doesNotMatch(JSON.stringify(response.body), /PRIVATE_COMPLETION|998877|completed_at/);
+  assert.equal(x.reads.find(read => read.table === 'operations_project_completions').fields, 'project_id');
+});
+
+for (const role of ['Admin', 'CEO', 'Company Owner', 'Operations Manager', 'Sales Director', 'Project Manager']) test(`${role} receives an explicit Operations completion capability`, async () => {
+  const x = fixture({ role, projectRows: [project('active')], workflowRows: [workflow('active', 'operations')],
+    paymentRows: [{ project_id: 'active', contract_number: privateContract.number, amount: 100, confirmed_at: timestamp }] });
+  const response = await x.get('operations');
+  assertProjectIds(response, ['active']);
+  assert.equal(response.body.canComplete, ['Admin', 'CEO', 'Company Owner', 'Operations Manager'].includes(role));
 });

@@ -49,7 +49,7 @@ export const dashboardTones = {
 };
 export const dashboardStageTone: Record<ProjectStage, keyof typeof dashboardTones> = {
   site: 'slate', measurements: 'blue', 'measurement-delayed': 'amber', 'quotation-preparation': 'amber', 'quotation-response': 'amber',
-  'contract-preparation': 'violet', 'contract-signature': 'violet', handoff: 'teal', operations: 'emerald', closed: 'slate', 'client-cancelled': 'rose',
+  'contract-preparation': 'violet', 'contract-signature': 'violet', handoff: 'teal', operations: 'emerald', 'final-payment': 'amber', delivery: 'teal', closed: 'slate', 'client-cancelled': 'rose',
 };
 type Scope = 'all' | 'sales' | 'overdue' | 'operations' | 'unscheduled';
 type ProjectEditors = {
@@ -83,6 +83,8 @@ function actionFor(project: FieldProject, leadership: boolean, canReviewFinance:
   if (stage === 'contract-signature') return { href: projectLink(project), label: 'Open contract' };
   if (stage === 'handoff') return canReviewFinance ? { href: `/finance?projectId=${project.id}`, label: 'Review first payment' } : { href: projectLink(project), label: 'Open contract' };
   if (stage === 'operations') return leadership ? { href: '/operations', label: 'Open Operations' } : { href: projectLink(project), label: 'Open contract' };
+  if (stage === 'final-payment') return canReviewFinance ? { href: `/finance?projectId=${project.id}`, label: 'Review final payment' } : { href: projectLink(project), label: 'Open contract' };
+  if (stage === 'delivery') return { href: projectLink(project), label: 'Open contract' };
   return { href: `/projects/${project.id}/follow-ups`, label: 'Review the project record' };
 }
 

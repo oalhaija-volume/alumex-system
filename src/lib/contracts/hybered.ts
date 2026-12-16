@@ -16,7 +16,7 @@ const maximum = BigInt(Number.MAX_SAFE_INTEGER);
 const invalid = () => new Error('Hybered payment subtotals require valid whole-IQD quotation amounts.');
 // Curtain Wall Ex is an issued quotation alias even on installations whose
 // general catalog classification predates that name.
-const curtainWall = (product: Pick<Charge, 'name'>) => ['curtain wall', 'curtain wall ex'].includes(
+const curtainWall = (product: Pick<Charge, 'name'>) => ['curtain wall', 'curtain wall ex', 'turkish curtain wall'].includes(
  product.name.trim().toLowerCase().replace(/[&-]/g, ' ').replace(/\s+/g, ' '),
 );
 function amount(value: unknown): bigint {

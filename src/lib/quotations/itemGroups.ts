@@ -24,7 +24,7 @@ export function quotationOpeningDisplayArea(line:QuoteLine):number {
 function productGroup(name:string):string {
  const key=normalize(name);
  if(['louver','louvers','louvres'].includes(key))return 'Louver';
- if(['curtain wall','curtain wall arch','curtain wall pushout'].includes(key))return 'Curtain Wall';
+ if(['curtain wall','turkish curtain wall','curtain wall arch','curtain wall pushout'].includes(key))return 'Curtain Wall';
  if(['lift slide','lift and slide'].includes(key))return 'Sliding';
  if(key==='sliding')return 'Sliding';
  if(key==='hinged')return 'Hinged';

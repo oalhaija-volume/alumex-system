@@ -1,7 +1,7 @@
 export type CatalogProduct = { name: string; category: string | null; unit: string; is_active: boolean };
 export type CatalogKind = 'facade' | 'standalone' | 'opening' | 'system' | 'glass' | 'addon' | 'calculator' | 'removed' | 'other';
 const key = (name: string) => name.trim().toLowerCase().replace(/[&-]/g, ' ').replace(/\s+/g, ' ');
-const facadeNames = new Set(['cladding', 'frontek', 'swisspearl', 'swiss pearl', 'spider system', 'curtain wall', 'natural stone', 'natural stones', 'porcelain']);
+const facadeNames = new Set(['cladding', 'frontek', 'swisspearl', 'swiss pearl', 'spider system', 'curtain wall', 'turkish curtain wall', 'natural stone', 'natural stones', 'porcelain']);
 
 export function catalogKind(product: Pick<CatalogProduct, 'name' | 'category'>): CatalogKind {
   const name = key(product.name);
@@ -26,7 +26,7 @@ export function isShutterBox(product: Pick<CatalogProduct, 'name'>) { return ['r
 export function isPushout(product: Pick<CatalogProduct, 'name'>) { return key(product.name) === 'curtain wall pushout'; }
 export function isDiecut(product: Pick<CatalogProduct, 'name'> | null | undefined) { return !!product && ['diecut', 'die cut', 'طبعة'].includes(key(product.name)); }
 export function isCurtainWallArch(product: Pick<CatalogProduct, 'name'>) { return key(product.name) === 'curtain wall arch'; }
-export function isCurtainWall(product: Pick<CatalogProduct, 'name'>) { return key(product.name) === 'curtain wall'; }
+export function isCurtainWall(product: Pick<CatalogProduct, 'name'>) { return ['curtain wall', 'turkish curtain wall'].includes(key(product.name)); }
 export function isLouver(product: Pick<CatalogProduct, 'name'>) { return ['louver', 'louvres', 'louvers'].includes(key(product.name)); }
 export function isAvailable(product: CatalogProduct) { return product.is_active && !['removed', 'calculator'].includes(catalogKind(product)); }
 export function normalizeCatalogItem<T extends CatalogProduct>(product: T): T {

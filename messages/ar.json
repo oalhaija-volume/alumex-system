@@ -4102,7 +4102,8 @@
     "Operations must complete this project before Finance can confirm its final payment.": "يجب على العمليات إكمال أعمال هذا المشروع قبل أن تؤكد المالية دفعته النهائية.",
     "You do not have permission to confirm this final payment.": "ليست لديك صلاحية تأكيد هذه الدفعة النهائية.",
     "Check the remaining balance and resolve any pending contract changes before confirming the final payment.": "تحقق من المبلغ المتبقي وأكمل تغييرات العقد المعلقة قبل تأكيد الدفعة النهائية.",
-    "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.": "تعذر التحقق من تأكيد الدفعة النهائية. حدّث صفحة المالية وتحقق من السجل المحفوظ قبل المحاولة مجدداً."
+    "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.": "تعذر التحقق من تأكيد الدفعة النهائية. حدّث صفحة المالية وتحقق من السجل المحفوظ قبل المحاولة مجدداً.",
+    "Turkish Curtain Wall": "كيرتن تركي"
   },
   "registration": {
     "title": "عميل ومشروع جديد",

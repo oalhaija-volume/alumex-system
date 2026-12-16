@@ -4102,7 +4102,8 @@
     "Operations must complete this project before Finance can confirm its final payment.": "Operations must complete this project before Finance can confirm its final payment.",
     "You do not have permission to confirm this final payment.": "You do not have permission to confirm this final payment.",
     "Check the remaining balance and resolve any pending contract changes before confirming the final payment.": "Check the remaining balance and resolve any pending contract changes before confirming the final payment.",
-    "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.": "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again."
+    "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.": "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.",
+    "Turkish Curtain Wall": "Turkish Curtain Wall"
   },
   "registration": {
     "title": "New client & project",

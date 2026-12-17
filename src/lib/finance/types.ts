@@ -20,8 +20,20 @@ export type FinanceReceipt = {
   revision: number;
 };
 
-export type FinancePayment = FinanceReceipt & { id: string; note: string | null; firstPayment: boolean };
-export type FinancePaymentRow = FinanceReceiptRow & { id: string; note: string | null; first_payment: boolean };
+export type FinancePaymentEdit = {
+  id: string; previousAmount: number; amount: number; previousNote: string | null; note: string | null;
+  editedByName: string | null; editedAt: string; finalPaymentReopened?: boolean;
+};
+export type FinancePaymentEditRow = {
+  id: string; payment_id: string; project_id: string; previous_amount: number | string; amount: number | string;
+  previous_note: string | null; note: string | null; edited_by: string; edited_at: string;
+  source_workflow_revision: number; previous_edit_revision: number; edit_revision: number; final_payment_reopened: boolean;
+};
+export type FinancePayment = FinanceReceipt & {
+  id: string; note: string | null; firstPayment: boolean; editRevision?: number;
+  editedAt?: string | null; editedByName?: string | null; edits?: FinancePaymentEdit[];
+};
+export type FinancePaymentRow = FinanceReceiptRow & { id: string; note: string | null; first_payment: boolean; edit_revision?: number };
 export type FinanceBalance = {
   originalTotal: number | null;
   addedCost: number;
@@ -184,6 +196,7 @@ export type FinanceProjectData = {
   canConfirm: boolean;
   payments?: FinancePayment[];
   canRecordPayment?: boolean;
+  canEditPayments?: boolean;
   canPrint?: boolean;
   documentRevision?: number | null;
   finalReview?: FinanceOperationsCompletion | null;
@@ -202,7 +215,7 @@ export type FinanceReceiptRow = {
 };
 
 // Decimal strings preserve entered cents and do not silently round money.
-// The database performs the final comparison against the signed contract.
+// The database validates the receipt against the signed contract and branch.
 export function financePaymentAmount(value: unknown): string | null {
   const input = typeof value === 'string' ? value.trim() : typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
   if (!/^(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,2})?$/.test(input)) return null;

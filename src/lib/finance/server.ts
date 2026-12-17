@@ -8,6 +8,7 @@ import { hasSupabaseServiceRoleKey } from '@/lib/supabase/config';
 import type { ContractSnapshot, SignedEvidence } from '@/lib/workflow/types';
 import type { ExceptionsQueueData, FinanceActor, FinanceExceptionApprover, FinanceExceptionRequest, FinanceExceptionRequestRow, FinancePayment, FinancePaymentRow, FinancePaymentException, FinancePaymentExceptionRow, FinanceProjectData, FinanceProjectSummary, FinanceQueueData, FinanceReceipt, FinanceReceiptRow, FinanceOperationsCompletion, FinanceOperationsCompletionRow, FinanceFinalPaymentConfirmation, FinanceFinalPaymentConfirmationRow } from './types';
 import { financeContractBranch, financeExceptionAuthorizerRoles } from './types';
+import type { FinancePaymentEditRow } from './types';
 
 type Admin = ReturnType<typeof createAdminClient>;
 type FinanceRow = {
@@ -41,6 +42,7 @@ type FinanceRow = {
     archived_at: string | null;
     sales_status: string;
     status: string | null;
+    workflow_status?: string | null;
   };
 };
 type DatabaseError = { code?: string; message?: string };
@@ -48,7 +50,7 @@ type DatabaseError = { code?: string; message?: string };
 export const financeHeaders = { 'Cache-Control': 'private, no-store' };
 export const financeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pageSize = 200;
-const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,contract_template:contract->>template,contract_payment_schedule:contract->agreement2027->paymentSchedule,contract_payment_schedules:contract->agreement2027->paymentSchedules,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status)';
+const summaryColumns = 'project_id,revision,stage,signed_at,accepted_at,contract_number:contract->>number,contract_total:contract->quotation->>total,contract_currency:contract->quotation->>currency,contract_branch:contract->>branch,contract_project_name:contract->project->>name,contract_project_number:contract->project->>number,contract_client_name:contract->client->>name,contract_template:contract->>template,contract_payment_schedule:contract->agreement2027->paymentSchedule,contract_payment_schedules:contract->agreement2027->paymentSchedules,project:projects!inner(id,branch,project_number,project_name,archived_at,sales_status,status,workflow_status)';
 const receiptColumns = 'project_id,amount,currency,confirmed_by,confirmed_at,contract_number,source_workflow_revision';
 const exceptionColumns = 'project_id,authorized_by,authorized_by_name,authorized_by_role,recorded_by,recorded_at,note,contract_number,source_workflow_revision';
 const requestColumns = 'id,project_id,assigned_to,assigned_to_name,assigned_to_role,requested_by,requested_at,note,amount,currency,contract_number,contract_total,source_workflow_revision,status,decided_by,decided_at,decision_note';
@@ -152,8 +154,18 @@ export function publicFinanceReceipt(row: FinanceReceiptRow, names: ReadonlyMap<
 }
 
 export function publicFinancePayment(row: FinancePaymentRow, names: ReadonlyMap<string, string> = new Map()): FinancePayment {
-  if (!financeUuid.test(row.id) || typeof row.first_payment !== 'boolean' || (row.note != null && typeof row.note !== 'string')) throw new FinanceLoadError('The saved payment record is invalid.');
-  return { ...publicFinanceReceipt(row, names), id: row.id, note: row.note ?? null, firstPayment: row.first_payment };
+  const editRevision = row.edit_revision ?? 0;
+  if (!financeUuid.test(row.id) || typeof row.first_payment !== 'boolean' || (row.note != null && typeof row.note !== 'string')
+    || !Number.isSafeInteger(editRevision) || editRevision < 0) throw new FinanceLoadError('The saved payment record is invalid.');
+  return { ...publicFinanceReceipt(row, names), id: row.id, note: row.note ?? null, firstPayment: row.first_payment, editRevision };
+}
+
+export async function requireFinancePaymentEditsReady(admin: Admin): Promise<void> {
+  try {
+    const result = await admin.rpc('finance_payment_edits_ready', {});
+    if (!result.error && result.data === true) return;
+  } catch { /* Editing requires the audited database transaction. */ }
+  throw new FinanceLoadError('The Finance payment editing database update is required.', 503);
 }
 
 export function publicFinanceCompletion(row: FinanceOperationsCompletionRow, names: ReadonlyMap<string, string> = new Map()): FinanceOperationsCompletion {
@@ -197,6 +209,19 @@ async function finalReviewsFor(admin: Admin, records: ReadonlyMap<string, Financ
       }
     }
   }
+  const reconfirmedIds = ids.filter(id => records.get(id)?.project.workflow_status === 'final_payment_received');
+  for (let start = 0; start < reconfirmedIds.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('finance_final_payment_reconfirmations')
+        .select('project_id,contract_number,confirmed_by,confirmed_at,source_workflow_revision,contract_total,total_paid,currency')
+        .in('project_id', reconfirmedIds.slice(start, start + pageSize)).order('source_workflow_revision').order('project_id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load final payment reviews.');
+      const page = (result.data ?? []) as unknown as FinanceFinalPaymentConfirmationRow[];
+      confirmations.push(...page);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
   const names = await employeeNames(admin, [...new Set([...completions.map(row => row.completed_by), ...confirmations.map(row => row.confirmed_by)])]);
   const reviews = new Map<string, FinanceOperationsCompletion>(), confirmed = new Map<string, FinanceFinalPaymentConfirmation>();
   for (const row of completions) {
@@ -215,7 +240,8 @@ async function finalReviewsFor(admin: Admin, records: ReadonlyMap<string, Financ
       || confirmation.revision <= completion.revision || confirmation.revision >= context.revision) {
       throw new FinanceLoadError('The saved final payment confirmation does not match this contract.');
     }
-    confirmed.set(confirmation.projectId, confirmation);
+    if (context.project.workflow_status !== 'final_payment_requested'
+      && (confirmed.get(confirmation.projectId)?.revision ?? 0) < confirmation.revision) confirmed.set(confirmation.projectId, confirmation);
   }
   return { reviews, confirmed };
 }
@@ -224,7 +250,7 @@ async function paymentsFor(admin: Admin, projectIds: string[]): Promise<Map<stri
   const rows: FinancePaymentRow[] = [];
   for (let start = 0; start < projectIds.length; start += pageSize) {
     for (let offset = 0; ;) {
-      const result = await admin.from('finance_project_payments').select(`id,${receiptColumns},note,first_payment`)
+      const result = await admin.from('finance_project_payments').select(`id,${receiptColumns},note,first_payment,edit_revision`)
         .in('project_id', projectIds.slice(start, start + pageSize)).order('confirmed_at').order('id').range(offset, offset + pageSize - 1);
       databaseFailure(result.error, 'Unable to load project payment history.');
       const page = (result.data ?? []) as unknown as FinancePaymentRow[];
@@ -233,9 +259,37 @@ async function paymentsFor(admin: Admin, projectIds: string[]): Promise<Map<stri
       offset += page.length;
     }
   }
-  const names = await employeeNames(admin, [...new Set(rows.map(row => row.confirmed_by))]);
+  const editedIds = rows.filter(row => (row.edit_revision ?? 0) > 0).map(row => row.id);
+  const edits: FinancePaymentEditRow[] = [];
+  for (let start = 0; start < editedIds.length; start += pageSize) {
+    for (let offset = 0; ;) {
+      const result = await admin.from('finance_payment_edits')
+        .select('id,payment_id,project_id,previous_amount,amount,previous_note,note,edited_by,edited_at,source_workflow_revision,previous_edit_revision,edit_revision,final_payment_reopened')
+        .in('payment_id', editedIds.slice(start, start + pageSize)).order('edit_revision').order('id').range(offset, offset + pageSize - 1);
+      databaseFailure(result.error, 'Unable to load payment correction history.');
+      const page = (result.data ?? []) as unknown as FinancePaymentEditRow[];
+      edits.push(...page);
+      if (!page.length) break;
+      offset += page.length;
+    }
+  }
+  const names = await employeeNames(admin, [...new Set([...rows.map(row => row.confirmed_by), ...edits.map(edit => edit.edited_by)])]);
   const payments = new Map<string, FinancePayment[]>();
-  for (const row of rows) payments.set(row.project_id, [...(payments.get(row.project_id) ?? []), publicFinancePayment(row, names)]);
+  for (const row of rows) {
+    const history = edits.filter(edit => edit.payment_id === row.id).sort((a, b) => a.edit_revision - b.edit_revision);
+    if (history.length !== (row.edit_revision ?? 0) || history.some((edit, index) => edit.project_id !== row.project_id
+      || !financeUuid.test(edit.id) || !financeUuid.test(edit.edited_by) || !Number.isFinite(Date.parse(edit.edited_at))
+      || !Number.isFinite(Number(edit.previous_amount)) || Number(edit.previous_amount) <= 0 || !Number.isFinite(Number(edit.amount)) || Number(edit.amount) <= 0
+      || edit.previous_edit_revision !== index || edit.edit_revision !== index + 1)) throw new FinanceLoadError('The saved payment correction history is invalid.');
+    const latest = history.at(-1);
+    if (latest && (Number(latest.amount) !== Number(row.amount) || latest.note !== row.note)) throw new FinanceLoadError('The saved payment correction history is invalid.');
+    const payment: FinancePayment = { ...publicFinancePayment(row, names), editedAt: latest?.edited_at ?? null,
+      editedByName: latest ? names.get(latest.edited_by) ?? null : null,
+      edits: history.map(edit => ({ id: edit.id, previousAmount: Number(edit.previous_amount), amount: Number(edit.amount),
+        previousNote: edit.previous_note, note: edit.note, editedByName: names.get(edit.edited_by) ?? null,
+        editedAt: edit.edited_at, finalPaymentReopened: edit.final_payment_reopened })) };
+    payments.set(row.project_id, [...(payments.get(row.project_id) ?? []), payment]);
+  }
   return payments;
 }
 
@@ -572,6 +626,7 @@ export async function loadFinanceProject(admin: Admin, actor: FinanceActor, proj
     approvers: canConfirm ? await exceptionApprovers(admin) : [],
     signedEvidence: withoutStoragePaths(row.evidence ?? null), signedCopyAvailable: !!financeSignedPath(row) && payments.some(payment => payment.amount > 0),
     canConfirm, payments, canRecordPayment: row.stage === 'operations' && exceptionRequest?.status !== 'pending',
+    canEditPayments: row.stage === 'operations' && payments.length > 0,
     canPrint: payments.some(payment => payment.amount > 0), documentRevision: row.document_revision ?? null,
     finalReview, finalConfirmation,
     canConfirmFinalPayment: !!finalReview && !finalConfirmation && (summary.balance?.remainingAmount ?? Infinity) <= 0

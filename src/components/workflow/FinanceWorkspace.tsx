@@ -45,15 +45,95 @@ function Receipt({ receipt }: { receipt: FinanceReceipt }) {
   </section>;
 }
 
-function PaymentHistory({ payments }: { payments: FinancePayment[] }) {
+function PaymentEditForm({ payment, project, onCancel, onSaved }: { payment: FinancePayment; project: FinanceProjectSummary; onCancel: () => void; onSaved: () => void }) {
+  const { term, errorMessage } = useI18n();
+  const [original] = useState(payment);
+  const [revision] = useState(project.revision);
+  const [amount, setAmount] = useState(String(payment.amount));
+  const [note, setNote] = useState(payment.note ?? '');
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submitting = useRef(false);
+  const editId = useRef<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const errorSummary = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { input.current?.focus(); }, []);
+
+  function draftChanged() {
+    setConfirmed(false); setError(''); editId.current = null;
+  }
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+    const value = financePaymentAmount(amount);
+    if (!value) { setError('Enter a payment amount greater than zero with no more than two decimal places.'); input.current?.focus(); return; }
+    if (!confirmed) { setError('Confirm that the corrected amount is the payment actually received.'); errorSummary.current?.focus(); return; }
+    submitting.current = true; setBusy(true); setError('');
+    editId.current ??= crypto.randomUUID();
+    try {
+      await api<{ ok: true; payment: FinancePayment }>('/api/finance/payments', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId: project.id, paymentId: original.id, revision, editRevision: original.editRevision ?? 0,
+          editId: editId.current, amount: value, note: note.trim() || null, confirmed: true }),
+      });
+      onSaved();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save the payment correction.');
+      requestAnimationFrame(() => errorSummary.current?.focus());
+    } finally { submitting.current = false; setBusy(false); }
+  }
+
+  return <form onSubmit={event => void save(event)} aria-label={term('Edit payment')} className="mt-4 max-w-xl rounded-lg border border-blue-200 bg-blue-50/50 p-4" noValidate>
+    <h4 className="font-semibold text-slate-950">{term('Edit payment')}</h4>
+    <p className="mt-2 text-sm leading-6 text-slate-600">{term('Correct the recorded amount or note. The original values remain in payment history.')}</p>
+    <p ref={errorSummary} tabIndex={-1} role={error ? 'alert' : undefined} className={error ? 'mt-3 text-sm font-medium text-red-800' : 'sr-only'}>{error ? errorMessage(error) : ''}</p>
+    <label htmlFor={`edit-payment-amount-${payment.id}`} className="mt-4 block text-sm font-medium text-slate-800">{term('Amount received')} · <bdi>{payment.currency}</bdi></label>
+    <input ref={input} id={`edit-payment-amount-${payment.id}`} className={field} type="text" inputMode="decimal" autoComplete="off" dir="ltr" maxLength={18} value={amount} disabled={busy}
+      onChange={event => { setAmount(event.target.value); draftChanged(); }}/>
+    <label htmlFor={`edit-payment-note-${payment.id}`} className="mt-4 block text-sm font-medium text-slate-800">{term('Payment note')} · {term('Optional')}</label>
+    <textarea id={`edit-payment-note-${payment.id}`} className={field} rows={2} maxLength={2000} dir="auto" value={note} disabled={busy}
+      onChange={event => { setNote(event.target.value); draftChanged(); }}/>
+    <label className="mt-4 flex min-h-12 cursor-pointer items-start gap-3 text-sm leading-6 text-slate-800">
+      <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-blue-700" checked={confirmed} disabled={busy} onChange={event => { setConfirmed(event.target.checked); setError(''); }}/>
+      <span>{term('I confirm that this corrected amount is the payment actually received.')}</span>
+    </label>
+    <div className="mt-4 flex flex-wrap gap-3"><button type="submit" className={`${button} w-full sm:w-auto`} disabled={busy || !confirmed}>{term(busy ? 'Saving payment changes…' : 'Save payment changes')}</button><button type="button" className={`${secondary} w-full sm:w-auto`} disabled={busy} onClick={onCancel}>{term('Cancel')}</button></div>
+  </form>;
+}
+
+function PaymentHistoryItem({ payment, project, canEdit, onSaved }: { payment: FinancePayment; project: FinanceProjectSummary; canEdit: boolean; onSaved: () => void }) {
   const { term, formatDateTime } = useI18n();
+  const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  function closeEditor() {
+    setEditing(false);
+    requestAnimationFrame(() => editButton.current?.focus());
+  }
+  return <li className="p-4">
+    <div className="flex flex-wrap items-start justify-between gap-2"><span className="font-semibold"><Money amount={payment.amount} currency={payment.currency}/></span><time className="text-sm text-slate-600" dateTime={payment.confirmedAt}>{formatDateTime(payment.confirmedAt)}</time></div>
+    <p className="mt-2 text-sm text-slate-600" dir="auto">{term('Confirmed by')}: {payment.confirmedByName || term('Finance employee')}</p>
+    {payment.note && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700" dir="auto">{payment.note}</p>}
+    {payment.editedAt && <p className="mt-2 text-sm text-slate-600" dir="auto">{term('Edited by')}: {payment.editedByName || term('Finance employee')} · <time dateTime={payment.editedAt}>{formatDateTime(payment.editedAt)}</time></p>}
+    {!!payment.edits?.length && <details className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3">
+      <summary className="cursor-pointer text-sm font-medium text-slate-800">{term('Payment correction history')}</summary>
+      <ol className="mt-3 space-y-3">{payment.edits.map(edit => <li key={edit.id} className="border-t border-slate-200 pt-3 text-sm first:border-0 first:pt-0">
+        <dl className="grid gap-3 sm:grid-cols-2"><div><dt className="text-slate-600">{term('Previous amount')}</dt><dd className="mt-1 font-semibold"><Money amount={edit.previousAmount} currency={payment.currency}/></dd></div><div><dt className="text-slate-600">{term('Corrected amount')}</dt><dd className="mt-1 font-semibold"><Money amount={edit.amount} currency={payment.currency}/></dd></div></dl>
+        <p className="mt-2 text-slate-600" dir="auto">{term('Edited by')}: {edit.editedByName || term('Finance employee')} · <time dateTime={edit.editedAt}>{formatDateTime(edit.editedAt)}</time></p>
+        {(edit.previousNote || edit.note) && <><p className="mt-2 whitespace-pre-wrap break-words text-slate-600" dir="auto">{term('Previous note')}: {edit.previousNote || term('Not recorded')}</p><p className="mt-2 whitespace-pre-wrap break-words text-slate-700" dir="auto">{term('Revised note')}: {edit.note || term('Not recorded')}</p></>}
+      </li>)}</ol>
+    </details>}
+    {canEdit && !editing && <button ref={editButton} type="button" className={`${secondary} mt-3 w-full sm:w-auto`} onClick={() => setEditing(true)}>{term('Edit payment')}</button>}
+    {canEdit && editing && <PaymentEditForm payment={payment} project={project} onCancel={closeEditor} onSaved={() => { closeEditor(); onSaved(); }}/>}
+  </li>;
+}
+
+function PaymentHistory({ payments, project, canEdit, onSaved }: { payments: FinancePayment[]; project: FinanceProjectSummary; canEdit: boolean; onSaved: () => void }) {
+  const { term } = useI18n();
   return <section className="mt-6" aria-label={term('Payment history')}>
     <h3 className="font-semibold text-slate-950">{term('Payment history')}</h3>
-    {!payments.length ? <p className="mt-3 text-sm text-slate-600">{term('No payments have been recorded.')}</p> : <ol className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200">{payments.map(payment => <li key={payment.id} className="p-4">
-      <div className="flex flex-wrap items-start justify-between gap-2"><span className="font-semibold"><Money amount={payment.amount} currency={payment.currency}/></span><time className="text-sm text-slate-600" dateTime={payment.confirmedAt}>{formatDateTime(payment.confirmedAt)}</time></div>
-      <p className="mt-2 text-sm text-slate-600" dir="auto">{term('Confirmed by')}: {payment.confirmedByName || term('Finance employee')}</p>
-      {payment.note && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-700" dir="auto">{payment.note}</p>}
-    </li>)}</ol>}
+    {!payments.length ? <p className="mt-3 text-sm text-slate-600">{term('No payments have been recorded.')}</p> : <ol className="mt-3 divide-y divide-slate-200 rounded-lg border border-slate-200">{payments.map(payment => <PaymentHistoryItem key={payment.id} payment={payment} project={project} canEdit={canEdit} onSaved={onSaved}/>)}</ol>}
   </section>;
 }
 
@@ -268,7 +348,7 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
         <span>{term(exception ? 'I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.' : 'I confirm that the first payment entered above has actually been received.')}</span>
       </label>
       <button type="submit" disabled={busy || !consent || (exception && !approvers.length)} className={`${button} mt-4 w-full sm:w-auto`}>{term(exception ? busy ? 'Saving exception…' : 'Save exception & send to Operations' : busy ? 'Confirming payment…' : 'Confirm payment & send to Operations')}</button>
-      <p className="mt-3 text-xs leading-5 text-slate-600">{term(exception ? 'Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.' : 'A confirmed first payment cannot be edited or recorded twice.')}</p>
+      <p className="mt-3 text-xs leading-5 text-slate-600">{term(exception ? 'Your name, the authorizer, amount and note are saved. Only money actually received is recorded as a payment.' : 'Recorded payments can be corrected in Payment history. Every change is saved in the audit trail.')}</p>
     </form>
   </section>;
 }
@@ -325,7 +405,7 @@ function FinanceProject({ projectId, onClose, onConfirmed, onPaymentRecorded }: 
         ? <div className="rounded-lg border border-slate-200 bg-slate-50 p-5 text-sm leading-6 text-slate-700"><h3 className="font-semibold">{term('Already in Operations')}</h3><p className="mt-2">{term('This project entered Operations before first-payment confirmation was introduced. No first-payment receipt is recorded here.')}</p></div>
         : record.canConfirm && record.project.contractTotal !== null && record.project.currency ? <div className="space-y-4">{record.exceptionRequest?.status === 'rejected' && <ExceptionRequest request={record.exceptionRequest}/>}<PaymentConfirmation key={`${projectId}:${record.project.revision}`} project={record.project} approvers={record.approvers ?? []} onSaved={saved}/></div>
           : <p className="rounded-lg border border-amber-200 bg-amber-50 p-5 text-sm leading-6 text-amber-900">{term('This contract cannot receive a payment confirmation. Refresh the records or ask Admin to review the signed contract.')}</p>}
-      <PaymentHistory payments={record.payments ?? []}/>
+      <PaymentHistory payments={record.payments ?? []} project={record.project} canEdit={record.canEditPayments === true} onSaved={() => { void reload().catch(() => {}); onPaymentRecorded(); }}/>
       {record.canRecordPayment && <AdditionalPayment key={`${projectId}:${record.project.balance?.totalPaid}`} project={record.project} onSaved={() => { void reload().catch(() => {}); onPaymentRecorded(); }}/>}
       <section className="mt-6 border-t border-slate-100 pt-5">
         <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">

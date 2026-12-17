@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
+import { financePaymentEditsBatch, financePaymentEditsDefinitions, financePaymentEditsPlan } from '../scripts/apply-finance-payment-edits-migration.mjs';
 
 const pglitePath = path.resolve('artifacts/facade-db-validation/node_modules/@electric-sql/pglite/dist/index.js');
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
@@ -58,6 +59,44 @@ test('PostgreSQL preserves receipts, permits unlimited actual payments and compl
     await db.exec(read('tests/database/operations-final-payment.sql'));
     await db.exec(read('supabase/migrations/20261217010000_finance_unlimited_payments.sql'));
     await db.exec(read('tests/database/finance-unlimited-payments.sql'));
+    const editMigration = read('supabase/migrations/20261217020000_finance_payment_edits.sql');
+    await db.exec(`
+      create schema supabase_migrations;
+      create table supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);
+      create table public.finance_edit_batch_sentinel(id integer primary key,amount numeric not null);
+      insert into public.finance_edit_batch_sentinel values(1,37.50);
+    `);
+    const editPlan = financePaymentEditsPlan();
+    const deploymentState = async () => (await db.query(`select
+      to_regclass('public.finance_payment_edits')::text edit_table,
+      to_regclass('public.finance_final_payment_reconfirmations')::text reconfirmation_table,
+      to_regprocedure('public.finance_payment_edits_ready()')::text readiness_function,
+      (select count(*)::integer from pg_attribute where attrelid='public.finance_project_payments'::regclass and attname='edit_revision' and not attisdropped) edit_column,
+      (select count(*)::integer from supabase_migrations.schema_migrations where version='20261217020000') migration_count,
+      (select amount::text from public.finance_edit_batch_sentinel where id=1) existing_amount`)).rows[0];
+    const beforeDeployment = await deploymentState();
+    await db.exec(financePaymentEditsBatch(editPlan, false));
+    assert.deepEqual(await deploymentState(), beforeDeployment, 'A server-batch rehearsal must roll back its schema, ledger and data changes.');
+    await db.exec(financePaymentEditsBatch(editPlan, true));
+    const deployed = await deploymentState();
+    assert.equal(deployed.edit_table, 'finance_payment_edits');
+    assert.equal(deployed.reconfirmation_table, 'finance_final_payment_reconfirmations');
+    assert.equal(deployed.edit_column, 1); assert.equal(deployed.migration_count, 1);
+    assert.equal(deployed.existing_amount, beforeDeployment.existing_amount, 'The deployment batch changed an existing business value.');
+    await db.exec(financePaymentEditsBatch(editPlan, true));
+    assert.deepEqual(await deploymentState(), deployed, 'Reapplying the recorded batch must verify the existing installation without changing it.');
+    await db.exec("update supabase_migrations.schema_migrations set name='unreviewed_edit_migration' where version='20261217020000'");
+    await assert.rejects(db.exec(financePaymentEditsBatch(editPlan, true)), /ledger|migration|review|differs/i,
+      'A conflicting migration record must stop the deployment batch.');
+    await db.exec('rollback');
+    await db.exec("update supabase_migrations.schema_migrations set name='finance_payment_edits' where version='20261217020000'");
+    assert.deepEqual(await deploymentState(), deployed, 'A rejected deployment batch changed the installed schema or business value.');
+    const installedEdits = new Map((await db.query(`select n.nspname||'.'||p.proname||'('||replace(oidvectortypes(p.proargtypes),', ',',')||')' as signature,p.prosrc
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public'`)).rows.map(row => [row.signature, row.prosrc]));
+    for (const [signature, body] of Object.entries(financePaymentEditsDefinitions(editMigration))) {
+      assert.equal(installedEdits.get(signature), body, 'The migration runner must verify exact installed payment-edit definitions.');
+    }
+    await db.exec(read('tests/database/finance-payment-edits.sql'));
     const { rows } = await db.query('select (select count(*)::integer from public.operations_project_completions) completions,(select count(*)::integer from public.finance_final_payment_confirmations) confirmations,(select count(*)::integer from public.profiles) profiles');
     assert.deepEqual(rows[0], { completions: 0, confirmations: 0, profiles: 0 }, 'All synthetic completion and payment fixtures must roll back.');
   } finally { await db.close(); }

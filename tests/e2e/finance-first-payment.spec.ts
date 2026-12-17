@@ -36,6 +36,7 @@ function detail(summary: FinanceProjectSummary, role: AppRole, approvers: Financ
     canConfirmFinalPayment: !!summary.finalReview && !summary.finalConfirmation && summary.status === 'awaiting_final_payment' && (summary.balance?.remainingAmount ?? Infinity) <= 0 && summary.balance?.pendingAddedCost === 0, approvers,
     signedEvidence: { method: 'digital', signer: 'Saved client signer' }, signedCopyAvailable: false, canConfirm: summary.status === 'awaiting_payment',
     payments, canPrint: payments.length > 0, canRecordPayment: ['received', 'payment_deferred', 'awaiting_final_payment', 'final_payment_confirmed'].includes(summary.status),
+    canEditPayments: payments.length > 0 && ['received', 'payment_deferred', 'awaiting_final_payment', 'final_payment_confirmed'].includes(summary.status),
     contract: { number: summary.contractNumber, createdAt: timestamp, branch: 'Karkh', template: 'residential',
       client: { name: 'Saved signed client', mobile: '07700000151', client_type: 'individual' },
       project: { name: 'Saved signed project', number: summary.project_number, address: 'Baghdad', branch: 'Karkh' },
@@ -70,7 +71,7 @@ test.beforeAll(async ({ request }) => {
   styles = [...(await response.text()).matchAll(/<link[^>]*rel="stylesheet"[^>]*>/g)].map(match => match[0]).join('');
 });
 
-async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; reject?: boolean; empty?: boolean; failRefresh?: boolean; approvers?: FinanceExceptionApprover[]; returned?: 'partial' | 'fully_paid' | 'overpaid' | 'deferred' | 'pending_cost'; contractTotal?: number; rejectFinal?: boolean; mixFirst?: boolean } = {}) {
+async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; reject?: boolean; rejectEdit?: boolean; empty?: boolean; failRefresh?: boolean; approvers?: FinanceExceptionApprover[]; returned?: 'partial' | 'fully_paid' | 'overpaid' | 'deferred' | 'pending_cost'; contractTotal?: number; rejectFinal?: boolean; mixFirst?: boolean } = {}) {
   const role = options.role ?? 'Finance Manager';
   const messages = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8'));
   const term = (value: string) => messages.terms[value] ?? value;
@@ -81,6 +82,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   const errors: string[] = [], unexpected: string[] = [], actions: Record<string, unknown>[] = [];
   const reads: string[] = [];
   const payments: FinancePayment[] = [];
+  const finalConfirmations: FinanceFinalPaymentConfirmation[] = [];
   if (options.returned) {
     const paid = options.returned === 'deferred' ? 0 : options.returned === 'partial' ? 2500000 : options.returned === 'overpaid' ? 12000000 : 9000000;
     pending.revision = 10; pending.status = 'awaiting_final_payment'; pending.acceptedAt = '2026-12-03T10:00:00Z';
@@ -123,7 +125,33 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
         confirmedByName: 'Fixture Finance employee', confirmedAt: '2026-12-16T11:00:00Z', revision: pending.revision,
         contractTotal: pending.contractTotal!, totalPaid: pending.balance!.totalPaid, currency: pending.currency! };
       pending.finalConfirmation = confirmation; pending.status = 'final_payment_confirmed'; pending.revision += 1;
+      finalConfirmations.push(confirmation);
       return route.fulfill({ json: { ok: true, finalConfirmation: confirmation } });
+    }
+    if (url.pathname === '/api/finance/payments' && request.method() === 'PATCH') {
+      const body = request.postDataJSON() as Record<string, unknown>; actions.push(body);
+      assert.deepEqual(Object.keys(body).sort(), ['amount', 'confirmed', 'editId', 'editRevision', 'note', 'paymentId', 'projectId', 'revision']);
+      assert.equal(body.projectId, projectId); assert.equal(body.confirmed, true); assert.equal(body.revision, pending.revision);
+      assert.match(String(body.editId), /^[0-9a-f-]{36}$/i);
+      const payment = payments.find(row => row.id === body.paymentId);
+      assert.ok(payment); assert.equal(body.editRevision, payment.editRevision ?? 0);
+      assert.ok(Number(body.amount) > 0);
+      if (options.rejectEdit) return route.fulfill({ status: 409, json: { error: 'The payment changed. Refresh Finance before editing it.' } });
+      const previousAmount = payment.amount, previousNote = payment.note;
+      const previousRevision = pending.revision;
+      payment.amount = Number(body.amount); payment.note = body.note === null ? null : String(body.note);
+      payment.editRevision = (payment.editRevision ?? 0) + 1;
+      payment.editedAt = '2026-12-17T10:00:00Z'; payment.editedByName = 'Fixture Finance employee';
+      pending.balance!.totalPaid = Math.round(payments.reduce((sum, row) => sum + row.amount, 0) * 100) / 100;
+      pending.balance!.remainingAmount = Math.round((pending.contractTotal! - pending.balance!.totalPaid) * 100) / 100;
+      const reopened = !!pending.finalConfirmation && pending.balance!.remainingAmount! > 0;
+      if (reopened) { pending.finalConfirmation = null; pending.status = 'awaiting_final_payment'; }
+      payment.edits ??= [];
+      payment.edits.push({ id: String(body.editId), previousAmount, amount: payment.amount, previousNote, note: payment.note,
+        editedByName: payment.editedByName, editedAt: payment.editedAt, finalPaymentReopened: reopened });
+      if (payment.firstPayment && pending.receipt) pending.receipt.amount = payment.amount;
+      pending.revision = previousRevision + 1;
+      return route.fulfill({ json: { ok: true, payment } });
     }
     if (url.pathname === '/api/finance/payments' && request.method() === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>; actions.push(body);
@@ -185,7 +213,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
   });
   await page.goto('/finance');
   await expect(page.getByRole('heading', { name: term('Finance'), exact: true })).toBeVisible();
-  return { term, queue, pending, legacy, payments, errors, unexpected, actions, reads, rejectedRefresh: () => rejectedRefresh };
+  return { term, queue, pending, legacy, payments, finalConfirmations, errors, unexpected, actions, reads, rejectedRefresh: () => rejectedRefresh };
 }
 
 for (const locale of ['en', 'ar'] as const) test(`${locale}: finance records multiple actual payments and updates the remaining balance`, async ({ page, context }, testInfo) => {
@@ -672,5 +700,99 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: an overpaid project
   await page.reload();
   await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
   expect(state.pending.finalConfirmation!.totalPaid).toBe(12000000);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Accountant edits a first payment above the contract value and retains correction history`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Accountant', returned: 'partial' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  const history = page.getByRole('region', { name: state.term('Payment history'), exact: true });
+  const original = structuredClone(state.payments[0]);
+  await history.getByRole('button', { name: state.term('Edit payment'), exact: true }).click();
+  const form = page.getByRole('form', { name: state.term('Edit payment'), exact: true });
+  const amount = form.getByRole('textbox', { name: new RegExp(state.term('Amount received')) });
+  await expect(amount).toBeFocused(); await expect(amount).toHaveValue('2500000');
+  await amount.fill('23403000.50');
+  await form.getByRole('textbox', { name: new RegExp(state.term('Payment note')) }).fill('Corrected actual first receipt.');
+  const save = form.getByRole('button', { name: state.term('Save payment changes'), exact: true });
+  await expect(save).toBeDisabled();
+  await form.getByRole('checkbox', { name: state.term('I confirm that this corrected amount is the payment actually received.'), exact: true }).check();
+  await save.evaluate(node => { (node as HTMLButtonElement).click(); (node as HTMLButtonElement).click(); });
+  await expect(form).toHaveCount(0);
+  await expect(history.getByText('Corrected actual first receipt.', { exact: true })).toBeVisible();
+  expect(state.actions).toHaveLength(1);
+  expect(state.actions[0]).toMatchObject({ projectId, paymentId: original.id, revision: 10, editRevision: 0,
+    amount: '23403000.50', note: 'Corrected actual first receipt.', confirmed: true });
+  expect(state.payments[0].amount).toBe(23403000.5); expect(state.pending.receipt?.amount).toBe(23403000.5);
+  expect(state.payments[0].confirmedBy).toBe(original.confirmedBy); expect(state.payments[0].confirmedAt).toBe(original.confirmedAt);
+  expect(state.pending.balance!.totalPaid).toBe(23403000.5); expect(state.pending.balance!.remainingAmount).toBe(-14403000.5);
+  await expect(page.getByText(state.term('Overpayment'), { exact: true }).first()).toBeVisible();
+  await history.getByText(state.term('Payment correction history'), { exact: true }).click();
+  const corrections = history.locator('details');
+  await expect(corrections).toContainText(state.term('Previous amount'));
+  await expect(corrections).toContainText(/2[,٬]500[,٬]000/);
+  await expect(corrections).toContainText(/23[,٬]403[,٬]000[.٫]5/);
+  await expect(corrections).toContainText('Fixture Finance employee');
+  await page.reload();
+  await expect(history.getByText('Corrected actual first receipt.', { exact: true })).toBeVisible();
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: a stale payment edit keeps the draft and original recorded amount`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { returned: 'partial', rejectEdit: true });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  await page.getByRole('region', { name: state.term('Payment history'), exact: true }).getByRole('button', { name: state.term('Edit payment'), exact: true }).click();
+  const form = page.getByRole('form', { name: state.term('Edit payment'), exact: true });
+  const amount = form.getByRole('textbox', { name: new RegExp(state.term('Amount received')) });
+  const note = form.getByRole('textbox', { name: new RegExp(state.term('Payment note')) });
+  await amount.fill('12500000'); await note.fill('Correction draft retained.');
+  await form.getByRole('checkbox', { name: state.term('I confirm that this corrected amount is the payment actually received.'), exact: true }).check();
+  await form.getByRole('button', { name: state.term('Save payment changes'), exact: true }).click();
+  await expect(form.getByRole('alert')).toBeVisible(); await expect(amount).toHaveValue('12500000');
+  await expect(note).toHaveValue('Correction draft retained.');
+  expect(state.payments[0].amount).toBe(2500000); expect(state.pending.balance!.totalPaid).toBe(2500000);
+  expect(state.payments[0].edits).toBeUndefined(); expect(state.actions).toHaveLength(1);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: invalid payment edits stay local and Cancel restores the recorded values`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { returned: 'partial' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  const history = page.getByRole('region', { name: state.term('Payment history'), exact: true });
+  const edit = history.getByRole('button', { name: state.term('Edit payment'), exact: true });
+  await edit.click();
+  const form = page.getByRole('form', { name: state.term('Edit payment'), exact: true });
+  const amount = form.getByRole('textbox', { name: new RegExp(state.term('Amount received')) });
+  await amount.fill('0');
+  await form.getByRole('checkbox', { name: state.term('I confirm that this corrected amount is the payment actually received.'), exact: true }).check();
+  await form.getByRole('button', { name: state.term('Save payment changes'), exact: true }).click();
+  await expect(form.getByRole('alert')).toBeVisible(); await expect(amount).toBeFocused();
+  expect(state.actions).toEqual([]);
+  await form.getByRole('button', { name: state.term('Cancel'), exact: true }).click();
+  await expect(form).toHaveCount(0); await expect(edit).toBeFocused();
+  await edit.click(); await expect(amount).toHaveValue('2500000');
+  expect(state.payments[0].amount).toBe(2500000); expect(state.actions).toEqual([]);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: correcting a finalized payment below the contract total reopens final Finance review`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { returned: 'fully_paid' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  const review = page.getByRole('region', { name: state.term('Final payment review'), exact: true });
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
+  await review.getByRole('button', { name: state.term('Confirm final payment'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
+  const original = structuredClone(state.finalConfirmations[0]);
+  await page.getByRole('region', { name: state.term('Payment history'), exact: true }).getByRole('button', { name: state.term('Edit payment'), exact: true }).click();
+  const form = page.getByRole('form', { name: state.term('Edit payment'), exact: true });
+  await form.getByRole('textbox', { name: new RegExp(state.term('Amount received')) }).fill('4000000');
+  await form.getByRole('checkbox', { name: state.term('I confirm that this corrected amount is the payment actually received.'), exact: true }).check();
+  await form.getByRole('button', { name: state.term('Save payment changes'), exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: state.term('Final payment review'), exact: true })).toBeVisible();
+  await expect(review.getByRole('button', { name: state.term('Confirm final payment'), exact: true })).toBeDisabled();
+  expect(state.pending.status).toBe('awaiting_final_payment'); expect(state.pending.finalConfirmation).toBeNull();
+  expect(state.pending.balance!.remainingAmount).toBe(5000000); expect(state.finalConfirmations[0]).toEqual(original);
+  expect(state.payments[0].edits?.[0].finalPaymentReopened).toBe(true);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });

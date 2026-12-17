@@ -70,10 +70,10 @@ function projection(row, columns) {
 }
 
 function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, readinessError = false, readinessThrows = false, exceptionReady = true, exceptionReadinessThrows = false, finalReady = true, finalReadinessThrows = false,
-  authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], requests = [], completions = [], finalConfirmations = [], profiles, authorizerDesignations = [], errorAt,
+  authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], requests = [], completions = [], finalConfirmations = [], paymentEdits = [], reconfirmations = [], profiles, authorizerDesignations = [], errorAt,
   rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, payments, revisions = [], resultReceipt = receipt(), resultPayment, resultException = exceptionRelease(), resultFinalConfirmation = { ...finalConfirmationRow(), workflow_revision: 7 } } = {}) {
   const reads = [], rpc = [], downloads = [], authCalls = [];
-  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_project_payments: payments ?? receipts.map((row, index) => ({ ...row, id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, '0')}`, note: null, first_payment: true })), contract_document_revisions: revisions, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations, operations_project_completions: completions, finance_final_payment_confirmations: finalConfirmations,
+  const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_project_payments: payments ?? receipts.map((row, index) => ({ ...row, id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, '0')}`, note: null, first_payment: true })), contract_document_revisions: revisions, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations, operations_project_completions: completions, finance_final_payment_confirmations: finalConfirmations, finance_payment_edits: paymentEdits, finance_final_payment_reconfirmations: reconfirmations,
     profiles: profiles ?? [{ id: actorId, full_name: 'Finance confirmer', username: 'finance', role, is_active: true, status: 'Active' }] };
   const admin = {
     from(table) {
@@ -851,4 +851,53 @@ test('a payment after final confirmation preserves the immutable historical conf
  assert.equal(detail.project.status, 'final_payment_confirmed'); assert.equal(detail.project.balance.totalPaid, 1250000);
  assert.equal(detail.project.balance.remainingAmount, -250000); assert.equal(detail.finalConfirmation.totalPaid, 1000000);
  assert.equal(detail.canRecordPayment, true); assert.deepEqual(x.tables.finance_final_payment_confirmations, [saved]);
+});
+
+test('corrected payment history exposes revised totals and its original amount without changing original confirmation metadata', async () => {
+ const paymentId = 'bbbbbbbb-bbbb-4bbb-8bbb-000000000000';
+ const first = receipt(projectId, { amount: '1250000.50' });
+ const payment = { ...first, id: paymentId, first_payment: true, note: 'Corrected actual payment', edit_revision: 1 };
+ const correction = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', payment_id: paymentId, project_id: projectId,
+  previous_amount: '250000.50', amount: '1250000.50', previous_note: null, note: payment.note,
+  edited_by: actorId, edited_at: '2026-12-17T10:00:00Z', source_workflow_revision: 5,
+  previous_edit_revision: 0, edit_revision: 1, final_payment_reopened: false };
+ const x = fixture({ flows: [completedWorkflow()], receipts: [first], payments: [payment], paymentEdits: [correction] });
+ const response = await x.get(`?projectId=${projectId}`), data = await response.json();
+ assert.equal(response.status, 200); assert.equal(data.project.balance.totalPaid, 1250000.5);
+ assert.equal(data.project.balance.remainingAmount, -250000.5); assert.equal(data.payments[0].editRevision, 1);
+ assert.equal(data.payments[0].confirmedAt, first.confirmed_at); assert.equal(data.payments[0].confirmedBy, first.confirmed_by);
+ assert.equal(data.payments[0].edits[0].previousAmount, 250000.5); assert.equal(data.payments[0].edits[0].amount, 1250000.5);
+ assert.equal(data.payments[0].edits[0].editedByName, 'Finance confirmer');
+ assert.equal(data.canEditPayments, true);
+});
+
+test('payment correction history failures do not silently hide previous amounts', async () => {
+ const first = receipt(), payment = { ...first, id: otherId, first_payment: true, note: null, edit_revision: 1 };
+ const x = fixture({ flows: [completedWorkflow()], receipts: [first], payments: [payment], errorAt: 'finance_payment_edits' });
+ const response = await x.get(`?projectId=${projectId}`);
+ assert.equal(response.status, 500); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+});
+
+test('a corrected unpaid project returns to final Finance review while the original final snapshot remains stored', async () => {
+ const original = finalConfirmationRow();
+ const flow = completedWorkflow(projectId, { revision: 8 }); flow.project.workflow_status = 'final_payment_requested';
+ const x = fixture({ flows: [flow], receipts: [receipt(projectId, { amount: '400000' })],
+  completions: [completionRow()], finalConfirmations: [original] });
+ const response = await x.get(`?projectId=${projectId}`), data = await response.json();
+ assert.equal(response.status, 200); assert.equal(data.project.status, 'awaiting_final_payment');
+ assert.equal(data.finalConfirmation, null); assert.equal(data.project.balance.remainingAmount, 600000);
+ assert.equal(data.canConfirmFinalPayment, false); assert.deepEqual(x.tables.finance_final_payment_confirmations, [original]);
+});
+
+test('the latest immutable reconfirmation is shown after an edited project is paid and confirmed again', async () => {
+ const original = finalConfirmationRow(), latest = { ...finalConfirmationRow(projectId, { source_workflow_revision: 9,
+  confirmed_at: '2026-12-17T11:00:00Z', total_paid: '1100000' }), id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee' };
+ const flow = completedWorkflow(projectId, { revision: 10 }); flow.project.workflow_status = 'final_payment_received';
+ const x = fixture({ flows: [flow], receipts: [receipt(projectId, { amount: '1100000' })],
+  completions: [completionRow()], finalConfirmations: [original], reconfirmations: [latest] });
+ const response = await x.get(`?projectId=${projectId}`), data = await response.json();
+ assert.equal(response.status, 200); assert.equal(data.project.status, 'final_payment_confirmed');
+ assert.equal(data.finalConfirmation.revision, 9); assert.equal(data.finalConfirmation.totalPaid, 1100000);
+ assert.equal(data.finalConfirmation.confirmedAt, latest.confirmed_at);
+ assert.deepEqual(x.tables.finance_final_payment_confirmations, [original]);
 });

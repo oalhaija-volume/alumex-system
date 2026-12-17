@@ -7,6 +7,14 @@ Completed Operations work returns to Finance for explicit final confirmation;
 confirmation is available when the total received covers or exceeds the contract.
 Additional receipts remain available after full payment and final confirmation.
 
+Finance can correct a recorded payment's amount or note from Payment history.
+Every correction preserves the prior values, editor, time and revision in an
+append-only history. The first-payment receipt and ledger stay synchronized.
+Correcting a finalized project below its contract total reopens Finance review;
+the original final confirmation remains saved and a later confirmation adds a
+new historical snapshot. Concurrent or repeated submissions cannot overwrite a
+newer correction.
+
 An authorized exception recorded by Finance moves the signed project directly
 to Operations. Its amount may be empty or zero. Only a positive actual amount
 creates an immutable payment receipt and payment-ledger entry. The exception
@@ -24,6 +32,11 @@ totals to allow overpayment, and preserves existing receipts and access controls
 Verify `select public.finance_unlimited_payments_ready();` returns true.
 Use `scripts/apply-finance-unlimited-payments-migration.mjs` for rollback rehearsal
 and reviewed application with `--apply --sha=<reviewed SQL SHA-256>`.
+
+Payment editing additionally requires
+`supabase/migrations/20261217020000_finance_payment_edits.sql`. Apply it with
+`scripts/apply-finance-payment-edits-migration.mjs` after the unrestricted-payment
+migration, then verify `select public.finance_payment_edits_ready();` is true.
 
 Apply `supabase/migrations/20261216010000_finance_direct_exception_release.sql`
 to this repository's Alumex database before releasing the updated application.

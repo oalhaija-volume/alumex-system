@@ -125,7 +125,7 @@ for (const options of [{ receiptError: { code: '42P01' } }, { receiptError: { co
 });
 
 for (const receiptPatch of [
-  { amount: 0 }, { amount: -1 }, { amount: 'Infinity' }, { amount: 'NaN' }, { amount: '' }, { amount: true }, { amount: 8000001 },
+  { amount: 0 }, { amount: -1 }, { amount: 'Infinity' }, { amount: 'NaN' }, { amount: '' }, { amount: true },
   { currency: 'USD' }, { contract_number: 'OTHER-CONTRACT' }, { project_id: 'other-project' }, { confirmed_at: 'invalid' },
   { source_workflow_revision: 0 }, { source_workflow_revision: 10 }, { source_workflow_revision: 8.5 },
 ]) test(`invalid or unrelated receipt never becomes confirmed: ${JSON.stringify(receiptPatch)}`, async () => {
@@ -138,6 +138,16 @@ test('a genuine full-payment receipt is supported, and the confirmation revision
   const result = await x.payment();
   assert.equal(result.status, 'confirmed');
   assert.equal(result.receipt.amount, 8000000);
+});
+
+test('a receipt for additional work remains confirmed when it exceeds the original signed contract value', async () => {
+  const x = fixture({ receiptPatch: { amount: '10000000.50' } }), before = structuredClone(x.flow);
+  const result = await x.payment();
+  assert.equal(result.status, 'confirmed');
+  assert.equal(result.receipt.amount, 10000000.5);
+  assert.equal(result.receipt.currency, 'IQD');
+  assert.deepEqual(x.flow, before);
+  assert.equal(x.flow.contract.quotation.total, 8000000);
 });
 
 for (const flowPatch of [{ revision: 0 }, { revision: 8.5 }, { project_id: 'other-project' }, { signed_at: 'invalid' }]) test(`invalid current workflow fails closed before reading receipts: ${JSON.stringify(flowPatch)}`, async () => {

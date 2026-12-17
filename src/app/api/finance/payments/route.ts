@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { financePaymentAmount, type FinancePaymentRow } from '@/lib/finance/types';
-import { financeAccess, financeFailure, financeHeaders, financeProject, financeUuid, FinanceLoadError, publicFinancePayment, requireFinancePaymentEditsReady } from '@/lib/finance/server';
+import { financeAccess, financeFailure, financeHeaders, financeProject, financeUuid, FinanceLoadError, publicFinancePayment, requireFinancePaymentEditsReady, requireSavedFinanceContractValue } from '@/lib/finance/server';
 
 export async function POST(request: Request) {
   const access = await financeAccess();
@@ -16,7 +16,8 @@ export async function POST(request: Request) {
   }
   let attempted = false;
   try {
-    await financeProject(access.admin, access.actor, body.projectId);
+    const context = await financeProject(access.admin, access.actor, body.projectId);
+    await requireSavedFinanceContractValue(access.admin, context);
     attempted = true;
     const result = await access.admin.rpc('record_finance_project_payment', {
       p_project: body.projectId, p_revision: body.revision as number, p_amount: amount,

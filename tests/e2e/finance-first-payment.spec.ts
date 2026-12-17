@@ -24,10 +24,14 @@ test.use({ serviceWorkers: 'block', video: 'off', launchOptions: { executablePat
 let bundle = '', styles = '';
 
 function project(overrides: Partial<FinanceProjectSummary> = {}): FinanceProjectSummary {
-  return { id: projectId, project_number: 'PRJ-FINANCE-0151', project_name: 'Finance payment fixture', branch: 'Karkh',
+  const summary: FinanceProjectSummary = { id: projectId, project_number: 'PRJ-FINANCE-0151', project_name: 'Finance payment fixture', branch: 'Karkh',
     clientName: 'Finance client', contractNumber: 'CT-FINANCE-0151', contractTotal: 9_000_000, currency: 'IQD', revision: 8,
     signedAt: timestamp, acceptedAt: null, status: 'awaiting_payment', receipt: null, exception: null,
     balance: { originalTotal: 9000000, addedCost: 0, pendingAddedCost: 0, totalPaid: 0, remainingAmount: 9000000, installmentCount: 2 }, ...overrides };
+  summary.actualContractValue = { id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', projectId: summary.id,
+    amount: summary.contractTotal!, previousAmount: null, currency: summary.currency!, contractNumber: summary.contractNumber,
+    recordedBy: actorId, recordedByName: 'Fixture Finance employee', recordedAt: timestamp, note: null, revision: summary.revision - 1 };
+  return summary;
 }
 
 function detail(summary: FinanceProjectSummary, role: AppRole, approvers: FinanceExceptionApprover[], payments: FinancePayment[] = []): FinanceProjectData {

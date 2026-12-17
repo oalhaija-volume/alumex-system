@@ -95,6 +95,12 @@ export type Database = {
         | "document";
     };
     Tables: {
+      finance_contract_values: {
+        Row: { id: string; project_id: string; amount: number; previous_amount: number | null; currency: string; contract_number: string; recorded_by: string; recorded_at: string; note: string | null; source_workflow_revision: number; final_payment_reopened: boolean };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       operations_project_completions: {
         Row: { project_id: string; contract_number: string; completed_by: string; completed_at: string; source_workflow_revision: number };
         Insert: never;
@@ -1605,6 +1611,11 @@ export type Database = {
       };
     };
     Functions: {
+      finance_contract_values_ready: { Args: Record<string, never>; Returns: boolean };
+      record_finance_contract_value: {
+        Args: { p_project: string; p_revision: number; p_value: string; p_amount: number | string; p_actor: string; p_note: string | null };
+        Returns: Json;
+      };
       operations_final_payment_ready: { Args: Record<string, never>; Returns: boolean };
       complete_operations_project: { Args: { p_project: string; p_revision: number; p_actor: string }; Returns: Json };
       confirm_finance_final_payment: { Args: { p_project: string; p_revision: number; p_actor: string }; Returns: Json };

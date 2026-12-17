@@ -40,7 +40,7 @@ export async function loadContractPayment(admin: Admin, projectId: string, flow:
     // Confirmation advances the workflow revision, so a receipt belongs to an
     // earlier or equal revision rather than requiring an exact revision match.
     if (row.project_id !== projectId || row.contract_number !== contractNumber || row.currency !== currency
-      || !Number.isFinite(amount) || amount <= 0 || amount > total
+      || !Number.isFinite(amount) || amount <= 0
       || typeof row.confirmed_at !== 'string' || !Number.isFinite(Date.parse(row.confirmed_at))
       || typeof row.source_workflow_revision !== 'number' || !Number.isSafeInteger(row.source_workflow_revision)
       || row.source_workflow_revision < 1 || row.source_workflow_revision > flow.revision) return unavailable;

@@ -203,6 +203,13 @@ for (const [code, status] of [['40001', 409], ['42501', 403], ['22023', 400], ['
   assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
 });
 
+test('an older pending exception without an actual value explains how Finance can record the value first', async () => {
+  const x = fixture({ rpcError: { code: '22023', message: 'Save the actual contract value before recording a payment.' } });
+  const response = await x.post({ requestId, action: 'approve' });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'Reject this request so Finance can save the actual contract value and record the payment exception again.');
+});
+
 for (const options of [{ rpcThrows: true }, { decisionResult: null }, { decisionResult: requestRow({ status: 'approved', decided_by: foreignId, decided_at: timestamp }) },
   { decisionResult: requestRow({ status: 'approved', id: foreignId, decided_by: actorId, decided_at: timestamp }) }]) test('ambiguous or forged decision results require checking saved state without encouraging duplicate approval', async () => {
   const x = fixture(options), response = await x.post({ requestId, action: 'approve' }); assert.equal(response.status, 500);

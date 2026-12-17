@@ -49,6 +49,11 @@ function finalConfirmationRow(id = projectId, patch = {}) {
 function completedWorkflow(id = projectId, patch = {}) {
   return workflow(id, { stage: 'operations', revision: 6, accepted_at: signedAt, ...patch });
 }
+function contractValueRow(id = projectId, patch = {}) {
+  return { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', project_id: id, amount: '1000000', previous_amount: null,
+    currency: 'IQD', contract_number: `CT-${id}`, recorded_by: actorId, recorded_at: '2026-12-01T09:00:00Z',
+    note: null, source_workflow_revision: 3, ...patch };
+}
 const fieldValue = (row, expression) => {
   if (expression.includes('->')) return expression.replaceAll('->>', '->').split('->').reduce((value, key) => value?.[key], row);
   return expression.split('.').reduce((value, key) => value?.[key], row);
@@ -70,10 +75,22 @@ function projection(row, columns) {
 }
 
 function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, readinessError = false, readinessThrows = false, exceptionReady = true, exceptionReadinessThrows = false, finalReady = true, finalReadinessThrows = false,
+  contractValueReady = true, contractValueReadinessThrows = false,
   authStatus, serviceAvailable = true, flows = [workflow()], receipts = [], exceptions = [], requests = [], completions = [], finalConfirmations = [], paymentEdits = [], reconfirmations = [], profiles, authorizerDesignations = [], errorAt,
-  rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, payments, revisions = [], resultReceipt = receipt(), resultPayment, resultException = exceptionRelease(), resultFinalConfirmation = { ...finalConfirmationRow(), workflow_revision: 7 } } = {}) {
+  rpcError, rpcThrows = false, cap = Infinity, receiptCap = Infinity, valueCap = Infinity, payments, revisions = [], contractValues,
+  resultReceipt = receipt(), resultPayment, resultException = exceptionRelease(), resultFinalConfirmation = { ...finalConfirmationRow(), workflow_revision: 7 },
+  resultValue = { ...contractValueRow(projectId, { id: otherId, amount: '1200000', previous_amount: '1000000', source_workflow_revision: 4 }), workflow_revision: 5 } } = {}) {
   const reads = [], rpc = [], downloads = [], authCalls = [];
+  const savedValues = contractValues ?? flows.filter(flow => /^[0-9a-f-]{36}$/i.test(flow.project_id)).map((flow, index) => {
+    const signed = revisions.filter(row => row.project_id === flow.project_id && row.status === 'signed' && !row.superseded_at)
+      .sort((a, b) => b.document_revision - a.document_revision)[0];
+    return contractValueRow(flow.project_id, { id: `cccccccc-cccc-4ccc-8ccc-${String(index).padStart(12, '0')}`,
+      amount: String((signed?.contract ?? flow.contract)?.quotation?.total ?? 1000000),
+      contract_number: flow.contract?.number ?? `CT-${flow.project_id}`, currency: flow.contract?.quotation?.currency ?? 'IQD',
+      source_workflow_revision: Math.max(1, flow.revision - 1) });
+  });
   const tables = { sales_workflows: flows, finance_first_payments: receipts, finance_project_payments: payments ?? receipts.map((row, index) => ({ ...row, id: `bbbbbbbb-bbbb-4bbb-8bbb-${String(index).padStart(12, '0')}`, note: null, first_payment: true })), contract_document_revisions: revisions, finance_first_payment_exceptions: exceptions, finance_payment_exception_requests: requests, finance_exception_authorizers: authorizerDesignations, operations_project_completions: completions, finance_final_payment_confirmations: finalConfirmations, finance_payment_edits: paymentEdits, finance_final_payment_reconfirmations: reconfirmations,
+    finance_contract_values: savedValues,
     profiles: profiles ?? [{ id: actorId, full_name: 'Finance confirmer', username: 'finance', role, is_active: true, status: 'Active' }] };
   const admin = {
     from(table) {
@@ -94,7 +111,7 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
           const source = tables[table].filter(row => predicates.every(predicate => predicate(row))).sort((a, b) => {
             for (const [key, ascending] of orders) { const order = String(fieldValue(a, key)).localeCompare(String(fieldValue(b, key))); if (order) return order * (ascending ? 1 : -1); }
             return 0;
-          }).slice(start, end + 1).slice(0, table === 'sales_workflows' ? cap : table === 'finance_first_payments' ? receiptCap : Infinity);
+          }).slice(start, end + 1).slice(0, table === 'sales_workflows' ? cap : table === 'finance_first_payments' ? receiptCap : table === 'finance_contract_values' ? valueCap : Infinity);
           reads.push({ table, columns, start, end, count: source.length });
           const error = table === errorAt ? { code: '42501', message: 'PRIVATE_DATABASE_ERROR' } : null;
           const selected = source.map(row => projection(row, columns));
@@ -116,8 +133,12 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
         if (finalReadinessThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
         return { data: finalReady, error: null };
       }
+      if (name === 'finance_contract_values_ready') {
+        if (contractValueReadinessThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
+        return { data: contractValueReady, error: null };
+      }
       if (rpcThrows) throw new Error('PRIVATE_TRANSPORT_ERROR');
-      return { data: rpcError ? null : name === 'confirm_finance_final_payment' ? resultFinalConfirmation : name === 'record_finance_payment_exception' ? resultException : name === 'record_finance_project_payment' ? resultPayment : resultReceipt, error: rpcError ?? null };
+      return { data: rpcError ? null : name === 'record_finance_contract_value' ? resultValue : name === 'confirm_finance_final_payment' ? resultFinalConfirmation : name === 'record_finance_payment_exception' ? resultException : name === 'record_finance_project_payment' ? resultPayment : resultReceipt, error: rpcError ?? null };
     },
     storage: { from(bucket) {
       assert.equal(bucket, 'signed-contracts-private');
@@ -138,6 +159,7 @@ function fixture({ role = 'CFO', branch = 'Rasafa', accountantReady = true, read
   const route = load('app/api/finance/route');
   const paymentRoute = load('app/api/finance/payments/route');
   return { reads, rpc, downloads, authCalls, tables, load, get: (query = '') => route.GET(new Request(`http://localhost:3003/api/finance${query}`)),
+    setValue: body => load('app/api/finance/contract-value/route').POST(new Request('http://localhost:3003/api/finance/contract-value', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     finalize: body => load('app/api/finance/final-payment/route').POST(new Request('http://localhost:3003/api/finance/final-payment', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     pay: body => paymentRoute.POST(new Request('http://localhost:3003/api/finance/payments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })),
     post: body => route.POST(new Request('http://localhost:3003/api/finance', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })) };
@@ -333,7 +355,7 @@ test('payment confirmation sends only trusted actor and exact amount to the atom
   const data = await response.json(); assert.equal(response.status, 200); assert.equal(data.ok, true);
   assert.deepEqual(x.rpc, [{ name: 'confirm_finance_first_payment', args: { p_project: projectId, p_revision: 4, p_amount: '250000.50', p_actor: actorId } }]);
   assert.equal(data.receipt.amount, 250000.5); assert.equal(data.receipt.currency, 'IQD'); assert.equal(data.receipt.confirmedByName, 'Finance confirmer');
-  assert.deepEqual(x.reads.map(read => read.table), ['sales_workflows', 'finance_payment_exception_requests']); assert.doesNotMatch(JSON.stringify(data), /quotation|evidence|contractTotal/);
+  assert.deepEqual([...new Set(x.reads.map(read => read.table))], ['sales_workflows', 'finance_payment_exception_requests', 'finance_contract_values', 'profiles']); assert.doesNotMatch(JSON.stringify(data), /quotation|evidence|contractTotal/);
 });
 
 for (const amount of ['500000.01', '750000', '1000000', '23403000']) test(`Finance records a first payment of ${amount} above the 50% milestone`, async () => {
@@ -585,7 +607,7 @@ test('Finance sums every receipt, applies signed additions, and separates pendin
  ] });
  const queue = await (await x.get()).json();
  assert.equal(queue.projects[0].contractTotal, 1200000);
- assert.deepEqual(queue.projects[0].balance, { originalTotal: 1000000, addedCost: 200000, pendingAddedCost: 150000, totalPaid: 400000, remainingAmount: 800000, installmentCount: 2 });
+ assert.deepEqual(queue.projects[0].balance, { originalTotal: 1000000, actualTotal: 1200000, addedCost: 200000, pendingAddedCost: 150000, totalPaid: 400000, remainingAmount: 800000, installmentCount: 2 });
  const detail = await (await x.get(`?projectId=${projectId}`)).json();
  assert.equal(detail.contract.number, `CT-${projectId}-R1`); assert.equal(detail.documentRevision, 1);
  assert.equal(detail.payments.length, 2); assert.equal(detail.canPrint, true); assert.equal(detail.canRecordPayment, true);
@@ -900,4 +922,211 @@ test('the latest immutable reconfirmation is shown after an edited project is pa
  assert.equal(data.finalConfirmation.revision, 9); assert.equal(data.finalConfirmation.totalPaid, 1100000);
  assert.equal(data.finalConfirmation.confirmedAt, latest.confirmed_at);
  assert.deepEqual(x.tables.finance_final_payment_confirmations, [original]);
+});
+
+const valueSaveBody = { projectId, revision: 4, valueId: otherId, amount: '1200000', confirmed: true };
+
+test('an actual contract value must be saved before Finance can receive a first payment', async () => {
+ const x = fixture({ contractValues: [] });
+ const response = await x.get(`?projectId=${projectId}`), detail = await response.json();
+ assert.equal(response.status, 200);
+ assert.equal(detail.project.actualContractValue, null); assert.equal(detail.project.balance.actualTotal, null);
+ assert.equal(detail.canConfirm, false); assert.equal(detail.canSetContractValue, true); assert.deepEqual(detail.contractValues, []);
+ const payment = await x.post({ projectId, revision: 4, amount: '100', confirmed: true });
+ assert.equal(payment.status, 409); assert.match((await payment.json()).error, /actual contract value/i);
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_first_payment'));
+});
+
+for (const amount of [undefined, '100000.50']) test(`a direct exception ${amount ? 'with a partial payment' : 'without a payment'} requires the actual contract value first`, async () => {
+ const x = fixture({ contractValues: [] });
+ const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId, amount, confirmed: true });
+ assert.equal(response.status, 409); assert.match((await response.json()).error, /actual contract value/i);
+ assert.ok(!x.rpc.some(call => call.name === 'record_finance_payment_exception'));
+});
+
+test('historical Operations contracts keep their balances but need an actual value before another payment', async () => {
+ const x = fixture({ flows: [completedWorkflow()], receipts: [receipt()], contractValues: [] });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.project.balance.remainingAmount, 749999.5); assert.equal(detail.payments.length, 1);
+ assert.equal(detail.canRecordPayment, false); assert.equal(detail.canSetContractValue, true);
+ const response = await x.pay({ projectId, revision: 6, paymentId: otherId, amount: '100', confirmed: true });
+ assert.equal(response.status, 409); assert.match((await response.json()).error, /actual contract value/i);
+ assert.ok(!x.rpc.some(call => call.name === 'record_finance_project_payment'));
+});
+
+test('final settlement requires a saved actual value even when historical payments cover the signed total', async () => {
+ const x = fixture({ flows: [completedWorkflow()], receipts: [receipt(projectId, { amount: '1000000' })], completions: [completionRow()], contractValues: [] });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.canConfirmFinalPayment, false);
+ const response = await x.finalize({ projectId, revision: 6, confirmed: true });
+ assert.equal(response.status, 409); assert.match((await response.json()).error, /actual contract value/i);
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_final_payment'));
+});
+
+test('Finance uses the actual contract value for balances while retaining the signed quotation and every payment', async () => {
+ const saved = contractValueRow(projectId, { amount: '1400000.75', note: 'Two extra openings and a section' });
+ const x = fixture({ flows: [completedWorkflow()], receipts: [receipt()], contractValues: [saved] });
+ const before = structuredClone(x.tables);
+ const summary = (await (await x.get()).json()).projects[0];
+ assert.equal(summary.contractTotal, 1000000); assert.equal(summary.actualContractValue.amount, 1400000.75);
+ assert.equal(summary.balance.actualTotal, 1400000.75); assert.equal(summary.balance.totalPaid, 250000.5);
+ assert.equal(summary.balance.remainingAmount, 1150000.25);
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.contract.quotation.total, 1000000); assert.equal(detail.payments.length, 1);
+ assert.equal(detail.contractValues[0].note, saved.note); assert.equal(detail.contractValues[0].recordedByName, 'Finance confirmer');
+ assert.deepEqual(x.tables, before);
+});
+
+test('Finance retains actual value changes in revision order even when history responses are capped', async () => {
+ const flow = completedWorkflow(projectId, { revision: 13 });
+ const values = [
+  contractValueRow(projectId, { id: authorizerId, amount: '1200000', previous_amount: '1000000', source_workflow_revision: 10 }),
+  contractValueRow(projectId, { id: otherId, amount: '1500000', previous_amount: '1200000', source_workflow_revision: 12 }),
+  contractValueRow(projectId, { amount: '1000000', source_workflow_revision: 9 }),
+ ];
+ const x = fixture({ flows: [flow], contractValues: values, valueCap: 1 });
+ const response = await x.get(`?projectId=${projectId}`), detail = await response.json();
+ assert.equal(response.status, 200); assert.equal(detail.project.actualContractValue.id, otherId);
+ assert.deepEqual(detail.contractValues.map(value => value.revision), [12, 10, 9]);
+ assert.deepEqual(detail.contractValues.map(value => value.previousAmount), [1200000, 1000000, null]);
+ assert.equal(detail.project.balance.remainingAmount, 1500000);
+ assert.ok(x.reads.filter(read => read.table === 'finance_contract_values').length >= 3);
+});
+
+test('raising the actual value returns a completed unpaid project to Finance review without rewriting its final receipt', async () => {
+ const original = finalConfirmationRow(), flow = completedWorkflow(projectId, { revision: 9 });
+ flow.project.workflow_status = 'final_payment_requested';
+ const x = fixture({ flows: [flow], completions: [completionRow()], finalConfirmations: [original],
+  receipts: [receipt(projectId, { amount: '1000000' })], contractValues: [contractValueRow(projectId, { amount: '1300000', source_workflow_revision: 8 })] });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.project.status, 'awaiting_final_payment'); assert.equal(detail.finalConfirmation, null);
+ assert.equal(detail.project.balance.remainingAmount, 300000); assert.equal(detail.canConfirmFinalPayment, false);
+ assert.deepEqual(x.tables.finance_final_payment_confirmations, [original]);
+});
+
+test('final Finance confirmation verifies the actual total rather than the signed quotation total', async () => {
+ const x = fixture({ flows: [completedWorkflow()], receipts: [receipt(projectId, { amount: '1400000' })], completions: [completionRow()],
+  contractValues: [contractValueRow(projectId, { amount: '1400000' })],
+  resultFinalConfirmation: { ...finalConfirmationRow(projectId, { contract_total: '1400000', total_paid: '1400000' }), workflow_revision: 7 } });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.project.contractTotal, 1000000); assert.equal(detail.canConfirmFinalPayment, true);
+ const response = await x.finalize({ projectId, revision: 6, confirmed: true });
+ assert.equal(response.status, 200); assert.equal((await response.json()).finalConfirmation.contractTotal, 1400000);
+});
+
+for (const role of ['Admin', 'Finance Manager', 'CFO', 'Finance / Accountant', 'Accountant']) test(`${role} saves the actual contract value through an audited transaction`, async () => {
+ const x = fixture({ role }); const before = structuredClone(x.tables.sales_workflows);
+ const response = await x.setValue({ ...valueSaveBody, amount: ' 1200000 ' });
+ assert.equal(response.status, 200); const data = await response.json();
+ assert.equal(data.ok, true); assert.equal(data.value.amount, 1200000); assert.equal(data.value.recordedBy, actorId);
+ assert.equal(data.value.recordedByName, 'Finance confirmer'); assert.equal(data.value.revision, 4);
+ assert.deepEqual(x.rpc.filter(call => call.name === 'record_finance_contract_value'), [{ name: 'record_finance_contract_value', args: {
+  p_project: projectId, p_revision: 4, p_value: otherId, p_amount: '1200000', p_actor: actorId, p_note: null,
+ } }]);
+ assert.deepEqual(x.tables.sales_workflows, before);
+ assert.equal(response.headers.get('Cache-Control'), 'private, no-store'); assert.equal(response.headers.get('X-Alumex-Actor'), actorId);
+});
+
+test('actual value notes and decimal amounts are preserved without silent rounding', async () => {
+ const saved = { ...contractValueRow(projectId, { id: otherId, amount: '1200000.25', previous_amount: '1000000', note: 'Added openings', source_workflow_revision: 4 }), workflow_revision: 5 };
+ const x = fixture({ resultValue: saved });
+ const response = await x.setValue({ ...valueSaveBody, amount: '1200000.25', note: '  Added openings  ' });
+ assert.equal(response.status, 200); assert.equal((await response.json()).value.amount, 1200000.25);
+ assert.equal(x.rpc.find(call => call.name === 'record_finance_contract_value').args.p_note, 'Added openings');
+});
+
+for (const amount of [undefined, null, '', '0', '0.00', '-1', '1.234', '1e3', '1,000', 'Infinity', 'NaN', '10000000000000', {}, true]) test(`invalid actual contract value ${JSON.stringify(amount)} never accesses Finance data`, async () => {
+ const x = fixture(); const response = await x.setValue({ ...valueSaveBody, amount });
+ assert.equal(response.status, 400); assert.deepEqual(x.reads, []); assert.deepEqual(x.rpc, []);
+});
+
+for (const patch of [{ projectId: 'invalid' }, { valueId: 'invalid' }, { revision: 0 }, { revision: 1.5 }, { revision: '4' },
+ { confirmed: false }, { confirmed: 'true' }, { note: 'a'.repeat(2001) }, { actor: authorizerId }, { currency: 'USD' }]) test(`invalid actual value request ${JSON.stringify(patch)} fails before data access`, async () => {
+ const x = fixture(); assert.equal((await x.setValue({ ...valueSaveBody, ...patch })).status, 400);
+ assert.deepEqual(x.reads, []); assert.deepEqual(x.rpc, []);
+});
+
+for (const role of ['Indoor Sales', 'Outdoor Sales', 'Sales Director', 'Company Owner', 'Operations Manager', 'Branch Manager']) test(`${role} cannot set the actual contract value`, async () => {
+ const x = fixture({ role }); assert.equal((await x.setValue(valueSaveBody)).status, 403);
+ assert.deepEqual(x.reads, []); assert.deepEqual(x.rpc, []);
+});
+
+test('an accountant cannot set an actual value for another issuing branch', async () => {
+ const x = fixture({ role: 'Accountant', branch: 'Karkh' });
+ assert.equal((await x.setValue(valueSaveBody)).status, 404);
+ assert.ok(!x.rpc.some(call => call.name === 'record_finance_contract_value'));
+ assert.ok(x.reads.every(read => read.table === 'sales_workflows'));
+});
+
+for (const options of [{ contractValueReady: false }, { contractValueReadinessThrows: true }]) test('actual values cannot be saved before the audited database transaction is ready', async () => {
+ const x = fixture(options); const response = await x.setValue(valueSaveBody);
+ assert.equal(response.status, 503); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+ assert.ok(!x.rpc.some(call => call.name === 'record_finance_contract_value'));
+});
+
+test('pending payment exceptions prevent changes to their contract value', async () => {
+ const x = fixture({ requests: [requestRow()] });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.canSetContractValue, false);
+ const response = await x.setValue(valueSaveBody);
+ assert.equal(response.status, 409); assert.ok(!x.rpc.some(call => call.name === 'record_finance_contract_value'));
+});
+
+for (const [code, status] of [['40001', 409], ['23505', 409], ['42501', 403], ['22023', 400], ['42P01', 503], ['PGRST202', 503], ['P0002', 404], ['XX000', 500]]) test(`actual value save failure ${code} returns ${status} without leaking private details`, async () => {
+ const x = fixture({ rpcError: { code, message: 'PRIVATE_DATABASE_ERROR' } });
+ const response = await x.setValue(valueSaveBody);
+ assert.equal(response.status, status); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+ assert.equal(x.rpc.filter(call => call.name === 'record_finance_contract_value').length, 1);
+});
+
+test('replaying an actual value request retains the same transaction identity', async () => {
+ const x = fixture();
+ for (let attempt = 0; attempt < 2; attempt++) assert.equal((await x.setValue(valueSaveBody)).status, 200);
+ const mutations = x.rpc.filter(call => call.name === 'record_finance_contract_value');
+ assert.equal(mutations.length, 2); assert.deepEqual(mutations[0].args, mutations[1].args);
+});
+
+for (const patch of [{ id: actorId }, { project_id: otherId }, { amount: '1300000' }, { currency: 'USD' },
+ { contract_number: 'OTHER-CONTRACT' }, { recorded_by: authorizerId }, { recorded_at: 'invalid' }, { source_workflow_revision: 3 },
+ { workflow_revision: 4 }, { note: 'Different note' }]) test('an inconsistent saved actual value asks Finance to verify its record before retrying', async () => {
+ const valid = { ...contractValueRow(projectId, { id: otherId, amount: '1200000', previous_amount: '1000000', source_workflow_revision: 4 }), workflow_revision: 5 };
+ const x = fixture({ resultValue: { ...valid, ...patch } }); const response = await x.setValue(valueSaveBody);
+ assert.equal(response.status, 500); assert.match((await response.json()).error, /Refresh Finance/i);
+});
+
+test('an interrupted actual value save asks Finance to check for the saved value before retrying', async () => {
+ const x = fixture({ rpcThrows: true }); const response = await x.setValue(valueSaveBody);
+ assert.equal(response.status, 500); assert.match((await response.json()).error, /Refresh Finance/i);
+ assert.doesNotMatch(JSON.stringify(await (await x.get()).json()), /PRIVATE_/);
+});
+
+test('actual value history failures do not silently fall back to the signed contract balance', async () => {
+ const x = fixture({ errorAt: 'finance_contract_values' }); const response = await x.get(`?projectId=${projectId}`);
+ assert.equal(response.status, 500); assert.doesNotMatch(JSON.stringify(await response.json()), /PRIVATE_/);
+});
+
+test('an accountant receives only actual values for contracts issued by their office', async () => {
+ const foreign = workflow(otherId); foreign.contract.branch = 'Karkh';
+ const x = fixture({ role: 'Accountant', branch: 'Rasafa', flows: [workflow(), foreign], contractValues: [
+  contractValueRow(), contractValueRow(otherId, { id: otherId, amount: '9000000', note: 'PRIVATE_FOREIGN_ACTUAL_VALUE_NOTE' }),
+ ] });
+ const response = await x.get(), data = await response.json();
+ assert.equal(response.status, 200); assert.deepEqual(data.projects.map(project => project.id), [projectId]);
+ assert.equal(data.projects[0].actualContractValue.amount, 1000000);
+ assert.doesNotMatch(JSON.stringify(data), /PRIVATE_FOREIGN_ACTUAL_VALUE_NOTE|9000000/);
+ assert.ok(x.reads.filter(read => read.table === 'finance_contract_values').every(read => read.count <= 1));
+});
+
+for (const patch of [{ id: 'invalid' }, { amount: '-1' }, { amount: '1.234' }, { amount: 'Infinity' },
+ { recorded_by: 'invalid' }, { recorded_at: 'invalid' }, { source_workflow_revision: 4 }, { source_workflow_revision: 0 },
+ { currency: 'USD' }, { contract_number: 'OTHER-CONTRACT' }, { previous_amount: '900000' }]) test('invalid or incomplete actual value history cannot enable payment recording', async () => {
+ const x = fixture({ contractValues: [contractValueRow(projectId, patch)] });
+ const response = await x.get(`?projectId=${projectId}`);
+ assert.equal(response.status, 500);
+ assert.ok(!x.rpc.some(call => call.name === 'confirm_finance_first_payment'));
+});
+
+test('duplicate source revisions in actual value history cannot select an arbitrary total', async () => {
+ const x = fixture({ contractValues: [contractValueRow(), contractValueRow(projectId, { id: otherId, amount: '1200000' })] });
+ assert.equal((await x.get(`?projectId=${projectId}`)).status, 500);
 });

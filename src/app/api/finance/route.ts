@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { financeExceptionPaymentAmount, financePaymentAmount, type FinancePaymentExceptionRow, type FinanceReceiptRow } from '@/lib/finance/types';
-import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, hasPendingFinanceException, loadFinanceProject, loadFinanceQueue, publicFinanceException, publicFinanceReceipt, requireDirectFinanceExceptionsReady } from '@/lib/finance/server';
+import { financeAccess, financeFailure, financeHeaders, financeProject, financeSignedPath, financeUuid, FinanceLoadError, hasPendingFinanceException, loadFinanceProject, loadFinanceQueue, publicFinanceException, publicFinanceReceipt, requireDirectFinanceExceptionsReady, requireSavedFinanceContractValue } from '@/lib/finance/server';
 
 export async function GET(request: Request) {
   const access = await financeAccess();
@@ -58,6 +58,7 @@ export async function POST(request: Request) {
     if (await hasPendingFinanceException(access.admin, body.projectId)) {
       return NextResponse.json({ error: 'A payment exception is awaiting the selected approver. The project cannot move to Operations before their decision.' }, { status: 409, headers });
     }
+    await requireSavedFinanceContractValue(access.admin, context);
     if (exception) {
       await requireDirectFinanceExceptionsReady(access.admin);
       mutationAttempted = true;

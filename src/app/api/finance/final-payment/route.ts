@@ -19,6 +19,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'The project changed or its final payment was already confirmed. Refresh Finance before continuing.' }, { status: 409, headers });
     }
     if (!detail.finalReview) return NextResponse.json({ error: 'Operations must complete this project before Finance can confirm its final payment.' }, { status: 409, headers });
+    if (!detail.project.actualContractValue) return NextResponse.json({ error: 'Save the actual contract value before recording a payment.' }, { status: 409, headers });
     if (detail.project.balance?.remainingAmount == null || detail.project.balance.remainingAmount > 0) return NextResponse.json({ error: 'Record the remaining balance before confirming the final payment.' }, { status: 400, headers });
     if (!detail.canConfirmFinalPayment) return NextResponse.json({ error: 'Resolve pending contract changes and payment exceptions before confirming the final payment.' }, { status: 409, headers });
     await requireFinalPaymentReady(access.admin);
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     const saved = publicFinanceFinalConfirmation(raw, new Map([[access.actor.id, access.actor.name]]));
     if (saved.projectId !== body.projectId || saved.contractNumber !== detail.finalReview.contractNumber
       || saved.confirmedBy !== access.actor.id || saved.revision !== body.revision || raw.workflow_revision !== Number(body.revision) + 1
-      || saved.contractTotal !== detail.project.contractTotal || saved.totalPaid !== detail.project.balance.totalPaid || saved.currency !== detail.project.currency) {
+      || saved.contractTotal !== detail.project.actualContractValue.amount || saved.totalPaid !== detail.project.balance.totalPaid || saved.currency !== detail.project.currency) {
       throw new Error('Invalid final payment confirmation result.');
     }
     return NextResponse.json({ ok: true, finalConfirmation: saved }, { headers });

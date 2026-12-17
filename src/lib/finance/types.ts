@@ -34,8 +34,34 @@ export type FinancePayment = FinanceReceipt & {
   editedAt?: string | null; editedByName?: string | null; edits?: FinancePaymentEdit[];
 };
 export type FinancePaymentRow = FinanceReceiptRow & { id: string; note: string | null; first_payment: boolean; edit_revision?: number };
+export type FinanceContractValue = {
+  id: string;
+  projectId: string;
+  amount: number;
+  previousAmount: number | null;
+  currency: string;
+  contractNumber: string;
+  recordedBy: string;
+  recordedByName: string | null;
+  recordedAt: string;
+  note: string | null;
+  revision: number;
+};
+export type FinanceContractValueRow = {
+  id: string;
+  project_id: string;
+  amount: number | string;
+  previous_amount: number | string | null;
+  currency: string;
+  contract_number: string;
+  recorded_by: string;
+  recorded_at: string;
+  note: string | null;
+  source_workflow_revision: number;
+};
 export type FinanceBalance = {
   originalTotal: number | null;
+  actualTotal?: number | null;
   addedCost: number;
   pendingAddedCost: number;
   totalPaid: number;
@@ -164,6 +190,7 @@ export type FinanceProjectSummary = {
   clientName: string;
   contractNumber: string;
   contractTotal: number | null;
+  actualContractValue?: FinanceContractValue | null;
   currency: string | null;
   revision: number;
   signedAt: string;
@@ -195,6 +222,8 @@ export type FinanceProjectData = {
   signedCopyAvailable: boolean;
   canConfirm: boolean;
   payments?: FinancePayment[];
+  contractValues?: FinanceContractValue[];
+  canSetContractValue?: boolean;
   canRecordPayment?: boolean;
   canEditPayments?: boolean;
   canPrint?: boolean;

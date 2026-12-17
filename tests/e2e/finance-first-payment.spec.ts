@@ -33,9 +33,9 @@ function project(overrides: Partial<FinanceProjectSummary> = {}): FinanceProject
 function detail(summary: FinanceProjectSummary, role: AppRole, approvers: FinanceExceptionApprover[], payments: FinancePayment[] = []): FinanceProjectData {
   return { actor: { id: actorId, role, name: 'Fixture Finance employee' }, project: summary, receipt: summary.receipt,
     exception: summary.exception, exceptionRequest: summary.exceptionRequest ?? null, finalReview: summary.finalReview ?? null, finalConfirmation: summary.finalConfirmation ?? null,
-    canConfirmFinalPayment: !!summary.finalReview && !summary.finalConfirmation && summary.status === 'awaiting_final_payment' && summary.balance?.remainingAmount === 0 && summary.balance?.pendingAddedCost === 0, approvers,
+    canConfirmFinalPayment: !!summary.finalReview && !summary.finalConfirmation && summary.status === 'awaiting_final_payment' && (summary.balance?.remainingAmount ?? Infinity) <= 0 && summary.balance?.pendingAddedCost === 0, approvers,
     signedEvidence: { method: 'digital', signer: 'Saved client signer' }, signedCopyAvailable: false, canConfirm: summary.status === 'awaiting_payment',
-    payments, canPrint: payments.length > 0, canRecordPayment: ['received', 'payment_deferred', 'awaiting_final_payment'].includes(summary.status) && (summary.balance?.remainingAmount ?? 0) > 0,
+    payments, canPrint: payments.length > 0, canRecordPayment: ['received', 'payment_deferred', 'awaiting_final_payment', 'final_payment_confirmed'].includes(summary.status),
     contract: { number: summary.contractNumber, createdAt: timestamp, branch: 'Karkh', template: 'residential',
       client: { name: 'Saved signed client', mobile: '07700000151', client_type: 'individual' },
       project: { name: 'Saved signed project', number: summary.project_number, address: 'Baghdad', branch: 'Karkh' },
@@ -70,19 +70,19 @@ test.beforeAll(async ({ request }) => {
   styles = [...(await response.text()).matchAll(/<link[^>]*rel="stylesheet"[^>]*>/g)].map(match => match[0]).join('');
 });
 
-async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; reject?: boolean; empty?: boolean; failRefresh?: boolean; approvers?: FinanceExceptionApprover[]; returned?: 'partial' | 'fully_paid' | 'deferred' | 'pending_cost'; rejectFinal?: boolean; mixFirst?: boolean } = {}) {
+async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', options: { role?: AppRole; reject?: boolean; empty?: boolean; failRefresh?: boolean; approvers?: FinanceExceptionApprover[]; returned?: 'partial' | 'fully_paid' | 'overpaid' | 'deferred' | 'pending_cost'; contractTotal?: number; rejectFinal?: boolean; mixFirst?: boolean } = {}) {
   const role = options.role ?? 'Finance Manager';
   const messages = JSON.parse(readFileSync(resolve(`messages/${locale}.json`), 'utf8'));
   const term = (value: string) => messages.terms[value] ?? value;
   const approvers = options.approvers ?? exceptionApprovers;
-  const pending = project(), legacy = project({ id: legacyId, project_number: 'PRJ-LEGACY-0252', project_name: 'Legacy Operations fixture',
+  const pending = project(options.contractTotal === undefined ? {} : { contractTotal: options.contractTotal, balance: { originalTotal: options.contractTotal, addedCost: 0, pendingAddedCost: 0, totalPaid: 0, remainingAmount: options.contractTotal, installmentCount: 2 } }), legacy = project({ id: legacyId, project_number: 'PRJ-LEGACY-0252', project_name: 'Legacy Operations fixture',
     branch: 'Najaf', contractNumber: 'CT-LEGACY-0252', acceptedAt: timestamp, status: 'already_in_operations' });
   const queue: FinanceQueueData = { actor: { id: actorId, role, name: 'Fixture Finance employee' }, projects: options.empty ? [] : [pending, legacy], canConfirm: true };
   const errors: string[] = [], unexpected: string[] = [], actions: Record<string, unknown>[] = [];
   const reads: string[] = [];
   const payments: FinancePayment[] = [];
   if (options.returned) {
-    const paid = options.returned === 'deferred' ? 0 : options.returned === 'partial' ? 2500000 : 9000000;
+    const paid = options.returned === 'deferred' ? 0 : options.returned === 'partial' ? 2500000 : options.returned === 'overpaid' ? 12000000 : 9000000;
     pending.revision = 10; pending.status = 'awaiting_final_payment'; pending.acceptedAt = '2026-12-03T10:00:00Z';
     pending.finalReview = { projectId, contractNumber: pending.contractNumber, completedBy: exceptionApprovers[0].id,
       completedByName: 'Fixture Operations Manager', completedAt: '2026-12-16T10:00:00Z', revision: 9 };
@@ -117,7 +117,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
       const body = request.postDataJSON() as Record<string, unknown>; actions.push(body);
       assert.deepEqual(Object.keys(body).sort(), ['confirmed', 'projectId', 'revision']);
       assert.equal(body.projectId, projectId); assert.equal(body.revision, pending.revision); assert.equal(body.confirmed, true);
-      assert.ok(pending.finalReview && !pending.finalConfirmation); assert.equal(pending.balance!.remainingAmount, 0); assert.equal(pending.balance!.pendingAddedCost, 0);
+      assert.ok(pending.finalReview && !pending.finalConfirmation); assert.ok(pending.balance!.remainingAmount! <= 0); assert.equal(pending.balance!.pendingAddedCost, 0);
       if (options.rejectFinal) return route.fulfill({ status: 409, json: { error: 'The project changed. Refresh Finance before confirming final payment.' } });
       const confirmation: FinanceFinalPaymentConfirmation = { projectId, contractNumber: pending.contractNumber, confirmedBy: actorId,
         confirmedByName: 'Fixture Finance employee', confirmedAt: '2026-12-16T11:00:00Z', revision: pending.revision,
@@ -128,7 +128,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
     if (url.pathname === '/api/finance/payments' && request.method() === 'POST') {
       const body = request.postDataJSON() as Record<string, unknown>; actions.push(body);
       assert.equal(body.projectId, projectId); assert.equal(body.confirmed, true); assert.equal(body.revision, pending.revision);
-      assert.ok(Number(body.amount) > 0 && Number(body.amount) <= pending.balance!.remainingAmount!);
+      assert.ok(Number(body.amount) > 0);
       const payment: FinancePayment = { projectId, id: String(body.paymentId), amount: Number(body.amount), currency: 'IQD', confirmedAt: timestamp,
         confirmedBy: actorId, confirmedByName: 'Fixture Finance employee', contractNumber: pending.contractNumber, revision: pending.revision, note: typeof body.note === 'string' ? body.note : null, firstPayment: false };
       payments.push(payment); pending.balance!.totalPaid += payment.amount; pending.balance!.remainingAmount! -= payment.amount;
@@ -151,7 +151,7 @@ async function mount(page: Page, context: BrowserContext, locale: 'en' | 'ar', o
             recordedByName: 'Fixture Finance employee', recordedAt: '2026-12-05T10:00:00Z', revision: pending.revision,
             note: body.note === null ? null : String(body.note), contractNumber: pending.contractNumber };
           const amount = Number(body.amount ?? 0);
-          assert.ok(amount >= 0 && amount <= pending.contractTotal!);
+          assert.ok(amount >= 0);
           assert.equal(pending.acceptedAt, null); assert.equal(pending.exceptionRequest?.status === 'pending', false);
           const receipt: FinanceReceipt | null = amount > 0 ? { projectId, amount, currency: 'IQD', confirmedAt: exception.recordedAt,
             confirmedBy: actorId, confirmedByName: 'Fixture Finance employee', contractNumber: pending.contractNumber, revision: pending.revision } : null;
@@ -255,12 +255,12 @@ for (const locale of ['en', 'ar'] as const) for (const role of ['Finance Manager
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: payment rejects zero, negative, over-total and excess decimals without a write`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: payment rejects zero, negative and excess decimals without a write`, async ({ page, context }) => {
   const state = await mount(page, context, locale);
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('checkbox', { name: state.term('I confirm that the first payment entered above has actually been received.'), exact: true }).check();
   const input = page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) });
-  for (const amount of ['0', '-10', '9.999', '9000001']) {
+  for (const amount of ['0', '-10', '9.999']) {
     await input.fill(amount);
     await page.getByRole('checkbox', { name: state.term('I confirm that the first payment entered above has actually been received.'), exact: true }).check();
     await page.getByRole('button', { name: state.term('Confirm payment & send to Operations'), exact: true }).click();
@@ -308,7 +308,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: denied refresh remo
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) for (const enteredAmount of ['4500000.01', '6000000', '9000000']) test(`${locale}: Finance saves a first payment above 50% (${enteredAmount}) and releases the project`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) for (const enteredAmount of ['4500000.01', '6000000', '9000000', '12000000']) test(`${locale}: Finance saves a first payment above 50% (${enteredAmount}) and releases the project`, async ({ page, context }) => {
   const state = await mount(page, context, locale, { role: 'Accountant' });
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) }).fill(enteredAmount);
@@ -321,7 +321,7 @@ for (const locale of ['en', 'ar'] as const) for (const enteredAmount of ['450000
   expect(state.pending.status).toBe('received'); expect(state.pending.balance!.totalPaid).toBe(Number(enteredAmount));
   expect(state.pending.balance!.remainingAmount).toBe(Math.round((9000000 - Number(enteredAmount)) * 100) / 100);
   await page.reload(); await expect(receipt).toBeVisible();
-  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toHaveCount(enteredAmount === '9000000' ? 0 : 1);
+  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toHaveCount(1);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
@@ -485,14 +485,14 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception records a
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });
 
-for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception blocks invalid, negative, over-total and excessive-decimal amounts`, async ({ page, context }) => {
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Exception blocks invalid, negative and excessive-decimal amounts`, async ({ page, context }) => {
   const state = await mount(page, context, locale);
   await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
   await page.locator('select[name="authorizedBy"]').selectOption(exceptionApprovers[0].id);
   const amount = page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) });
   const consent = page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true });
-  for (const value of ['-10', '1.234', '9000001', 'abc', '0.000', '1e3']) {
+  for (const value of ['-10', '1.234', 'abc', '0.000', '1e3']) {
     await amount.fill(value); await consent.check();
     await page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true }).click();
     await expect(amount).toHaveAttribute('aria-invalid', 'true'); await expect(amount).toBeFocused();
@@ -527,7 +527,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: completed Operation
   expect(state.pending.balance!.remainingAmount).toBe(0); expect(state.pending.balance!.totalPaid).toBe(9000000);
   await expect(finish).toBeDisabled();
   const receiptsBeforeFinal = structuredClone(state.payments);
-  await review.getByRole('checkbox', { name: state.term('I confirm that all payments for this project have been received and the remaining balance is zero.'), exact: true }).check();
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
   await expect(finish).toBeEnabled(); await finish.click();
   await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
   expect(state.pending.status).toBe('final_payment_confirmed'); expect(state.pending.finalConfirmation?.totalPaid).toBe(9000000);
@@ -546,12 +546,12 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: a project paid in f
   await page.locator(`[data-finance-project="${projectId}"]`).getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   const review = page.getByRole('region', { name: state.term('Final payment review'), exact: true });
   await expect(review).toBeVisible(); expect(state.pending.status).toBe('awaiting_final_payment');
-  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toHaveCount(1);
   await expect(page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) })).toHaveCount(0);
   const before = structuredClone(state.payments);
   const confirm = review.getByRole('button', { name: state.term('Confirm final payment'), exact: true });
   await expect(confirm).toBeDisabled();
-  await review.getByRole('checkbox', { name: state.term('I confirm that all payments for this project have been received and the remaining balance is zero.'), exact: true }).check();
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
   await confirm.click();
   await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
   expect(state.actions).toEqual([{ projectId, revision: 10, confirmed: true }]); expect(state.payments).toEqual(before);
@@ -574,7 +574,7 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: a completed deferre
   await payment.getByRole('button', { name: state.term('Record payment'), exact: true }).click();
   await expect(page.getByRole('region', { name: state.term('Payment history'), exact: true }).getByRole('listitem')).toHaveCount(1);
   expect(state.pending.status).toBe('awaiting_final_payment'); expect(state.pending.receipt).toBeNull();
-  await review.getByRole('checkbox', { name: state.term('I confirm that all payments for this project have been received and the remaining balance is zero.'), exact: true }).check();
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
   await review.getByRole('button', { name: state.term('Confirm final payment'), exact: true }).click();
   await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
   expect(state.payments).toHaveLength(1); expect(state.payments[0].amount).toBe(9000000);
@@ -599,10 +599,78 @@ for (const locale of ['en', 'ar'] as const) test(`${locale}: a failed final Fina
   await page.locator(`[data-finance-project="${projectId}"]`).getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
   const before = structuredClone(state.payments);
   const review = page.getByRole('region', { name: state.term('Final payment review'), exact: true });
-  await review.getByRole('checkbox', { name: state.term('I confirm that all payments for this project have been received and the remaining balance is zero.'), exact: true }).check();
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
   await review.getByRole('button', { name: state.term('Confirm final payment'), exact: true }).click();
   await expect(review.getByRole('alert')).toBeVisible();
   expect(state.pending.status).toBe('awaiting_final_payment'); expect(state.pending.finalConfirmation).toBeNull();
   expect(state.payments).toEqual(before); expect(state.actions).toEqual([{ projectId, revision: 10, confirmed: true }]);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: Accountant records the reported payment above the full contract value and sees the overpayment`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Accountant', contractTotal: 17250576 });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  await page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) }).fill('23403000');
+  await page.getByRole('checkbox', { name: state.term('I confirm that the first payment entered above has actually been received.'), exact: true }).check();
+  await page.getByRole('button', { name: state.term('Confirm payment & send to Operations'), exact: true }).click();
+  await expect(page.getByRole('region', { name: state.term('First payment receipt'), exact: true })).toBeVisible();
+  expect(state.pending.balance!.totalPaid).toBe(23403000); expect(state.pending.balance!.remainingAmount).toBe(-6152424);
+  await expect(page.getByText(state.term('Overpayment'), { exact: true }).first()).toBeVisible();
+  await expect(page.locator('#finance-project-detail')).toContainText(/6[,٬]152[,٬]424/);
+  await expect(page.getByRole('region', { name: state.term('Record another payment'), exact: true })).toBeVisible();
+  expect(state.actions).toEqual([{ projectId, revision: 8, amount: '23403000', confirmed: true }]);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: an exception accepts actual payment above the full contract value`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Accountant' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  await page.getByRole('checkbox', { name: state.term('Exception'), exact: true }).check();
+  await page.locator('select[name="authorizedBy"]').selectOption(exceptionApprovers[0].id);
+  await page.getByRole('textbox', { name: new RegExp(state.term('First payment amount')) }).fill('12000000');
+  await page.getByRole('checkbox', { name: state.term('I confirm that the amount entered is what was actually received and that the selected person authorized this payment exception.'), exact: true }).check();
+  await page.getByRole('button', { name: state.term('Save exception & send to Operations'), exact: true }).click();
+  await expect(page.getByRole('region', { name: state.term('Payment exception record'), exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: state.term('First payment receipt'), exact: true })).toBeVisible();
+  expect(state.pending.balance!.remainingAmount).toBe(-3000000); expect(state.pending.status).toBe('received');
+  expect(state.pending.receipt!.amount).toBe(12000000); expect(state.actions).toHaveLength(1);
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: a later payment exceeds the remaining balance without losing the extra money`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Accountant', returned: 'partial' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  const payment = page.getByRole('region', { name: state.term('Record another payment'), exact: true });
+  await payment.getByRole('textbox', { name: new RegExp(state.term('Amount received')) }).fill('8000000');
+  await payment.getByRole('checkbox', { name: state.term('I confirm that this payment has actually been received.'), exact: true }).check();
+  await payment.getByRole('button', { name: state.term('Record payment'), exact: true }).click();
+  await expect(page.getByRole('region', { name: state.term('Payment history'), exact: true }).getByRole('listitem')).toHaveCount(2);
+  expect(state.pending.balance!.totalPaid).toBe(10500000); expect(state.pending.balance!.remainingAmount).toBe(-1500000);
+  await expect(page.getByText(state.term('Overpayment'), { exact: true }).first()).toBeVisible();
+  const review = page.getByRole('region', { name: state.term('Final payment review'), exact: true });
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
+  await expect(review.getByRole('button', { name: state.term('Confirm final payment'), exact: true })).toBeEnabled();
+  expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
+});
+
+for (const locale of ['en', 'ar'] as const) test(`${locale}: an overpaid project completes final Finance review and still records later actual payments`, async ({ page, context }) => {
+  const state = await mount(page, context, locale, { role: 'Accountant', returned: 'overpaid' });
+  await page.getByRole('button', { name: state.term('Review contract & payment'), exact: true }).click();
+  const review = page.getByRole('region', { name: state.term('Final payment review'), exact: true });
+  await review.getByRole('checkbox', { name: state.term('I confirm that all payments due for this project have been received.'), exact: true }).check();
+  await review.getByRole('button', { name: state.term('Confirm final payment'), exact: true }).click();
+  await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
+  expect(state.pending.finalConfirmation!.totalPaid).toBe(12000000);
+  const payment = page.getByRole('region', { name: state.term('Record another payment'), exact: true });
+  await payment.getByRole('textbox', { name: new RegExp(state.term('Amount received')) }).fill('500000');
+  await payment.getByRole('checkbox', { name: state.term('I confirm that this payment has actually been received.'), exact: true }).check();
+  await payment.getByRole('button', { name: state.term('Record payment'), exact: true }).click();
+  await expect(page.getByRole('region', { name: state.term('Payment history'), exact: true }).getByRole('listitem')).toHaveCount(2);
+  expect(state.pending.balance!.totalPaid).toBe(12500000); expect(state.pending.balance!.remainingAmount).toBe(-3500000);
+  expect(state.pending.finalConfirmation!.totalPaid).toBe(12000000); expect(state.pending.status).toBe('final_payment_confirmed');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: state.term('Final payment confirmed'), exact: true })).toBeVisible();
+  expect(state.pending.finalConfirmation!.totalPaid).toBe(12000000);
   expect(state.errors).toEqual([]); expect(state.unexpected).toEqual([]);
 });

@@ -7,7 +7,7 @@ import test from 'node:test';
 const pglitePath = path.resolve('artifacts/facade-db-validation/node_modules/@electric-sql/pglite/dist/index.js');
 const read = file => readFileSync(new URL('../' + file, import.meta.url), 'utf8');
 
-test('PostgreSQL preserves Operations scope and receipts across completion and Finance final-payment confirmation', {
+test('PostgreSQL preserves receipts, permits unlimited actual payments and completes Finance review with overpayments', {
   skip: existsSync(pglitePath) ? false : 'Optional repository-local PGlite is unavailable; run tests/database/operations-final-payment.sql in a disposable database.',
 }, async () => {
   const { PGlite } = await import(pathToFileURL(pglitePath).href), db = new PGlite();
@@ -56,6 +56,8 @@ test('PostgreSQL preserves Operations scope and receipts across completion and F
       '20261216020000_operations_final_payment.sql',
     ]) await db.exec(read('supabase/migrations/' + file));
     await db.exec(read('tests/database/operations-final-payment.sql'));
+    await db.exec(read('supabase/migrations/20261217010000_finance_unlimited_payments.sql'));
+    await db.exec(read('tests/database/finance-unlimited-payments.sql'));
     const { rows } = await db.query('select (select count(*)::integer from public.operations_project_completions) completions,(select count(*)::integer from public.finance_final_payment_confirmations) confirmations,(select count(*)::integer from public.profiles) profiles');
     assert.deepEqual(rows[0], { completions: 0, confirmations: 0, profiles: 0 }, 'All synthetic completion and payment fixtures must roll back.');
   } finally { await db.close(); }

@@ -26,6 +26,12 @@ function Money({ amount, currency }: { amount: number | null; currency: string |
   return <bdi className="tabular-nums">{amount === null || !currency ? term('Not recorded') : currency === 'IQD' && Number.isInteger(amount) ? formatCurrency(amount) : `${formatNumber(amount, 2)} ${currency}`}</bdi>;
 }
 
+function RemainingBalance({ project }: { project: FinanceProjectSummary }) {
+  const { term } = useI18n();
+  const remaining = project.balance?.remainingAmount ?? null;
+  return <div><dt className="text-slate-500">{term(remaining !== null && remaining < 0 ? 'Overpayment' : 'Remaining balance')}</dt><dd className="mt-1 font-semibold"><Money amount={remaining === null ? null : Math.abs(remaining)} currency={project.currency}/></dd></div>;
+}
+
 function Receipt({ receipt }: { receipt: FinanceReceipt }) {
   const { term, formatDateTime } = useI18n();
   return <section aria-label={term('First payment receipt')} className="rounded-lg border border-green-200 bg-green-50 p-5">
@@ -65,7 +71,7 @@ function AdditionalPayment({ project, onSaved }: { project: FinanceProjectSummar
     event.preventDefault();
     if (submitting.current) return;
     const value = financePaymentAmount(amount);
-    if (!value || Number(value) > (project.balance?.remainingAmount ?? 0)) { setError('Enter a payment greater than zero that does not exceed the remaining balance.'); input.current?.focus(); return; }
+    if (!value) { setError('Enter a payment amount greater than zero with no more than two decimal places.'); input.current?.focus(); return; }
     if (!confirmed) { setError('Confirm that this payment has actually been received.'); return; }
     submitting.current = true; setBusy(true); setError('');
     paymentId.current ??= crypto.randomUUID();
@@ -77,7 +83,7 @@ function AdditionalPayment({ project, onSaved }: { project: FinanceProjectSummar
   }
   return <section className="mt-6 rounded-lg border border-blue-200 bg-blue-50/50 p-5" aria-label={term('Record another payment')}>
     <h3 className="font-semibold text-slate-950">{term('Record another payment')}</h3>
-    <p className="mt-2 text-sm leading-6 text-slate-600">{term('Record each amount actually received, including partial installments. Every confirmed payment reduces the remaining balance.')}</p>
+    <p className="mt-2 text-sm leading-6 text-slate-600">{term('Record each amount actually received. Payments may exceed the signed contract value; the excess is shown as an overpayment.')}</p>
     <form onSubmit={event => void save(event)} className="mt-4 max-w-xl" noValidate>
       {error && <p role="alert" className="mb-4 text-sm font-medium text-red-800">{errorMessage(error)}</p>}
       <label className="block text-sm font-medium text-slate-800" htmlFor={`payment-amount-${project.id}`}>{term('Amount received')} · <bdi>{project.currency}</bdi></label>
@@ -166,11 +172,11 @@ function FinalPaymentReview({ record, onSaved }: { record: FinanceProjectData; o
     </dl>
     {!saved && <form onSubmit={event => void confirm(event)} className="mt-5 max-w-xl" noValidate>
       <Notice error={error}/>
-      {!record.canConfirmFinalPayment && <p className="mb-3 text-sm leading-6 text-amber-950">{term((record.project.balance?.remainingAmount ?? 0) !== 0
+      {!record.canConfirmFinalPayment && <p className="mb-3 text-sm leading-6 text-amber-950">{term((record.project.balance?.remainingAmount ?? 0) > 0
         ? 'Record the remaining balance before confirming the final payment.' : 'Resolve pending contract changes and payment exceptions before confirming the final payment.')}</p>}
       <label className="flex min-h-12 cursor-pointer items-start gap-3 text-sm leading-6 text-slate-800">
         <input type="checkbox" name="finalPaymentConfirmed" checked={confirmed} disabled={busy || !record.canConfirmFinalPayment} onChange={event => { setConfirmed(event.target.checked); setError(''); }} className="mt-1 h-5 w-5 shrink-0 accent-blue-700"/>
-        <span>{term('I confirm that all payments for this project have been received and the remaining balance is zero.')}</span>
+        <span>{term('I confirm that all payments due for this project have been received.')}</span>
       </label>
       <button type="submit" disabled={busy || !confirmed || !record.canConfirmFinalPayment} className={`${button} mt-4 w-full sm:w-auto`}>{term(busy ? 'Confirming final payment…' : 'Confirm final payment')}</button>
     </form>}
@@ -198,8 +204,7 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
     if (submitting.current) return;
     setError('');
     const value = exception ? financeExceptionPaymentAmount(amount) : financePaymentAmount(amount);
-    const invalid = value === null ? exception ? 'Enter a valid amount received, or leave it blank when no payment was received.' : 'Enter a payment amount greater than zero with no more than two decimal places.'
-      : Number(value) > 0 && (project.contractTotal === null || Number(value) > project.contractTotal) ? 'The first payment cannot exceed the signed contract value.' : '';
+    const invalid = value === null ? exception ? 'Enter a valid amount received, or leave it blank when no payment was received.' : 'Enter a payment amount greater than zero with no more than two decimal places.' : '';
     if (invalid) { setAmountError(invalid); amountInput.current?.focus(); return; }
     setAmountError('');
     if (exception) {
@@ -224,7 +229,7 @@ function PaymentConfirmation({ project, approvers, onSaved }: { project: Finance
 
   return <section className="rounded-lg border border-blue-200 bg-blue-50/50 p-5 sm:p-6" aria-label={term('Confirm first payment')}>
     <h3 className="text-lg font-semibold text-slate-950">{term(exception ? 'Record payment exception' : 'Confirm first payment')}</h3>
-    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{term('Enter any amount actually received, including more than 50% or full payment. An authorized exception sends this project to Operations even if no payment was received.')}</p>
+    <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">{term('Enter any amount actually received, even if it exceeds the signed contract value. An authorized exception sends this project to Operations even if no payment was received.')}</p>
     <form onSubmit={event => void confirm(event)} className="mt-5 max-w-xl" noValidate>
       <div ref={errorSummary} tabIndex={-1} className="rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700">
         <Notice error={error}/>
@@ -310,7 +315,7 @@ function FinanceProject({ projectId, onClose, onConfirmed, onPaymentRecorded }: 
         {record.project.balance && <dl className="mt-5 grid gap-4 border-t border-slate-100 pt-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div><dt className="text-slate-500">{term('Added contract charges')}</dt><dd className="mt-1 font-semibold"><Money amount={record.project.balance.addedCost} currency={record.project.currency}/></dd></div>
           <div><dt className="text-slate-500">{term('Total paid')}</dt><dd className="mt-1 font-semibold text-green-800"><Money amount={record.project.balance.totalPaid} currency={record.project.currency}/></dd></div>
-          <div><dt className="text-slate-500">{term('Remaining balance')}</dt><dd className="mt-1 font-semibold"><Money amount={record.project.balance.remainingAmount} currency={record.project.currency}/></dd></div>
+          <RemainingBalance project={record.project}/>
           <div><dt className="text-slate-500">{term('Scheduled installments')}</dt><dd className="mt-1 font-semibold">{record.project.balance.installmentCount}</dd></div>
         </dl>}
         {!!record.project.balance?.pendingAddedCost && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">{term('Additional charges awaiting client signature')}: <Money amount={record.project.balance.pendingAddedCost} currency={record.project.currency}/></p>}
@@ -379,7 +384,7 @@ export function FinanceWorkspace({ initialProjectId = null }: { initialProjectId
             <span className={`max-w-full rounded-md px-3 py-1.5 text-xs font-semibold ${['awaiting_payment', 'awaiting_final_payment', 'exception_pending', 'payment_deferred'].includes(project.status) ? 'bg-amber-50 text-amber-900' : ['received', 'final_payment_confirmed'].includes(project.status) ? 'bg-green-50 text-green-900' : 'bg-slate-100 text-slate-700'}`}>{term(statusLabels[project.status])}</span>
           </div>
           <div className="mt-4 flex flex-wrap items-end justify-between gap-4">
-            <dl className="grid min-w-0 gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-slate-500">{term('Client name')}</dt><dd className="mt-1 break-words font-medium" dir="auto">{project.clientName || term('Not recorded')}</dd></div><div><dt className="text-slate-500">{term('Signed contract value')}</dt><dd className="mt-1 break-words font-semibold"><Money amount={project.contractTotal} currency={project.currency}/></dd></div>{project.balance && <><div><dt className="text-slate-500">{term('Total paid')}</dt><dd className="mt-1 font-semibold"><Money amount={project.balance.totalPaid} currency={project.currency}/></dd></div><div><dt className="text-slate-500">{term('Remaining balance')}</dt><dd className="mt-1 font-semibold"><Money amount={project.balance.remainingAmount} currency={project.currency}/></dd></div></>}</dl>
+            <dl className="grid min-w-0 gap-x-8 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-4"><div><dt className="text-slate-500">{term('Client name')}</dt><dd className="mt-1 break-words font-medium" dir="auto">{project.clientName || term('Not recorded')}</dd></div><div><dt className="text-slate-500">{term('Signed contract value')}</dt><dd className="mt-1 break-words font-semibold"><Money amount={project.contractTotal} currency={project.currency}/></dd></div>{project.balance && <><div><dt className="text-slate-500">{term('Total paid')}</dt><dd className="mt-1 font-semibold"><Money amount={project.balance.totalPaid} currency={project.currency}/></dd></div><RemainingBalance project={project}/></>}</dl>
             <button ref={node => { queueButtons.current[project.id] = node; }} type="button" aria-expanded={selected === project.id} aria-controls="finance-project-detail" onClick={() => setSelected(project.id)} className={`${secondary} w-full sm:w-auto`}>{term('Review contract & payment')}</button>
           </div>
         </article>)}</div>}

@@ -4103,7 +4103,11 @@
     "You do not have permission to confirm this final payment.": "You do not have permission to confirm this final payment.",
     "Check the remaining balance and resolve any pending contract changes before confirming the final payment.": "Check the remaining balance and resolve any pending contract changes before confirming the final payment.",
     "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.": "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.",
-    "Turkish Curtain Wall": "Turkish Curtain Wall"
+    "Turkish Curtain Wall": "Turkish Curtain Wall",
+    "Overpayment": "Overpayment",
+    "I confirm that all payments due for this project have been received.": "I confirm that all payments due for this project have been received.",
+    "Record each amount actually received. Payments may exceed the signed contract value; the excess is shown as an overpayment.": "Record each amount actually received. Payments may exceed the signed contract value; the excess is shown as an overpayment.",
+    "Enter any amount actually received, even if it exceeds the signed contract value. An authorized exception sends this project to Operations even if no payment was received.": "Enter any amount actually received, even if it exceeds the signed contract value. An authorized exception sends this project to Operations even if no payment was received."
   },
   "registration": {
     "title": "New client & project",

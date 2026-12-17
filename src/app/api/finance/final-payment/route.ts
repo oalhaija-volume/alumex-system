@@ -19,7 +19,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'The project changed or its final payment was already confirmed. Refresh Finance before continuing.' }, { status: 409, headers });
     }
     if (!detail.finalReview) return NextResponse.json({ error: 'Operations must complete this project before Finance can confirm its final payment.' }, { status: 409, headers });
-    if (detail.project.balance?.remainingAmount !== 0) return NextResponse.json({ error: 'Record the remaining balance before confirming the final payment.' }, { status: 400, headers });
+    if (detail.project.balance?.remainingAmount == null || detail.project.balance.remainingAmount > 0) return NextResponse.json({ error: 'Record the remaining balance before confirming the final payment.' }, { status: 400, headers });
     if (!detail.canConfirmFinalPayment) return NextResponse.json({ error: 'Resolve pending contract changes and payment exceptions before confirming the final payment.' }, { status: 409, headers });
     await requireFinalPaymentReady(access.admin);
     attempted = true;

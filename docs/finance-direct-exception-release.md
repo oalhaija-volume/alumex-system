@@ -1,9 +1,11 @@
 # Finance payment and exception release
 
-Finance can record any positive amount actually received up to the remaining
-signed contract balance, including amounts above the scheduled 50% installment.
-The existing first-payment and later-payment SQL routines already support this;
-the installment schedule does not cap actual receipts.
+Finance can record any positive amount actually received, including amounts
+above the signed contract value or remaining balance. Excess receipts appear
+as an overpayment. The installment schedule does not cap actual receipts.
+Completed Operations work returns to Finance for explicit final confirmation;
+confirmation is available when the total received covers or exceeds the contract.
+Additional receipts remain available after full payment and final confirmation.
 
 An authorized exception recorded by Finance moves the signed project directly
 to Operations. Its amount may be empty or zero. Only a positive actual amount
@@ -13,6 +15,15 @@ and workflow revision. Existing pending approval requests still require their
 selected recipient's decision.
 
 ## Database release order
+
+For unrestricted receipts, apply
+`supabase/migrations/20261217010000_finance_unlimited_payments.sql` after the
+existing Finance and Operations final-payment migrations, before deploying the
+updated application. It removes only payment ceilings, relaxes final-confirmation
+totals to allow overpayment, and preserves existing receipts and access controls.
+Verify `select public.finance_unlimited_payments_ready();` returns true.
+Use `scripts/apply-finance-unlimited-payments-migration.mjs` for rollback rehearsal
+and reviewed application with `--apply --sha=<reviewed SQL SHA-256>`.
 
 Apply `supabase/migrations/20261216010000_finance_direct_exception_release.sql`
 to this repository's Alumex database before releasing the updated application.
@@ -49,9 +60,13 @@ triggers and grants in a disposable database. The SQL fixture
 `tests/database/finance-direct-exception-release.sql` can also run in a disposable
 Supabase database after migration; its synthetic records are rolled back.
 
-Coverage includes 75% and full first payments, zero and partial exceptions,
-later payments above 50%, remaining-balance enforcement, replay protection,
+Historical coverage includes 75% and full first payments, zero and partial exceptions,
+later payments above 50%, replay protection,
 branch and role restrictions, invalid amounts, authorizer validation, legacy
 pending approvals, contract identity and readiness when the immutable ledger
 trigger is disabled. A signed-amendment case also verifies the current total
 without changing the original contract or receipt identity.
+
+`tests/database/finance-unlimited-payments.sql` additionally covers first and
+later receipts exceeding the contract, overpaid exceptions, receipts after full
+payment, and final confirmation with an overpayment in a disposable database.

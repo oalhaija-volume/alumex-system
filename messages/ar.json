@@ -4103,7 +4103,11 @@
     "You do not have permission to confirm this final payment.": "ليست لديك صلاحية تأكيد هذه الدفعة النهائية.",
     "Check the remaining balance and resolve any pending contract changes before confirming the final payment.": "تحقق من المبلغ المتبقي وأكمل تغييرات العقد المعلقة قبل تأكيد الدفعة النهائية.",
     "Final payment confirmation could not be verified. Refresh Finance to check the saved record before trying again.": "تعذر التحقق من تأكيد الدفعة النهائية. حدّث صفحة المالية وتحقق من السجل المحفوظ قبل المحاولة مجدداً.",
-    "Turkish Curtain Wall": "كيرتن تركي"
+    "Turkish Curtain Wall": "كيرتن تركي",
+    "Overpayment": "المبلغ المدفوع الزائد",
+    "I confirm that all payments due for this project have been received.": "أؤكد استلام جميع الدفعات المستحقة لهذا المشروع.",
+    "Record each amount actually received. Payments may exceed the signed contract value; the excess is shown as an overpayment.": "سجّل كل مبلغ مستلم فعلياً. يمكن أن تتجاوز الدفعات قيمة العقد الموقّع، ويُعرض الفرق كمبلغ مدفوع زائد.",
+    "Enter any amount actually received, even if it exceeds the signed contract value. An authorized exception sends this project to Operations even if no payment was received.": "أدخل أي مبلغ مستلم فعلياً، حتى لو تجاوز قيمة العقد الموقّع. يؤدي تسجيل استثناء بموافقة معتمدة إلى تحويل هذا المشروع إلى العمليات حتى لو لم تُستلم أي دفعة."
   },
   "registration": {
     "title": "عميل ومشروع جديد",

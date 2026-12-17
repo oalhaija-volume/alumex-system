@@ -336,7 +336,7 @@ test('payment confirmation sends only trusted actor and exact amount to the atom
   assert.deepEqual(x.reads.map(read => read.table), ['sales_workflows', 'finance_payment_exception_requests']); assert.doesNotMatch(JSON.stringify(data), /quotation|evidence|contractTotal/);
 });
 
-for (const amount of ['500000.01', '750000', '1000000']) test(`Finance records a first payment of ${amount} above the 50% milestone`, async () => {
+for (const amount of ['500000.01', '750000', '1000000', '23403000']) test(`Finance records a first payment of ${amount} above the 50% milestone`, async () => {
  const x = fixture({ resultReceipt: receipt(projectId, { amount }) });
  const response = await x.post({ projectId, revision: 4, amount, confirmed: true });
  assert.equal(response.status, 200); assert.equal((await response.json()).receipt.amount, Number(amount));
@@ -511,7 +511,7 @@ test('Ambiguous exception results ask Finance to verify saved state before retry
  }
 });
 
-for (const amount of ['1', '100000.50', 250000, ' 250000.50 ', '500000.01', '750000', '1000000']) test(`An exception records the actual payment (${JSON.stringify(amount)}) and directly releases to Operations`, async () => {
+for (const amount of ['1', '100000.50', 250000, ' 250000.50 ', '500000.01', '750000', '1000000', '1250000.50']) test(`An exception records the actual payment (${JSON.stringify(amount)}) and directly releases to Operations`, async () => {
  const saved = exceptionRelease(amount);
  const x = fixture({ resultException: saved });
  const response = await x.post({ projectId, revision: 4, exception: true, authorizedBy: authorizerId,
@@ -627,7 +627,7 @@ for (const patch of [{ amount: '0' }, { amount: '1.234' }, { confirmed: false },
 });
 
 
-for (const paid of ['250000.50', '1000000']) test(`Operations completion returns a ${paid === '1000000' ? 'fully' : 'partially'} paid project to Finance final review while retaining its payments`, async () => {
+for (const paid of ['250000.50', '1000000', '1250000.50']) test(`Operations completion returns a ${Number(paid) >= 1000000 ? 'fully' : 'partially'} paid project to Finance final review while retaining its payments`, async () => {
  const first = receipt(projectId, { amount: paid });
  const x = fixture({ flows: [completedWorkflow()], receipts: [first], completions: [completionRow()] });
  const row = (await (await x.get()).json()).projects[0];
@@ -636,8 +636,8 @@ for (const paid of ['250000.50', '1000000']) test(`Operations completion returns
  assert.equal(row.finalConfirmation, null); assert.equal(row.balance.totalPaid, Number(paid));
  const response = await x.get(`?projectId=${projectId}`), data = await response.json();
  assert.equal(response.status, 200); assert.equal(data.finalReview.completedBy, otherId);
- assert.equal(data.canConfirm, false); assert.equal(data.canRecordPayment, Number(paid) < 1000000);
- assert.equal(data.canConfirmFinalPayment, paid === '1000000'); assert.equal(data.payments.length, 1);
+ assert.equal(data.canConfirm, false); assert.equal(data.canRecordPayment, true);
+ assert.equal(data.canConfirmFinalPayment, Number(paid) >= 1000000); assert.equal(data.payments.length, 1);
  assert.equal(x.tables.finance_project_payments.length, 1); assert.deepEqual(x.tables.finance_final_payment_confirmations, []);
 });
 
@@ -666,7 +666,7 @@ test('final Finance confirmation supersedes the old first-payment queue status w
  const data = await (await x.get(`?projectId=${projectId}`)).json();
  assert.equal(data.finalConfirmation.confirmedBy, actorId); assert.equal(data.finalConfirmation.totalPaid, 1000000);
  assert.equal(data.finalConfirmation.contractTotal, 1000000); assert.equal(data.finalConfirmation.currency, 'IQD');
- assert.equal(data.canConfirmFinalPayment, false); assert.equal(data.canRecordPayment, false);
+ assert.equal(data.canConfirmFinalPayment, false); assert.equal(data.canRecordPayment, true);
  assert.equal(data.payments.length, 1); assert.equal(data.project.balance.totalPaid, 1000000);
 });
 
@@ -801,4 +801,54 @@ test('final Finance review uses the latest signed amendment total and preserves 
  const response = await x.finalize({ projectId, revision: 6, confirmed: true }), result = await response.json();
  assert.equal(response.status, 200); assert.equal(result.finalConfirmation.contractNumber, `CT-${projectId}`);
  assert.equal(result.finalConfirmation.totalPaid, 1200000); assert.equal(x.tables.finance_project_payments.length, 2);
+});
+
+
+test('Accountant records the reported 23,403,000 payment against a 17,250,576 contract and preserves the overpayment', async () => {
+ const flow = workflow(); flow.contract.quotation.total = 17250576;
+ const first = receipt(projectId, { amount: '23403000' });
+ const x = fixture({ role: 'Accountant', branch: 'Rasafa', flows: [flow], resultReceipt: first });
+ const response = await x.post({ projectId, revision: 4, amount: '23403000', confirmed: true });
+ assert.equal(response.status, 200); assert.equal((await response.json()).receipt.amount, 23403000);
+ x.tables.sales_workflows[0].stage = 'operations'; x.tables.sales_workflows[0].revision = 5;
+ x.tables.finance_first_payments.push(first);
+ x.tables.finance_project_payments.push({ ...first, id: otherId, first_payment: true, note: null });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.project.contractTotal, 17250576); assert.equal(detail.project.balance.totalPaid, 23403000);
+ assert.equal(detail.project.balance.remainingAmount, -6152424); assert.equal(detail.canRecordPayment, true);
+});
+
+for (const paid of ['1000000', '1250000.50']) test(`Finance records additional money when current receipts already total ${paid}`, async () => {
+ const payment = { ...receipt(projectId, { amount: '250000', source_workflow_revision: 6 }), id: otherId, first_payment: false, note: 'Actual additional money received' };
+ const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], receipts: [receipt(projectId, { amount: paid })], resultPayment: payment });
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.canRecordPayment, true);
+ const response = await x.pay({ projectId, revision: 6, paymentId: otherId, amount: '250000', note: payment.note, confirmed: true });
+ assert.equal(response.status, 200); assert.equal((await response.json()).payment.amount, 250000);
+});
+
+test('overpaid completed work can be explicitly confirmed while retaining the actual paid total', async () => {
+ const first = receipt(projectId, { amount: '1250000.50' });
+ const saved = { ...finalConfirmationRow(projectId, { total_paid: first.amount }), workflow_revision: 7 };
+ const x = fixture({ flows: [completedWorkflow()], completions: [completionRow()], receipts: [first], resultFinalConfirmation: saved });
+ const before = structuredClone(x.tables.finance_project_payments);
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.project.balance.remainingAmount, -250000.5); assert.equal(detail.canConfirmFinalPayment, true);
+ const response = await x.finalize({ projectId, revision: 6, confirmed: true });
+ assert.equal(response.status, 200); assert.equal((await response.json()).finalConfirmation.totalPaid, 1250000.5);
+ assert.deepEqual(x.tables.finance_project_payments, before);
+});
+
+test('a payment after final confirmation preserves the immutable historical confirmation and current overpayment', async () => {
+ const first = receipt(projectId, { amount: '1000000' });
+ const later = { ...receipt(projectId, { amount: '250000', source_workflow_revision: 7 }), id: otherId, first_payment: false, note: null };
+ const saved = finalConfirmationRow();
+ const x = fixture({ flows: [completedWorkflow(projectId, { revision: 7 })], completions: [completionRow()], finalConfirmations: [saved], receipts: [first], resultPayment: later });
+ const response = await x.pay({ projectId, revision: 7, paymentId: otherId, amount: '250000', confirmed: true });
+ assert.equal(response.status, 200);
+ x.tables.finance_project_payments.push(later);
+ const detail = await (await x.get(`?projectId=${projectId}`)).json();
+ assert.equal(detail.project.status, 'final_payment_confirmed'); assert.equal(detail.project.balance.totalPaid, 1250000);
+ assert.equal(detail.project.balance.remainingAmount, -250000); assert.equal(detail.finalConfirmation.totalPaid, 1000000);
+ assert.equal(detail.canRecordPayment, true); assert.deepEqual(x.tables.finance_final_payment_confirmations, [saved]);
 });

@@ -169,7 +169,7 @@ export function publicFinanceFinalConfirmation(row: FinanceFinalPaymentConfirmat
   const total = Number(row?.contract_total), paid = Number(row?.total_paid);
   if (!row || !financeUuid.test(row.project_id) || !financeUuid.test(row.confirmed_by) || !text(row.contract_number)
     || !Number.isFinite(Date.parse(row.confirmed_at)) || !Number.isSafeInteger(row.source_workflow_revision) || row.source_workflow_revision < 1
-    || !Number.isFinite(total) || total <= 0 || total > Number.MAX_SAFE_INTEGER || paid !== total || !/^[A-Z]{3}$/.test(row.currency)) {
+    || !Number.isFinite(total) || total <= 0 || total > Number.MAX_SAFE_INTEGER || !Number.isFinite(paid) || paid < total || !/^[A-Z]{3}$/.test(row.currency)) {
     throw new FinanceLoadError('The saved final payment confirmation is invalid.');
   }
   return { projectId: row.project_id, contractNumber: row.contract_number, confirmedBy: row.confirmed_by,
@@ -296,7 +296,7 @@ export function publicFinanceRequest(row: FinanceExceptionRequestRow, names: Rea
   if (!role || ![row.id, row.project_id, row.assigned_to, row.requested_by].every(value => typeof value === 'string' && financeUuid.test(value))
     || !text(row.assigned_to_name) || !text(row.contract_number) || !text(row.currency)
     || !Number.isFinite(Date.parse(row.requested_at)) || !Number.isSafeInteger(row.source_workflow_revision) || row.source_workflow_revision < 1
-    || !Number.isFinite(amount) || amount < 0 || amount > total || !Number.isFinite(total) || total <= 0 || total > Number.MAX_SAFE_INTEGER
+    || !Number.isFinite(amount) || amount < 0 || !Number.isFinite(total) || total <= 0 || total > Number.MAX_SAFE_INTEGER
     || !['pending', 'approved', 'rejected'].includes(row.status)
     || (pending ? row.decided_by != null || row.decided_at != null || row.decision_note != null
       : row.decided_by !== row.assigned_to || !row.decided_at || !Number.isFinite(Date.parse(row.decided_at)))) {
@@ -571,10 +571,10 @@ export async function loadFinanceProject(admin: Admin, actor: FinanceActor, proj
     actor, project: summary, contract: withoutStoragePaths(row.contract!), receipt, exception, exceptionRequest,
     approvers: canConfirm ? await exceptionApprovers(admin) : [],
     signedEvidence: withoutStoragePaths(row.evidence ?? null), signedCopyAvailable: !!financeSignedPath(row) && payments.some(payment => payment.amount > 0),
-    canConfirm, payments, canRecordPayment: row.stage === 'operations' && (summary.balance?.remainingAmount ?? 0) > 0 && exceptionRequest?.status !== 'pending',
+    canConfirm, payments, canRecordPayment: row.stage === 'operations' && exceptionRequest?.status !== 'pending',
     canPrint: payments.some(payment => payment.amount > 0), documentRevision: row.document_revision ?? null,
     finalReview, finalConfirmation,
-    canConfirmFinalPayment: !!finalReview && !finalConfirmation && summary.balance?.remainingAmount === 0
+    canConfirmFinalPayment: !!finalReview && !finalConfirmation && (summary.balance?.remainingAmount ?? Infinity) <= 0
       && !row.pending_monetary_revision && exceptionRequest?.status !== 'pending',
   };
 }
